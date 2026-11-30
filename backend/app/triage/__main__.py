@@ -4,9 +4,11 @@ It connects to DATABASE_URL and reads the scan's checkout from SIEVE_DATA_DIR/sc
 (/data by default), where the worker keeps it. The API keys come from the environment, as in
 docs/llm-provider.md. The budget is US$0.02 for each finding of the scan that isn't hidden,
 unless --budget gives another one. Each verdict is printed as it is decided, with its
-severity, and saved with it. --out writes one row per finding of the items this run decided,
-with the columns that python -m app.eval metrics false-positives reads, and the fingerprint,
-which stays the same in a new scan of the same commit (N6, test 2).
+severity, and saved with it. --workers triages that many items at a time, which takes less
+time for the same calls, since an item mostly waits for the API. --out writes one row per
+finding of the items this run decided, with the columns that python -m app.eval metrics
+false-positives reads, and the fingerprint, which stays the same in a new scan of the same
+commit (N6, test 2).
 """
 
 import argparse
@@ -54,6 +56,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cvss-v31", action="store_true", help="also choose CVSS v3.1 metrics, for evaluation"
     )
+    parser.add_argument(
+        "--workers", type=int, default=1, help="how many items are triaged at a time, 1 by default"
+    )
     parser.add_argument("--out", type=Path, help="a CSV file for the verdicts")
     args = parser.parse_args(argv)
 
@@ -73,6 +78,7 @@ def main(argv: list[str] | None = None) -> int:
             catalog=catalog,
             effort=args.effort,
             cvss_v31=args.cvss_v31,
+            workers=args.workers,
             progress=_say,
         )
     except (LookupError, ValueError, FileNotFoundError, UnknownModel) as error:
