@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 // Every call goes to /api, which nginx (or the Vite dev server) forwards to the
 // back end with the API token, so the token never reaches the browser.
@@ -63,11 +63,13 @@ export function useApi(path) {
     }
   }, [path, version])
 
+  // The same function on every render, so an effect can depend on it.
+  const reload = useCallback(() => setVersion((v) => v + 1), [])
   const samePath = result.path === path
   return {
     data: samePath ? result.data : null,
     error: samePath ? result.error : null,
     loading: Boolean(path) && (!samePath || result.version !== version),
-    reload: () => setVersion((v) => v + 1),
+    reload,
   }
 }
