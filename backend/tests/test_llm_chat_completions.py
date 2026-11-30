@@ -11,7 +11,7 @@ from app.llm.catalog import load_catalog
 from app.llm.deepseek_provider import DeepSeekProvider
 from app.llm.glm_provider import GLMProvider
 from app.llm.kimi_provider import KimiProvider
-from app.llm.provider import MissingAPIKey, ProviderError
+from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError
 from app.llm.qwen_provider import QwenProvider
 from app.llm.types import Attempt, LLMRequest, Message, StopReason, Usage
 
@@ -471,3 +471,9 @@ def test_an_account_without_credit_is_not_a_rate_limit(provider_class, status, m
         answering(provider_class, status, error, []).complete(request_for(provider_class))
 
     assert raised.value.retryable is False
+
+
+def test_an_attempt_that_hangs_is_stopped_after_five_minutes(monkeypatch):
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "test-key")
+
+    assert DeepSeekProvider()._client.timeout == TIMEOUT_SECONDS == 300

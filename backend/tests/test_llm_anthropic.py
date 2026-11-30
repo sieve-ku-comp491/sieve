@@ -6,7 +6,7 @@ import httpx2
 import pytest
 
 from app.llm.anthropic_provider import FALLBACK_BETA, AnthropicProvider
-from app.llm.provider import MissingAPIKey, ProviderError
+from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError
 from app.llm.types import Attempt, LLMRequest, Message, StopReason, Usage
 
 REQUEST = LLMRequest(
@@ -169,3 +169,9 @@ def test_an_account_without_credit_says_so():
         provider_answering(400, error, []).complete(REQUEST)
 
     assert raised.value.retryable is False
+
+
+def test_an_attempt_that_hangs_is_stopped_after_five_minutes(monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+    assert AnthropicProvider()._client.timeout == TIMEOUT_SECONDS == 300

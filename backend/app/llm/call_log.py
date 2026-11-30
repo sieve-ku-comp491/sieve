@@ -29,6 +29,7 @@ class CallRecord:
     template_name: str | None = None
     template_version: str | None = None
     job_id: str | None = None
+    triage_run_id: str | None = None
     request_id: str | None = None
     error: str | None = None
     id: str = field(default_factory=lambda: str(uuid.uuid4()))

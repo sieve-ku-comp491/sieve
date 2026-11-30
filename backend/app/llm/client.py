@@ -26,7 +26,8 @@ class LLMClient:
     """Sends prompts for one run, such as a triage run, within that run's budget.
 
     Every call, including a cache hit or a failed call, is written to the call log with its
-    prompt, response, exact model version, tokens, cost and duration.
+    prompt, response, exact model version, tokens, cost and duration, and with job_id and
+    triage_run_id, so a triage run's cost is the sum of its calls.
     """
 
     def __init__(
@@ -37,6 +38,7 @@ class LLMClient:
         call_log: CallLog,
         cache: ResponseCache,
         job_id: str | None = None,
+        triage_run_id: str | None = None,
     ):
         self.providers = providers
         self.catalog = catalog
@@ -44,6 +46,7 @@ class LLMClient:
         self.call_log = call_log
         self.cache = cache
         self.job_id = job_id
+        self.triage_run_id = triage_run_id
 
     def build_request(
         self,
@@ -181,6 +184,7 @@ class LLMClient:
             template_name=template.name,
             template_version=template.version,
             job_id=self.job_id,
+            triage_run_id=self.triage_run_id,
             request_id=response.request_id,
         )
         self._record(record)
@@ -210,6 +214,7 @@ class LLMClient:
                 template_name=template.name,
                 template_version=template.version,
                 job_id=self.job_id,
+                triage_run_id=self.triage_run_id,
                 error=f"{type(error).__name__}: {error}",
             )
         )

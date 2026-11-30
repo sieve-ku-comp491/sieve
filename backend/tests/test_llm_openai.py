@@ -8,7 +8,7 @@ import pytest
 
 from app.llm.catalog import load_catalog
 from app.llm.openai_provider import OPENAI_SDK_VARIABLES, OpenAIProvider
-from app.llm.provider import MissingAPIKey, ProviderError
+from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError
 from app.llm.types import Attempt, LLMRequest, Message, StopReason, Usage
 
 REQUEST = LLMRequest(
@@ -209,3 +209,9 @@ def test_an_account_without_credit_is_not_a_rate_limit():
         provider_answering(429, error, []).complete(REQUEST)
 
     assert raised.value.retryable is False
+
+
+def test_an_attempt_that_hangs_is_stopped_after_five_minutes(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+    assert OpenAIProvider()._client.timeout == TIMEOUT_SECONDS == 300

@@ -12,16 +12,17 @@ from app.store.migrate import migrate
 
 INSERT = """
 INSERT INTO llm_calls (
-    id, job_id, provider, model, model_version, template_name, template_version, messages,
-    response_text, stop_reason, raw_stop_reason, attempts, input_tokens, output_tokens,
+    id, job_id, triage_run_id, provider, model, model_version, template_name, template_version,
+    messages, response_text, stop_reason, raw_stop_reason, attempts, input_tokens, output_tokens,
     cache_read_tokens, cache_write_tokens, cost_usd, duration_ms, cached, cache_key,
     temperature, effort, max_tokens, request_id, error, created_at
 ) VALUES (
-    %(id)s, %(job_id)s, %(provider)s, %(model)s, %(model_version)s, %(template_name)s,
-    %(template_version)s, %(messages)s, %(response_text)s, %(stop_reason)s, %(raw_stop_reason)s,
-    %(attempts)s, %(input_tokens)s, %(output_tokens)s, %(cache_read_tokens)s,
-    %(cache_write_tokens)s, %(cost_usd)s, %(duration_ms)s, %(cached)s, %(cache_key)s,
-    %(temperature)s, %(effort)s, %(max_tokens)s, %(request_id)s, %(error)s, %(created_at)s
+    %(id)s, %(job_id)s, %(triage_run_id)s, %(provider)s, %(model)s, %(model_version)s,
+    %(template_name)s, %(template_version)s, %(messages)s, %(response_text)s, %(stop_reason)s,
+    %(raw_stop_reason)s, %(attempts)s, %(input_tokens)s, %(output_tokens)s,
+    %(cache_read_tokens)s, %(cache_write_tokens)s, %(cost_usd)s, %(duration_ms)s, %(cached)s,
+    %(cache_key)s, %(temperature)s, %(effort)s, %(max_tokens)s, %(request_id)s, %(error)s,
+    %(created_at)s
 )
 """
 
@@ -59,6 +60,7 @@ class PostgresCallStore:
                 {
                     "id": record.id,
                     "job_id": record.job_id,
+                    "triage_run_id": record.triage_run_id,
                     "provider": record.provider,
                     "model": record.model,
                     "model_version": record.model_version,

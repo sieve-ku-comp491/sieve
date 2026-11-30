@@ -5,6 +5,7 @@ from typing import Any
 import anthropic
 
 from app.llm.provider import (
+    TIMEOUT_SECONDS,
     LLMProvider,
     ProviderError,
     api_key_from_env,
@@ -45,7 +46,9 @@ class AnthropicProvider(LLMProvider):
         if client is None:
             api_key = api_key_from_env(self.api_key_variable)
             refuse_sdk_variables("anthropic", self.refused_variables)
-            client = anthropic.Anthropic(api_key=api_key, base_url=self.base_url)
+            client = anthropic.Anthropic(
+                api_key=api_key, base_url=self.base_url, timeout=TIMEOUT_SECONDS
+            )
         self._client = client
 
     def complete(self, request: LLMRequest) -> LLMResponse:

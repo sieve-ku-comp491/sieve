@@ -16,6 +16,7 @@ from app.llm.types import Attempt, CodeBlock, Message, StopReason, Usage
 
 TEMPLATE = PromptTemplate(name="check", version="v1", text="Decide whether the finding is real.")
 CODE = [CodeBlock("app/views.py", 52, 59, "cursor.execute(query % name)")]
+RUN_ID = "7c0e2d4a-1b9f-4e8a-9d3c-5f6a7b8c9d0e"
 JOB_ID = "5b3f6a3e-0000-4000-8000-000000000000"
 PRICE = Price(
     input=Decimal("1.00"),
@@ -67,6 +68,18 @@ def test_a_call_is_logged_with_its_prompt_response_model_tokens_and_cost():
     assert record.duration_ms >= 0
     assert (record.template_name, record.template_version) == ("check", "v1")
     assert record.job_id == JOB_ID
+
+
+def test_every_call_names_the_triage_run_it_is_charged_to():
+    client, _, log = make_client()
+    client.triage_run_id = RUN_ID
+    ask(client)
+    client.providers = {"fake": FakeProvider(error=ProviderError("down", retryable=True))}
+    with pytest.raises(ProviderError):
+        ask(client, rule="python.xss")
+
+    assert [record.triage_run_id for record in log.records] == [RUN_ID, RUN_ID]
+    assert log.records[1].error == "ProviderError: down"
 
 
 def test_a_repeated_request_is_answered_from_the_cache():

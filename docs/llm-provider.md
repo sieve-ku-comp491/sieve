@@ -39,6 +39,7 @@ client = LLMClient(
     call_log=store,
     cache=store,
     job_id=job_id,
+    triage_run_id=triage_run_id,
 )
 response = client.ask(
     load_template("fp_check"),  # app/llm/prompts/fp_check.md, which T3.3 adds
@@ -56,7 +57,7 @@ The response has the answer in `text` and how it ended in `stop_reason`: `COMPLE
 `ask` raises:
 
 - `BudgetExceeded` before anything is sent, when the call could take the run over its budget. End the run and show the message.
-- `ProviderError` when the call fails. The SDKs already retry twice with a backoff, and `retryable` says whether trying again later can help, as it can after a rate limit, a server error or a network error. An account without credit is reported as "out of credit" and is not retryable, also where the API answers with HTTP 429 as for a rate limit.
+- `ProviderError` when the call fails. An attempt stops after 5 minutes without data from the API (`TIMEOUT_SECONDS` in `app/llm/provider.py`), in each of up to three attempts, instead of the SDKs' 10, because the longest call of the pilot triage took 229 s. It is httpx's read timeout, so a server that keeps sending blank lines while it works isn't stopped. The SDKs already retry twice with a backoff, a timeout too, and `retryable` says whether trying again later can help, as it can after a rate limit, a server error or a network error. An account without credit is reported as "out of credit" and is not retryable, also where the API answers with HTTP 429 as for a rate limit.
 - `UnknownModel` when the model isn't in models.json.
 
 ## Prompt templates and data blocks
@@ -113,12 +114,13 @@ Only complete answers with text are cached. A refusal, a cut-off or empty answer
 
 ## Call log
 
-Every call is a row in `llm_calls`, including cache hits and failed calls (N3). If the row can't be written, for example because the database is down, `ask` still returns the answer or raises the call's own `ProviderError`, and the whole record goes to the error log, so a paid answer is never lost. The findings store's migrations create the table (`app/store/migrations/0002_llm_calls.sql`), and `PostgresCallStore.create_table()` runs them. `job_id` references `jobs`, so a call can only name a job that exists.
+Every call is a row in `llm_calls`, including cache hits and failed calls (N3). If the row can't be written, for example because the database is down, `ask` still returns the answer or raises the call's own `ProviderError`, and the whole record goes to the error log, so a paid answer is never lost. The findings store's migrations create the table (`app/store/migrations/0002_llm_calls.sql`), and `PostgresCallStore.create_table()` runs them. `job_id` references `jobs` and `triage_run_id` references `triage_runs`, so a call can only name a job and a run that exist.
 
 | Column | Contents |
 |---|---|
 | `id` | the call's id, returned as `response.call_id` |
 | `job_id` | the job the call was made for |
+| `triage_run_id` | the triage run the call was charged to, so the run's cost is the sum of its calls |
 | `provider`, `model` | the provider and the model that was asked |
 | `model_version` | the exact model that answered, as the API reports it, such as a dated snapshot or a fallback model |
 | `template_name`, `template_version` | the prompt template and the hash of its file |

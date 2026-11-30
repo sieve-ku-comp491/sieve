@@ -519,5 +519,5 @@ The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of t
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
 - A command that writes a triage run's verdicts with each finding's fingerprint, for the per-finding mode of the false-positive check. The finding detail of the API has both.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
-- The false-positive check's cost per finding on a real scan, which has to stay within its US$0.01 share of the budget, and a timeout per call, which the pilot suggests. The check itself, with the tools of #61, more room for deepseek-flash's thinking, a prompt that fits weak hashing, weak random and insecure cookie findings, and one model on every finding, is in docs/interfaces.md, Triage API.
+- The false-positive check's cost per finding on a real scan, which has to stay within its US$0.01 share of the budget. The check itself, with the tools of #61, more room for deepseek-flash's thinking, a prompt that fits weak hashing, weak random and insecure cookie findings, and one model on every finding, is in docs/interfaces.md, Triage API.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.

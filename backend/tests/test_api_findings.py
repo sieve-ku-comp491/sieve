@@ -210,6 +210,25 @@ def test_the_code_stops_at_the_ends_of_the_file(client, scan_id):
     assert code["lines"][0] == "from flask import Flask, render_template, request"
 
 
+def test_the_scan_detail_shows_a_failed_run_with_its_second_model(database, tmp_path):
+    scan_id = load(database, tmp_path)
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO triage_runs (scan_id, model, second_model, budget_usd, status, error)"
+            " VALUES (%s, 'deepseek-flash', 'gpt-6-luna', 2, 'failed', 'ProviderError: down')",
+            (scan_id,),
+        )
+
+    run = make_client(database, tmp_path).get(f"/scans/{scan_id}").json()["triage_run"]
+
+    assert (run["model"], run["second_model"], run["status"], run["error"]) == (
+        "deepseek-flash",
+        "gpt-6-luna",
+        "failed",
+        "ProviderError: down",
+    )
+
+
 def test_without_the_checkout_the_code_is_empty(database, scan_id, tmp_path):
     client = make_client(database, tmp_path)
     detail = client.get(f"/findings/{finding_id(client, scan_id, SQL_RULE, 57)}").json()
@@ -219,7 +238,7 @@ def test_without_the_checkout_the_code_is_empty(database, scan_id, tmp_path):
 def insert_triage_run(conn, scan_id):
     """A triage run of the scan whose group step has finished."""
     return conn.execute(
-        "INSERT INTO triage_runs (scan_id, cheap_model, strong_model, budget_usd, grouped_at)"
+        "INSERT INTO triage_runs (scan_id, model, second_model, budget_usd, grouped_at)"
         " VALUES (%s, 'cheap', 'strong', 5, now()) RETURNING id",
         (scan_id,),
     ).fetchone()[0]

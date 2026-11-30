@@ -240,7 +240,7 @@ def test_an_edit_after_the_review_makes_it_a_suggestion(database, store):
     with psycopg.connect(database) as conn:
         scan_id = conn.execute("SELECT scan_id FROM findings WHERE id = %s", (old,)).fetchone()[0]
         run_id = conn.execute(
-            "INSERT INTO triage_runs (scan_id, cheap_model, strong_model, budget_usd)"
+            "INSERT INTO triage_runs (scan_id, model, second_model, budget_usd)"
             " VALUES (%s, 'cheap', 'strong', 1) RETURNING id",
             (scan_id,),
         ).fetchone()[0]

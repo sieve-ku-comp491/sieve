@@ -2643,13 +2643,22 @@
             "format": "uuid",
             "title": "Id"
           },
-          "cheap_model": {
+          "model": {
             "type": "string",
-            "title": "Cheap Model"
+            "title": "Model",
+            "description": "the model that checks every item"
           },
-          "strong_model": {
-            "type": "string",
-            "title": "Strong Model"
+          "second_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Second Model",
+            "description": "the model that decides the items the first leaves unsure, if any"
           },
           "budget_usd": {
             "type": "number",
@@ -2662,6 +2671,18 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "why a failed run stopped"
           },
           "grouped_at": {
             "anyOf": [
@@ -2696,11 +2717,12 @@
         "type": "object",
         "required": [
           "id",
-          "cheap_model",
-          "strong_model",
+          "model",
+          "second_model",
           "budget_usd",
           "cost_usd",
           "status",
+          "error",
           "grouped_at",
           "created_at",
           "finished_at"

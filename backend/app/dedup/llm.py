@@ -3,19 +3,21 @@
 
 After the rule and similarity steps, the pairs of findings or groups that are close in the code
 and whose text similarity is from ASK_FROM up to GROUP_AT go to a model, the highest score of
-the whole scan first, so the questions that a stop leaves unasked are the least likely ones.
-The cheaper model answers first, and only an answer of unsure, one that can't be read or one
-that was cut off goes to the stronger model. A pair the model calls the same issue becomes one
-group, which records every call behind the decision, so the duplicate_group_llm_calls rows link
-it to them. The findings of any other pair are kept apart: no later group can hold two of them,
-so a third finding can't join what the model separated, and the same two findings are never
-asked about twice.
+the whole scan first, so the questions that a stop leaves unasked are the least likely ones. The
+triage run's model answers first, and only an answer of unsure, one that can't be read or one
+that was cut off goes to its second model, if it has one. A pair the model calls the same issue
+becomes one group, which records every call behind the decision, so the
+duplicate_group_llm_calls rows link it to them. The findings of any other pair are kept apart:
+no later group can hold two of them, so a third finding can't join what the model separated, and
+the same two findings are never asked about twice.
 
 The prompt carries what the rules saw of each finding: the analyzer, rule, CWEs, message, file
 and lines, and the flagged lines as code in the data block. The step asks at most
 max_questions pairs, and it stops asking, keeping the groups it has, when the run's budget
-can't cover the next call or the provider fails. stopped then says why. Each call of group()
-handles one scan and starts both counters again.
+can't cover the next call. stopped then says why. A provider error isn't caught: grouping then
+saves nothing, the triage run fails with the error, and the next run groups the scan again, with
+the pairs already answered coming from the cache. Each call of group() handles one scan and
+starts both counters again.
 """
 
 import json
@@ -40,7 +42,6 @@ from app.dedup.similarity import (
 )
 from app.llm.budget import BudgetExceeded
 from app.llm.client import LLMClient
-from app.llm.provider import ProviderError
 from app.llm.templates import load_template
 from app.llm.types import CodeBlock, StopReason
 
@@ -59,8 +60,8 @@ class LLMStep:
     def __init__(
         self,
         client: LLMClient,
-        cheap_model: str,
-        strong_model: str | None = None,
+        model: str,
+        second_model: str | None = None,
         lookup: FunctionLookup | None = None,
         nearby_lines: int = NEARBY_LINES,
         ask_from: float = ASK_FROM,
@@ -70,7 +71,7 @@ class LLMStep:
         max_tokens: int = MAX_TOKENS,
     ):
         self._client = client
-        self._models = [model for model in (cheap_model, strong_model) if model]
+        self._models = [name for name in (model, second_model) if name]
         self._lookup = lookup if lookup is not None else NoFunctionLookup()
         self._nearby = nearby_lines
         self._ask_from = ask_from
@@ -102,7 +103,7 @@ class LLMStep:
             self.questions += 1
             try:
                 answer, reason, calls = self._ask(first, second)
-            except (BudgetExceeded, ProviderError) as error:
+            except BudgetExceeded as error:
                 self.stopped = f"{type(error).__name__}: {error}"
                 break
             if answer == "yes" and calls:

@@ -9,9 +9,13 @@ logged, and the verdict lists the IDs of all of them (requirement N3).
 
 A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
 markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
-scan were DSML calls. Those are read too, but only from a reply that is nothing but DSML, with
-the fullwidth bars DeepSeek writes, so markup the model quotes from the scanned code runs no
-tool. Every call of a reply is run, within the limit.
+scan were DSML calls. Those are read too, with the fullwidth bars DeepSeek writes. A reply runs
+the calls it starts with, and whatever it says after them is dropped: on the Python Benchmark,
+deepseek-flash often went on with a tool result it made up. A call that the model only quotes
+after other text, such as markup from the scanned code, runs nothing. Every call is run, within
+the limit. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a
+data block the model made up, gets one more turn that says so, since the same prompt would
+only bring the same reply back from the cache.
 
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
@@ -39,6 +43,8 @@ from app.triage.tools import AgentTools, ToolResult
 
 TEMPLATE = "triage_verdict"
 MAX_TOOL_CALLS = 5
+# Turns that tell the model its reply was neither a tool call nor an answer, per conversation.
+MAX_FORMAT_RETRIES = 1
 # deepseek-flash thinks before it answers, and its thinking counts against max_tokens. With
 # 4,000 in the pilot, 12 of its 100 replies were cut off (docs/evaluation.md, Pilot triage).
 MAX_TOKENS = 12000
@@ -161,6 +167,7 @@ class FalsePositiveCheck:
         response = self._ask(model, values, code, history, calls)
         tool_calls = 0
         limit_told = False
+        format_retries = 0
         while True:
             if response.stop_reason is not StopReason.COMPLETE:
                 problem = f"the answer was cut off ({response.stop_reason.value})"
@@ -169,10 +176,16 @@ class FalsePositiveCheck:
             if reply is not None and ("tool" not in reply or "verdict" in reply):
                 answer, problem = self._answer(reply)
                 return _Outcome(answer, problem, response.model_version)
-            requests = [reply] if reply is not None else dsml_calls(response.text)
-            if not requests:
+            if reply is not None:
+                call, requests = response.text, [reply]
+            else:
+                call, requests = leading_calls(response.text)
+            if not requests and format_retries >= MAX_FORMAT_RETRIES:
                 return _Outcome(None, "the answer was not one JSON object", response.model_version)
-            if tool_calls < self._max_tool_calls:
+            if not requests:
+                format_retries += 1
+                call, result = response.text, _not_a_reply()
+            elif tool_calls < self._max_tool_calls:
                 room = self._max_tool_calls - tool_calls
                 results = [
                     self._tools.call(request, near=item.context.location.file)
@@ -189,7 +202,10 @@ class FalsePositiveCheck:
             else:
                 problem = f"the model asked for more than {self._max_tool_calls} tool calls"
                 return _Outcome(None, problem, response.model_version)
-            history += [block, Message("assistant", response.text)]
+            # Only the calls go back to the model, without what it made up after them. A reply
+            # that is only calls keeps its exact text, so its later turns can come from the cache.
+            said = response.text if response.text.strip() == call else call
+            history += [block, Message("assistant", said)]
             block = Message("user", data_block(result.values, result.code))
             response = self._ask(model, result.values, result.code, history, calls)
 
@@ -312,6 +328,26 @@ def read_reply(text: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def leading_calls(text: str) -> tuple[str, list[dict]]:
+    """The tool calls a reply starts with, as one JSON object or as DSML, with the text of the
+    calls alone, or an empty text and list when the reply starts with anything else. What the
+    reply says after the calls is left out."""
+    start = text.lstrip()
+    if start.startswith("{"):
+        try:
+            data, end = json.JSONDecoder().raw_decode(start)
+        except ValueError:
+            return "", []
+        if isinstance(data, dict) and "tool" in data and "verdict" not in data:
+            return start[:end], [data]
+        return "", []
+    match = DSML_CALLS.match(start)
+    if match is None:
+        return "", []
+    calls = dsml_calls(match.group(0))
+    return (match.group(0), calls) if calls else ("", [])
+
+
 def dsml_calls(text: str) -> list[dict]:
     """The tool calls of a reply that is nothing but DeepSeek's DSML markup, each as {"tool":
     name, ...its arguments}, or an empty list for any other reply."""
@@ -349,6 +385,14 @@ def _describe(finding: Finding) -> dict:
         "file": location.file,
         "lines": f"{location.start_line}-{location.end_line}",
     }
+
+
+def _not_a_reply() -> ToolResult:
+    message = (
+        "your reply was neither a tool call nor a verdict: reply with one JSON object, as the "
+        "instructions show"
+    )
+    return ToolResult({"tool_result": {"error": message}}, [])
 
 
 def _limit_reached(tool: object, limit: int) -> ToolResult:

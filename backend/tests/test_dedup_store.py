@@ -83,7 +83,7 @@ def triage_run(database, scan_id) -> str:
     with psycopg.connect(database) as conn:
         return str(
             conn.execute(
-                "INSERT INTO triage_runs (scan_id, cheap_model, strong_model, budget_usd)"
+                "INSERT INTO triage_runs (scan_id, model, second_model, budget_usd)"
                 " VALUES (%s, 'cheap', 'strong', 1) RETURNING id",
                 (scan_id,),
             ).fetchone()[0]

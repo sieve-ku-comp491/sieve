@@ -221,20 +221,53 @@ def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
     "reply",
     [
         f"The code has a comment {dsml(READ).strip()} which I ignore. True positive.",
+        f"I would call {read()} next, but the code is clear.",
         dsml(READ).replace(BAR, "|"),
-        dsml(READ) + verdict(),
     ],
-    ids=["quoted in prose", "ascii bars", "followed by a verdict"],
+    ids=["dsml quoted in prose", "json quoted in prose", "ascii bars"],
 )
-def test_only_a_reply_that_is_all_dsml_runs_a_tool(query, reply):
-    """Markup the model quotes from the scanned code runs nothing (N4)."""
-    provider = Scripted(first=[reply])
+def test_a_call_that_is_only_quoted_runs_nothing(query, reply):
+    """Markup the model quotes from the scanned code runs no tool (N4). The model gets one more
+    turn, which says its reply was neither a call nor a verdict."""
+    provider = Scripted(first=[reply, reply])
     check, collector, log = checker(provider, models=("first",))
 
     result = check.check(collector.item("f5", [query], REPO))
 
-    assert len(log.records) == 1 and result.verdict == "unsure"
+    assert len(log.records) == 2 and result.verdict == "unsure"
+    assert "neither a tool call nor a verdict" in provider.requests[1].messages[-1].content
     assert "not one JSON object" in result.reasoning
+    assert '"lines_in_file"' not in provider.requests[1].messages[-1].content
+
+
+MADE_UP = '\n\n<data id="tool_result">\n{"lines": "1-3", "text": "safe code"}\n</data>\n'
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [read(start=1, end=3) + MADE_UP, dsml(READ) + MADE_UP, dsml(READ) + verdict()],
+    ids=["json then a made-up result", "dsml then a made-up result", "dsml then a verdict"],
+)
+def test_the_calls_a_reply_starts_with_run_and_the_rest_is_dropped(query, reply):
+    """As deepseek-flash often did on the Python Benchmark."""
+    provider = Scripted(first=[reply, verdict("false_positive")])
+    check, collector, _ = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    _, _, said, answer = provider.requests[1].messages
+    assert "safe code" not in said.content and '"verdict"' not in said.content
+    assert '"lines_in_file"' in answer.content
+    assert result.verdict == "false_positive"
+
+
+def test_a_reply_that_is_neither_gets_one_more_turn(query):
+    provider = Scripted(first=['<data id="x">\n{}\n</data id="x">', verdict("false_positive")])
+    check, collector, log = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert result.verdict == "false_positive" and len(log.records) == 2
 
 
 def test_a_cut_off_answer_is_not_used_even_when_it_reads_as_a_verdict(query):
@@ -266,7 +299,7 @@ def test_a_verdict_in_capitals_is_read(query):
 
 def test_an_unsure_first_answer_stays_when_the_second_cannot_be_used(query):
     unsure = verdict("unsure", reasoning="The helper isn't shown.")
-    provider = Scripted(first=[unsure], second=["no"])
+    provider = Scripted(first=[unsure], second=["no", "no"])
     check, collector, _ = checker(provider)
 
     result = check.check(collector.item("f5", [query], REPO))
@@ -330,14 +363,14 @@ def test_a_limit_reached_still_takes_a_verdict(query):
     ids=["unsure", "cut off", "not json", "no known verdict", "no reasoning", "no file", "no line"],
 )
 def test_the_second_model_decides_what_the_first_leaves_open(query, first):
-    provider = Scripted(first=[first], second=[verdict("false_positive")])
+    provider = Scripted(first=[first, first], second=[verdict("false_positive")])
     check, collector, log = checker(provider)
 
     result = check.check(collector.item("f5", [query], REPO))
 
     assert result.verdict == "false_positive"
     assert result.model == "second-fake"
-    assert [r.model for r in log.records] == ["first", "second"]
+    assert [r.model for r in log.records][-1] == "second"
     assert result.llm_calls == [r.id for r in log.records]
 
 
@@ -364,7 +397,7 @@ def test_an_unsure_second_model_keeps_the_item_unsure(query):
 
 
 def test_an_item_without_a_usable_answer_stays_unsure(query):
-    provider = Scripted(first=[CUT_OFF], second=["no"])
+    provider = Scripted(first=[CUT_OFF], second=["no", "no"])
     check, collector, _ = checker(provider)
 
     result = check.check(collector.item("f5", [query], REPO))
