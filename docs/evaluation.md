@@ -512,7 +512,7 @@ With 28 true positives, 15 of them findings of bjoern's password or wurstbrot's 
 
     python -m app.eval metrics false-positives --labels app/eval/data/juice-shop-labels.csv --findings <verdicts.csv>
 
-The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of the same commit with the same plug-in versions, and other columns are ignored. As in the per-case mode, triage removes a finding only when its verdict is `false_positive`. The output has the true and false positives before and after triage with their precision, `false_positives_removed`, `true_positives_kept`, the same for each tool under `by_tool`, and `weighted`, the two shares for the whole scan, where each finding counts for its tool's findings in the scan divided by the tool's scored findings in the sample: about 45 for ESLint and 2 for Gitleaks and Semgrep. It also counts `unclear`, `unsure` (labeled findings whose verdict is unsure), `without_verdict` (labeled findings missing from the verdicts, which means another commit or other plug-in versions) and `findings_without_label`, the rest of the scan.
+The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of the same commit with the same plug-in versions, and other columns are ignored. `python -m app.triage --out` writes it (docs/interfaces.md, Triage API). As in the per-case mode, triage removes a finding only when its verdict is `false_positive`. The output has the true and false positives before and after triage with their precision, `false_positives_removed`, `true_positives_kept`, the same for each tool under `by_tool`, and `weighted`, the two shares for the whole scan, where each finding counts for its tool's findings in the scan divided by the tool's scored findings in the sample: about 45 for ESLint and 2 for Gitleaks and Semgrep. It also counts `unclear`, `unsure` (labeled findings whose verdict is unsure), `without_verdict` (labeled findings missing from the verdicts, which means another commit or other plug-in versions) and `findings_without_label`, the rest of the scan.
 
 ## Triage of a PyGoat scan
 
@@ -546,6 +546,5 @@ The check cost US$0.41 in all, US$0.0014 per finding, the score step US$0.91 wit
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
-- A command that writes a triage run's verdicts with each finding's fingerprint, for the per-finding mode of the false-positive check. The finding detail of the API has both.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
