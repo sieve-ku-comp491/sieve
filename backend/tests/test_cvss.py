@@ -1,6 +1,8 @@
 """CVSS v4.0 scores. The expected scores come from the reference calculator code,
-github.com/RedHatProductSecurity/cvss-v4-calculator at b0930b7, which also agreed with
-app.cvss on 3,000 random base vectors."""
+github.com/RedHatProductSecurity/cvss-v4-calculator at b0930b7, which agrees with app.cvss on
+all 104,976 base vectors. The calculator code first.org serves gives 0.1 less on 522 of them,
+because it rounds without the 0.000001 that the cvss package and Red Hat's code add first, and no
+level changes (docs/evaluation.md, Severity)."""
 
 import pytest
 

@@ -159,7 +159,7 @@ The labels of T6.3 cover a sample of each scan, while Sieve's file has every fin
 
     python -m app.eval metrics severity --cases <cases.csv>
 
-The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version. The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages.
+The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version. The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages. Sieve's v4.0 scores come from the cvss package, which matches Red Hat's reference calculator at `b0930b7` on all 104,976 base vectors. The calculator code that first.org serves gives 0.1 less on 522 of them, such as 5.6 for 5.7, because it rounds 8.549999 down where the package first adds 0.000001. No level changes, but a score error of 0.1 against first.org can come from this.
 
 ### Cost and time per finding (requirements N1 and N2)
 
