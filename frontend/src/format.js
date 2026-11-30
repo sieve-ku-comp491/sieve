@@ -49,8 +49,11 @@ export function when(value) {
   return value ? DATE.format(new Date(value)) : ''
 }
 
+// Two decimals, or four for an amount under a cent, so a cheap triage run's
+// cost doesn't read as $0.00.
 export function money(value) {
-  return `$${Number(value).toFixed(2)}`
+  const amount = Number(value)
+  return `$${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`
 }
 
 // The metric values of a vector, such as { AV: 'N', AC: 'L', ... }.
@@ -73,4 +76,26 @@ export function lineSet(entries, file) {
     for (let n = start; n <= end; n += 1) numbers.add(n)
   }
   return numbers
+}
+
+export const UNDECIDED = ['new', 'grouped', 'triaged', 'edited']
+
+// What the report covers and whether its findings allow an export. A group's
+// report covers its approved members, and a rejected member is left out, so
+// the findings are ready once no member waits for a decision and at least one
+// is approved.
+export function reportFindings(finding) {
+  const members = finding.group ? finding.group.members : [finding]
+  const count = (states) => members.filter((member) => states.includes(member.state)).length
+  const approved = count(['approved', 'reported'])
+  const rejected = count(['rejected'])
+  const waiting = count(UNDECIDED)
+  return {
+    size: members.length,
+    approved,
+    rejected,
+    waiting,
+    reported: count(['reported']) === members.length - rejected && approved > 0,
+    ready: waiting === 0 && approved > 0,
+  }
 }

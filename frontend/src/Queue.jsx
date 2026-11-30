@@ -4,6 +4,7 @@ import {
   LEVELS,
   QUEUE_KEY,
   STATES,
+  UNDECIDED,
   VERDICTS,
   levelLabel,
   money,
@@ -17,6 +18,7 @@ import {
 // filters, and one row per triage item, highest severity first.
 
 const PAGE_SIZE = 50
+const REFRESH_MS = 5000
 const FILTERS = ['status', 'tool', 'severity', 'verdict']
 
 const CARDS = [
@@ -43,6 +45,20 @@ export default function Queue({ scanId, query }) {
   params.set('limit', PAGE_SIZE)
   params.set('offset', page * PAGE_SIZE)
   const findings = useApi(current ? `/scans/${current}/findings?${params}` : null)
+
+  // While the scan or its triage run is still going, the counts, the run's cost and the
+  // verdicts change, so the scan and the page are read again every few seconds.
+  const live = isLive(scan.data)
+  const reloadScan = scan.reload
+  const reloadFindings = findings.reload
+  useEffect(() => {
+    if (!live) return undefined
+    const timer = window.setInterval(() => {
+      reloadScan()
+      reloadFindings()
+    }, REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [live, reloadScan, reloadFindings])
 
   useEffect(() => {
     try {
@@ -105,9 +121,8 @@ export default function Queue({ scanId, query }) {
           tools={(scan.data?.runs ?? []).map((run) => run.plugin)}
           onChange={(changes) => go({ ...changes, page: 0 })}
         />
-        {findings.error ? (
-          <Problem error={findings.error} />
-        ) : (
+        {findings.error && <Problem error={findings.error} />}
+        {(findings.data || !findings.error) && (
           <FindingTable page={findings.data} loading={findings.loading} />
         )}
         {findings.data && (
@@ -139,9 +154,13 @@ export function Problem({ error }) {
   return <div className="banner error">{error.message}</div>
 }
 
+function isLive(scan) {
+  if (!scan) return false
+  return ['queued', 'running'].includes(scan.status) || scan.triage_run?.status === 'running'
+}
+
 function ScanBar({ scan }) {
   const commit = (scan.commit_sha ?? scan.requested_ref ?? '').slice(0, 7)
-  const triage = scan.triage_run
   return (
     <section className="panel scan-bar">
       <span>
@@ -157,15 +176,43 @@ function ScanBar({ scan }) {
           {run.status !== 'succeeded' && <span className={`pill run-${run.status}`}>{run.status}</span>}
         </span>
       ))}
-      {triage ? (
-        <span>
-          Triage run <span className={`pill run-${triage.status}`}>{triage.status.replaceAll('_', ' ')}</span>{' '}
-          · {money(triage.cost_usd)} of {money(triage.budget_usd)}
-        </span>
-      ) : (
-        <span className="muted">Triage hasn&apos;t run yet, so verdicts and severities are empty.</span>
-      )}
+      <TriageRun scan={scan} />
+      {isLive(scan) && <span className="muted">updates every few seconds</span>}
     </section>
+  )
+}
+
+// The scan's latest triage run, with its models, its cost against its budget
+// (requirement N1) and, for a failed run, why it stopped.
+function TriageRun({ scan }) {
+  const triage = scan.triage_run
+  if (!triage) {
+    const waiting = ['queued', 'running'].includes(scan.status)
+    return (
+      <span className="muted">
+        {waiting
+          ? 'Triage starts when the scan ends.'
+          : 'Triage hasn\'t run yet, so verdicts and severities are empty.'}
+      </span>
+    )
+  }
+  const findings = STATES.reduce((sum, state) => sum + (scan.state_counts[state] ?? 0), 0)
+  const models = [triage.model, triage.second_model].filter(Boolean).join(', then ')
+  return (
+    <>
+      <span>
+        Triage run <span className={`pill run-${triage.status}`}>{triage.status.replaceAll('_', ' ')}</span>{' '}
+        · {money(triage.cost_usd)} of {money(triage.budget_usd)}
+        {findings > 0 && triage.status !== 'running' && (
+          <span className="muted"> · {money(triage.cost_usd / findings)} per finding</span>
+        )}
+        {models && <div className="sub">{models}</div>}
+      </span>
+      {triage.status === 'stopped_at_budget' && (
+        <span className="muted">The budget ran out: the findings it didn&apos;t reach stay untriaged.</span>
+      )}
+      {triage.error && <span className="run-error">Stopped: {triage.error}</span>}
+    </>
   )
 }
 
@@ -311,18 +358,18 @@ function triageItems(items) {
   return rows
 }
 
-const UNDECIDED = ['new', 'grouped', 'triaged', 'edited']
-
 // The status of a group as a whole: undecided until every member has a
 // decision, since its report can't be exported before that.
-function GroupStatus({ states }) {
-  const count = (state) => states.filter((s) => s === state).length
+function GroupStatus({ counts }) {
+  const count = (state) => counts[state] ?? 0
+  const size = Object.values(counts).reduce((sum, n) => sum + n, 0)
   const decided = ['approved', 'rejected', 'reported']
     .filter((state) => count(state) > 0)
-    .map((state) => `${count(state)} of ${states.length} ${state}`)
+    .map((state) => `${count(state)} of ${size} ${state}`)
   const waiting = UNDECIDED.find((state) => count(state) > 0)
-  if (!waiting && decided.length === 1 && count(states[0]) === states.length) {
-    return <span className={`pill state-${states[0]}`}>{states[0]}</span>
+  const only = STATES.find((state) => count(state) === size)
+  if (!waiting && only) {
+    return <span className={`pill state-${only}`}>{only}</span>
   }
   return (
     <>
@@ -379,14 +426,13 @@ function FindingTable({ page, loading }) {
   )
 }
 
-// A finding of a duplicate group. The group's size and every member's state
-// come from the finding detail, so the row is right even when other members
-// are on other pages or don't match the filters.
+// A finding of a duplicate group. The queue row carries the group's size and
+// its members' states for the whole group (group_size and group_states), so
+// the row is right even when other members are on other pages or don't match
+// the filters, without a request per group.
 function GroupRow({ item, members, expanded, onToggle }) {
-  const detail = useApi(`/findings/${item.id}`)
-  const all = detail.data?.group?.members
-  const size = all?.length ?? members.length
-  const elsewhere = size - members.length
+  const size = item.group_size ?? members.length
+  const elsewhere = Math.max(0, size - members.length)
   const note = (
     <button
       type="button"
@@ -400,7 +446,7 @@ function GroupRow({ item, members, expanded, onToggle }) {
       {elsewhere > 0 && `, ${members.length} shown here`}
     </button>
   )
-  const status = all ? <GroupStatus states={all.map((member) => member.state)} /> : null
+  const status = item.group_states ? <GroupStatus counts={item.group_states} /> : null
   return (
     <>
       <FindingRow item={item} note={note} status={status} />

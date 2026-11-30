@@ -8,6 +8,7 @@ import {
   lineSet,
   lines,
   metrics,
+  reportFindings,
   toolName,
   verdictLabel,
   when,
@@ -116,6 +117,17 @@ export default function FindingDetail({ findingId, reviewer }) {
           </div>
         </div>
         <div className="actions">
+          <a
+            className="button"
+            href={`#/findings/${f.id}/report`}
+            title={
+              reportFindings(f).ready
+                ? 'Open the report preview'
+                : 'Export opens once the finding is approved'
+            }
+          >
+            Report
+          </a>
           <button
             type="button"
             className="button danger"
