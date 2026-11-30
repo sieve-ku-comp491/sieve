@@ -906,6 +906,11 @@ a.button {
 .report-text p {
   margin: 0 0 10px;
   line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.report-text li {
+  white-space: pre-wrap;
 }
 
 .report-text ol,
@@ -985,4 +990,40 @@ a.button {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.report-edit .steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.report-edit .steps legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.report-edit .step {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.report-edit .step textarea {
+  flex: 1;
+}
+
+.report-edit .step-number {
+  padding-top: 6px;
+  min-width: 20px;
+  color: var(--muted);
+}
+
+.report-edit .steps > .button {
+  align-self: flex-start;
 }

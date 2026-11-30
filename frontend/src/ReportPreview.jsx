@@ -15,11 +15,19 @@ const PARTS = [
   ['title', 'Title'],
   ['summary', 'Summary'],
   ['impact', 'Impact'],
-  ['steps_to_reproduce', 'Steps to reproduce, one per line'],
+  ['steps_to_reproduce', 'Steps to reproduce'],
   ['fix', 'Fix'],
   ['references', 'References, one URL per line'],
 ]
-const LISTS = ['steps_to_reproduce', 'references']
+// The refusals of the API (export_refusals in migration 0004) that the first
+// two lines of the export check already show. Every other refusal is listed as
+// the API words it, such as a text that no longer fits its approved findings.
+const COVERED = [
+  /^current report text is not approved$/,
+  /^finding \S+ is \w+, not decided$/,
+  /^no approved finding in the report$/,
+  /^report is already exported$/,
+]
 
 function isActive(job) {
   return Boolean(job) && ['queued', 'running'].includes(job.status)
@@ -29,7 +37,9 @@ export default function ReportPreview({ findingId, reviewer }) {
   const finding = useApi(`/findings/${findingId}`)
   const item = useApi(`/findings/${findingId}/report`)
   const [busy, setBusy] = useState(false)
-  const [editing, setEditing] = useState(false)
+  // The text the edit form was opened on, or null. A save sends that version,
+  // so a version saved meanwhile stays a 409 until the reviewer reopens the form.
+  const [editing, setEditing] = useState(null)
   const [view, setView] = useState('report')
   const [message, setMessage] = useState(null)
   const [exported, setExported] = useState(null)
@@ -85,8 +95,8 @@ export default function ReportPreview({ findingId, reviewer }) {
     )
   const saveEdit = (changes) =>
     act(
-      () => patchJson(`/reports/${report.id}`, { editor: reviewer, version: report.text.version, ...changes }),
-      () => setEditing(false),
+      () => patchJson(`/reports/${report.id}`, { editor: reviewer, version: editing.version, ...changes }),
+      () => setEditing(null),
     )
 
   const text = report?.text
@@ -124,14 +134,14 @@ export default function ReportPreview({ findingId, reviewer }) {
           </label>
           {report && !final && (
             <>
-              <button type="button" className="button" disabled={locked || editing} onClick={() => setEditing(true)}>
+              <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={() => setEditing(text)}>
                 Edit text
               </button>
-              <button type="button" className="button" disabled={locked || editing} onClick={redraft}>
+              <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={redraft}>
                 Draft again
               </button>
               {!textApproved && (
-                <button type="button" className="button" disabled={locked || editing} onClick={approve}>
+                <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={approve}>
                   Approve text
                 </button>
               )}
@@ -140,7 +150,7 @@ export default function ReportPreview({ findingId, reviewer }) {
           <button
             type="button"
             className="button primary"
-            disabled={!exportable || locked || editing}
+            disabled={!exportable || locked || Boolean(editing)}
             onClick={exportReport}
             title={exportTitle(f, covered, report)}
           >
@@ -156,7 +166,13 @@ export default function ReportPreview({ findingId, reviewer }) {
       <div className="report">
         <div>
           {report && editing ? (
-            <ReportEditForm text={text} busy={busy} onCancel={() => setEditing(false)} onSave={saveEdit} />
+            <ReportEditForm
+              opened={editing}
+              latest={text.version}
+              busy={busy}
+              onCancel={() => setEditing(null)}
+              onSave={saveEdit}
+            />
           ) : report ? (
             <>
               <div className="tabs">
@@ -286,7 +302,7 @@ function Banner({ finding, covered, report, job }) {
     <div className="banner success">
       <b>Ready to export.</b> Version {text.version} of the text was approved by {text.approved_by}
       {text.approved_at && `, ${when(text.approved_at)}`}. Exporting writes one Markdown file to ./exports and marks
-      the {report.finding_ids.length === 1 ? 'finding' : `${report.finding_ids.length} findings`} reported.
+      the {covered.approved === 1 ? 'approved finding' : `${covered.approved} approved findings`} reported.
     </div>
   )
 }
@@ -428,21 +444,39 @@ function Inline({ text }) {
   )
 }
 
-function ReportEditForm({ text, busy, onCancel, onSave }) {
-  const initial = Object.fromEntries(
-    PARTS.map(([name]) => [name, LISTS.includes(name) ? text[name].join('\n') : text[name]]),
+// The form keeps the version and the values it was opened with, whatever is read
+// from the API while it is open. Each step has its own field, since a step can
+// have several lines, such as a command or a code block.
+function ReportEditForm({ opened, latest, busy, onCancel, onSave }) {
+  const [initial] = useState(() =>
+    Object.fromEntries(
+      PARTS.map(([name]) => [
+        name,
+        name === 'steps_to_reproduce'
+          ? [...opened.steps_to_reproduce]
+          : name === 'references'
+            ? opened.references.join('\n')
+            : opened[name],
+      ]),
+    ),
   )
   const [values, setValues] = useState(initial)
+  const set = (name, value) => setValues({ ...values, [name]: value })
   const changes = {}
   for (const [name] of PARTS) {
-    if (values[name] === initial[name]) continue
-    changes[name] = LISTS.includes(name)
-      ? values[name]
-          .split('\n')
-          .map((line) => line.trim())
-          .filter(Boolean)
-      : values[name]
+    if (JSON.stringify(values[name]) === JSON.stringify(initial[name])) continue
+    if (name === 'steps_to_reproduce') {
+      changes[name] = values[name].filter((step) => step.trim())
+    } else if (name === 'references') {
+      changes[name] = values[name]
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean)
+    } else {
+      changes[name] = values[name]
+    }
   }
+  const stale = latest !== opened.version
   return (
     <form
       className="panel edit-form report-edit"
@@ -451,31 +485,76 @@ function ReportEditForm({ text, busy, onCancel, onSave }) {
         onSave(changes)
       }}
     >
-      <h2>Edit the text of version {text.version}</h2>
-      <p className="hint">
-        Saving makes version {text.version + 1}. The earlier versions stay, and the new one needs a new approval. The
-        severity and locations come from the approved findings, so only a new draft changes them.
-      </p>
-      {PARTS.map(([name, label]) => (
-        <label key={name}>
-          {label}
-          {name === 'title' ? (
-            <input value={values[name]} onChange={(event) => setValues({ ...values, [name]: event.target.value })} />
-          ) : (
-            <textarea
-              rows={name === 'fix' ? 8 : 4}
-              value={values[name]}
-              onChange={(event) => setValues({ ...values, [name]: event.target.value })}
-            />
-          )}
-        </label>
-      ))}
+      <h2>Edit the text of version {opened.version}</h2>
+      {stale ? (
+        <p className="banner error">
+          Version {latest} was saved while this form was open, so saving here would undo it. Cancel, read version{' '}
+          {latest} and edit it again.
+        </p>
+      ) : (
+        <p className="hint">
+          Saving makes version {opened.version + 1}. The earlier versions stay, and the new one needs a new approval.
+          The severity and locations come from the approved findings, so only a new draft changes them.
+        </p>
+      )}
+      {PARTS.map(([name, label]) =>
+        name === 'steps_to_reproduce' ? (
+          <fieldset key={name} className="steps">
+            <legend>Steps to reproduce</legend>
+            {values.steps_to_reproduce.map((step, index) => (
+              <div key={index} className="step">
+                <span className="step-number">{index + 1}.</span>
+                <textarea
+                  rows={Math.max(2, step.split('\n').length)}
+                  value={step}
+                  aria-label={`Step ${index + 1}`}
+                  onChange={(event) =>
+                    set(
+                      name,
+                      values.steps_to_reproduce.map((old, at) => (at === index ? event.target.value : old)),
+                    )
+                  }
+                />
+                <button
+                  type="button"
+                  className="button"
+                  disabled={values.steps_to_reproduce.length === 1}
+                  onClick={() =>
+                    set(
+                      name,
+                      values.steps_to_reproduce.filter((_, at) => at !== index),
+                    )
+                  }
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+            <button type="button" className="button" onClick={() => set(name, [...values.steps_to_reproduce, ''])}>
+              Add a step
+            </button>
+          </fieldset>
+        ) : (
+          <label key={name}>
+            {label}
+            {name === 'title' ? (
+              <input value={values[name]} onChange={(event) => set(name, event.target.value)} />
+            ) : (
+              <textarea
+                rows={name === 'fix' ? 8 : 4}
+                value={values[name]}
+                onChange={(event) => set(name, event.target.value)}
+              />
+            )}
+          </label>
+        ),
+      )}
       <div className="actions">
         <button type="button" className="button" disabled={busy} onClick={onCancel}>
           Cancel
         </button>
         <button type="submit" className="button primary" disabled={busy || Object.keys(changes).length === 0}>
-          Save as version {text.version + 1}
+          Save as version {opened.version + 1}
         </button>
       </div>
     </form>
@@ -493,7 +572,7 @@ function ExportCheck({ covered, finding, report }) {
   // a reviewer looks for first; anything else it refuses for, such as a text
   // that no longer fits its findings, is listed under them as it says it.
   const final = report?.status === 'exported'
-  const others = final ? [] : (report?.refusals ?? []).filter((reason) => !/approv/i.test(reason))
+  const others = final ? [] : (report?.refusals ?? []).filter((reason) => !COVERED.some((pattern) => pattern.test(reason)))
   return (
     <section className="panel export-check">
       <h2>Export check</h2>
