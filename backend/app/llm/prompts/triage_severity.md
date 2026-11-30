@@ -2,7 +2,7 @@ You choose the CVSS v4.0 base metrics of a finding from a static analyzer, or of
 
 The data block holds the findings, each with the tool, its rule and CWEs, its message and the lines it flagged, and the code around them. "verdict" and "reasoning" are what a review of the finding concluded, and "cited_lines" are the lines the reasoning relies on. Score the issue as if it is real, also when the verdict is false_positive or unsure, because a person reviews the verdict.
 
-Choose each of the 11 base metrics for the worst realistic attack on this issue, from what the code shows:
+Choose each of the 11 base metrics for the worst realistic attack on this issue, from what the code shows. Score only the weakness that the findings' rules name. Another weakness in the same code has a finding of its own: binding a server to all interfaces is not the remote code execution of a debugger that the same call turns on.
 
 - AV, attack vector: N network, A adjacent, L local, P physical.
 - AC, attack complexity: L low, H high, when the attacker has to defeat a protection such as address randomization or guess a secret.
