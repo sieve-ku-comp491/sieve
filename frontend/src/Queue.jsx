@@ -4,6 +4,7 @@ import {
   LEVELS,
   QUEUE_KEY,
   STATES,
+  UNDECIDED,
   VERDICTS,
   levelLabel,
   money,
@@ -310,8 +311,6 @@ function triageItems(items) {
   }
   return rows
 }
-
-const UNDECIDED = ['new', 'grouped', 'triaged', 'edited']
 
 // The status of a group as a whole: undecided until every member has a
 // decision, since its report can't be exported before that.
