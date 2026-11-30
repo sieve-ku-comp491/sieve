@@ -27,6 +27,14 @@ SUS_QUESTIONS = 10
 # N7, test 2: less time per finding on the review screen than with the raw output, and a SUS
 # score of at least 68, the average of the published SUS studies.
 SUS_TARGET = 68.0
+# Library copies that Juice Shop ships minified or vendored: a finding in them is a long line of
+# someone else's code, which takes long to read in either condition for reasons that have
+# nothing to do with the review screen, so they are not drawn.
+LIBRARY_COPIES = ("frontend/src/assets/private/",)
+
+
+def is_library_copy(path: str) -> bool:
+    return path.startswith(LIBRARY_COPIES) or path.endswith(".min.js")
 
 
 @dataclass(frozen=True)
@@ -96,7 +104,9 @@ def _spread(rows: list[LabeledFinding], count: int, rng: random.Random) -> list[
 def draw(labels: list[LabeledFinding], seed: int = SEED) -> tuple[list[Task], list[Answer]]:
     """Two sets of 10 tasks, each with 5 true and 5 false positives, spread over the tools.
     Findings labeled unclear are left out, since they have no answer to check a decision
-    against. The same labels and seed always give the same tasks."""
+    against, and so are findings in library copies (is_library_copy). The same labels and seed
+    always give the same tasks."""
+    labels = [row for row in labels if not is_library_copy(row.file)]
     rng = random.Random(seed)
     half = PER_SET // 2
     picked = {}
@@ -208,9 +218,14 @@ def score(
             "wrong_decisions": sum(wrong),
             "wrong_rate": round(sum(wrong) / len(wrong), 3) if wrong else None,
         }
-    scores = {
-        int(row["volunteer"]): sus_score([int(row[f"q{n}"]) for n in range(1, 11)]) for row in sus
-    }
+    scores = {}
+    for row in sus:
+        volunteer = int(row["volunteer"])
+        if volunteer in scores:
+            raise ValueError(f"volunteer {volunteer} has two SUS rows")
+        if volunteer not in {s.volunteer for s in sessions}:
+            raise ValueError(f"volunteer {volunteer} of the SUS sheet is not in the schedule")
+        scores[volunteer] = sus_score([int(row[f"q{n}"]) for n in range(1, SUS_QUESTIONS + 1)])
     out["sus"] = {
         "by_volunteer": scores,
         "mean": round(statistics.fmean(scores.values()), 1) if scores else None,
@@ -314,6 +329,17 @@ def read_schedule(path: Path) -> list[Session]:
 
 
 def filled(rows: list[dict], columns: list[str]) -> list[dict]:
-    """The rows of a sheet that were filled in: a volunteer who stopped early leaves the rest
-    of their rows empty, and those are left out."""
-    return [row for row in rows if all(str(row.get(c, "")).strip() for c in columns)]
+    """The rows of a sheet that were filled in. A volunteer who stopped early leaves the rest
+    of their rows empty, and those are left out. A row with only some of the columns filled in
+    is a slip, such as a time without its decision, so it is refused with where it is, rather
+    than losing the result."""
+    done = []
+    for number, row in enumerate(rows, 2):
+        empty = [c for c in columns if not str(row.get(c) or "").strip()]
+        if len(empty) == len(columns):
+            continue
+        if empty:
+            where = ", ".join(f"{k} {row[k]}" for k in ("volunteer", "task") if row.get(k))
+            raise ValueError(f"line {number} ({where}): {', '.join(empty)} empty")
+        done.append(row)
+    return done

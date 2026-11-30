@@ -371,8 +371,20 @@ def run_usability(args: argparse.Namespace) -> int:
         for path in usability.write_materials(tasks, answers, sessions, folder):
             print(path)
         return 0
-    results = usability.filled(usability.read_csv(folder / "results.csv"), ["seconds", "decision"])
-    sus = usability.filled(usability.read_csv(folder / "sus.csv"), [f"q{n}" for n in range(1, 11)])
+    try:
+        results = usability.filled(
+            usability.read_csv(folder / "results.csv"), ["seconds", "decision"]
+        )
+    except ValueError as error:
+        print(f"results.csv: {error}", file=sys.stderr)
+        return 1
+    try:
+        sus = usability.filled(
+            usability.read_csv(folder / "sus.csv"), [f"q{n}" for n in range(1, 11)]
+        )
+    except ValueError as error:
+        print(f"sus.csv: {error}", file=sys.stderr)
+        return 1
     try:
         summary = usability.score(
             results,

@@ -175,6 +175,42 @@ def test_a_volunteer_who_stopped_counts_only_what_they_did():
     assert usability.filled(rows, ["seconds", "decision"]) == rows[:1]
 
 
+def test_a_half_filled_row_is_refused_with_where_it_is():
+    rows = [
+        {
+            "volunteer": "1",
+            "task": "1",
+            "condition": "sieve",
+            "seconds": "50",
+            "decision": "true_positive",
+        },
+        {"volunteer": "1", "task": "2", "condition": "sieve", "seconds": "70", "decision": ""},
+    ]
+    with pytest.raises(ValueError, match="line 3 \\(volunteer 1, task 2\\): decision empty"):
+        usability.filled(rows, ["seconds", "decision"])
+
+
+def test_two_sus_rows_for_one_volunteer_are_refused():
+    tasks, answers = usability.draw(LABELS)
+    sessions = usability.schedule(2)
+    best = {"volunteer": "1"} | {f"q{q}": "5" if q % 2 else "1" for q in range(1, 11)}
+    worst = {"volunteer": "1"} | {f"q{q}": "1" if q % 2 else "5" for q in range(1, 11)}
+    with pytest.raises(ValueError, match="two SUS rows"):
+        usability.score([], [best, worst], tasks, answers, sessions)
+    with pytest.raises(ValueError, match="not in the schedule"):
+        usability.score([], [dict(best, volunteer="7")], tasks, answers, sessions)
+
+
+def test_findings_in_library_copies_are_not_drawn():
+    assert usability.is_library_copy("frontend/src/assets/private/three.js")
+    assert usability.is_library_copy("frontend/src/assets/private/dat.gui.min.js")
+    assert usability.is_library_copy("vendor/jquery.min.js")
+    assert not usability.is_library_copy("routes/login.ts")
+    for seed in (usability.SEED, 1, 2, 3):
+        tasks, _ = usability.draw(LABELS, seed)
+        assert not any(usability.is_library_copy(t.file) for t in tasks)
+
+
 def test_the_command_writes_the_sheets_and_scores_them(tmp_path, capsys):
     assert main(["usability", "draw", "--dir", str(tmp_path), "--volunteers", "3"]) == 0
     names = sorted(p.name for p in tmp_path.iterdir())
@@ -199,3 +235,14 @@ def test_the_command_writes_the_sheets_and_scores_them(tmp_path, capsys):
     assert out["volunteers"] == 2
     assert out["sieve"]["mean_minutes_per_finding"] == 1.5
     assert out["sus"]["mean"] is None
+
+
+def test_the_command_reports_a_half_filled_sheet(tmp_path, capsys):
+    assert main(["usability", "draw", "--dir", str(tmp_path), "--volunteers", "1"]) == 0
+    path = tmp_path / "results.csv"
+    lines = path.read_text(encoding="utf-8").splitlines()
+    lines[1] = lines[1].replace(",,", ",42,", 1)
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    capsys.readouterr()
+    assert main(["usability", "score", "--dir", str(tmp_path)]) == 1
+    assert "results.csv: line 2" in capsys.readouterr().err
