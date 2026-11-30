@@ -84,6 +84,9 @@ class Verdict:
     model: str
     """The exact version of the model that gave the verdict, or of the last one asked."""
     llm_calls: list[str] = field(default_factory=list)
+    answered: bool = True
+    """False when no model gave an answer that could be used, so the verdict is the check's own
+    unsure. A run doesn't save such a verdict, and the next run checks the item again."""
 
 
 @dataclass(frozen=True)
@@ -152,6 +155,7 @@ class FalsePositiveCheck:
             injection_lines=list(context.injection_lines),
             model=model_version,
             llm_calls=calls,
+            answered=answer is not None,
         )
 
     def _decide(

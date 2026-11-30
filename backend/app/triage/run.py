@@ -8,8 +8,8 @@ run's triage_run_id, and the run's cost is the sum of their cost_usd (requiremen
 is grouped first, unless it was grouped before: the rules, text similarity and the LLM step,
 with the run's models and the tree-sitter lookup on the checkout. Then each item that no earlier
 run decided is checked and scored, and its verdict is saved with its severity and the calls
-behind both in one transaction (requirement N3). An item the score step gives no severity is
-left for the next run, because a verdict is saved only with one.
+behind both in one transaction (requirement N3). An item that no model gave an answer for, or
+that the score step gives no severity, is left for the next run.
 
 The run stops at the first call its budget can't cover, as stopped_at_budget: the items it
 saved keep their verdicts, and the next run triages the rest. A provider error stops it as
@@ -276,7 +276,9 @@ def run_triage(
             if item.item_id in decided:
                 continue
             verdict = verdicts[item.item_id] = check.check(item)
-            severity = score.score(item, verdict)
+            # An item no model answered is left for the next run, unscored, since its unsure is
+            # the check's own and a cut-off answer, unlike a whole one, isn't cached.
+            severity = score.score(item, verdict) if verdict.answered else None
             if severity is not None:
                 severities[item.item_id] = severity
                 save_verdict(conninfo, run.id, item, verdict, severity)

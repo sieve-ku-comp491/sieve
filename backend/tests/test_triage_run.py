@@ -242,7 +242,7 @@ def test_a_run_stops_at_its_budget_and_the_next_run_goes_on(database, tmp_path, 
     out = tmp_path / "stopped.csv"
     write_verdicts(first, out)
     with out.open(encoding="utf-8", newline="") as handle:
-        assert {r["item_id"] for r in csv.DictReader(handle)} == set(first.verdicts)
+        assert {r["item_id"] for r in csv.DictReader(handle)} == set(first.severities)
 
 
 def test_a_scan_that_is_all_decided_makes_no_calls(database, tmp_path, scan, models):
@@ -571,3 +571,27 @@ def test_the_command_says_when_there_is_no_such_scan(database, monkeypatch, caps
 
     assert main([missing]) == 1
     assert f"no scan {missing}" in capsys.readouterr().err
+
+
+class CutsOffTheCheckOf(Judge):
+    """Cuts off every answer of the check for the item on line 7, as max_tokens would."""
+
+    def complete(self, request):
+        response = super().complete(request)
+        values = data(request)
+        if "verdict" not in values and values.get("findings", [{}])[0].get("lines", "").startswith(
+            "7-"
+        ):
+            return replace(response, text="{", stop_reason=StopReason.MAX_TOKENS)
+        return response
+
+
+def test_an_item_no_model_answered_is_left_for_the_next_run(database, tmp_path, scan, models):
+    """A cut-off answer isn't cached, so the next run gets a real verdict for it."""
+    first = run(database, tmp_path, scan, models[:1], provider=CutsOffTheCheckOf())
+    second = run(database, tmp_path, scan, models[:1])
+
+    (left,) = set(first.verdicts) - set(first.severities)
+    assert first.verdicts[left].answered is False
+    assert len(saved(database, first.run.id)) == ITEMS - 1
+    assert set(second.severities) == {left} and second.verdicts[left].answered

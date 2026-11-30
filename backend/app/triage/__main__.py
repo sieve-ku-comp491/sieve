@@ -88,9 +88,9 @@ def main(argv: list[str] | None = None) -> int:
         f"items triaged and saved, {len(result.decided_before)} decided before, "
         f"US${run.cost_usd} of US${run.budget_usd}"
     )
-    unscored = len(result.verdicts) - len(result.severities)
-    if unscored:
-        print(f"  {unscored} checked but not scored, left for the next run")
+    left = len(result.verdicts) - len(result.severities)
+    if left:
+        print(f"  {left} checked but not saved, left for the next run")
     print("  " + ", ".join(f"{name} {count}" for name, count in counts.items()))
     if run.error:
         print(f"  {run.error}", file=sys.stderr)
@@ -109,7 +109,7 @@ def write_verdicts(result: TriageResult, path: Path) -> int:
         for item in result.items:
             verdict = result.verdicts.get(item.item_id)
             severity = result.severities.get(item.item_id)
-            if verdict is None:
+            if verdict is None or severity is None:
                 continue
             for finding in item.findings:
                 writer.writerow(
@@ -126,12 +126,10 @@ def write_verdicts(result: TriageResult, path: Path) -> int:
                             f"{c.file}:{c.start_line}-{c.end_line}" for c in verdict.cited_lines
                         ),
                         "injection_suspected": str(verdict.injection_suspected).lower(),
-                        "cvss_v4_vector": severity.cvss_v4.vector if severity else "",
-                        "cvss_v4_score": severity.cvss_v4.score if severity else "",
-                        "cvss_v4_level": severity.cvss_v4.level if severity else "",
-                        "llm_calls": ";".join(
-                            [*verdict.llm_calls, *(severity.llm_calls if severity else [])]
-                        ),
+                        "cvss_v4_vector": severity.cvss_v4.vector,
+                        "cvss_v4_score": severity.cvss_v4.score,
+                        "cvss_v4_level": severity.cvss_v4.level,
+                        "llm_calls": ";".join([*verdict.llm_calls, *severity.llm_calls]),
                     }
                 )
                 rows += 1
