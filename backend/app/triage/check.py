@@ -7,6 +7,10 @@ before it answers with a verdict, its reasoning and the lines the reasoning reli
 turn is one call through LLMClient, so each one is cached, charged to the run's budget and
 logged, and the verdict lists the IDs of all of them (requirement N3).
 
+A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
+markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
+scan were DSML calls. Those are read too, and every call of a reply is run, within the limit.
+
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
 can't be used when it isn't one JSON object with a known verdict and some reasoning, when a
@@ -40,6 +44,22 @@ VERDICTS = ("true_positive", "false_positive", "unsure")
 MAX_REASONING_CHARS = 2000
 MAX_CITED_LINES = 20
 FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGNORECASE)
+# DeepSeek's tool-call markup, DSML: an invoke tag with the tool's name, and a parameter tag for
+# each argument, where string="false" marks a JSON value. The tags are written with fullwidth
+# vertical bars, U+FF5C, as in <||DSML|| invoke name="read_file">.
+BAR = "\uff5c"
+DSML = rf"<[{BAR}|]+\s*DSML\s*[{BAR}|]+\s*"
+END = rf"</[{BAR}|]+\s*DSML\s*[{BAR}|]+\s*"
+DSML_INVOKE = re.compile(
+    DSML + r'invoke\s+name="([^"]+)"\s*>(.*?)' + END + r"invoke\s*>", re.DOTALL
+)
+DSML_PARAMETER = re.compile(
+    DSML
+    + r'parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?\s*>(.*?)'
+    + END
+    + r"parameter\s*>",
+    re.DOTALL,
+)
 
 
 @dataclass(frozen=True)
@@ -143,24 +163,32 @@ class FalsePositiveCheck:
                 problem = f"the answer was cut off ({response.stop_reason.value})"
                 return _Outcome(None, problem, response.model_version)
             reply = read_reply(response.text)
-            if reply is None:
+            if reply is not None and ("tool" not in reply or "verdict" in reply):
+                answer, problem = self._answer(reply)
+                return _Outcome(answer, problem, response.model_version)
+            requests = [reply] if reply is not None else dsml_calls(response.text)
+            if not requests:
                 return _Outcome(None, "the answer was not one JSON object", response.model_version)
-            if "tool" in reply and "verdict" not in reply:
-                if tool_calls < self._max_tool_calls:
-                    tool_calls += 1
-                    result = self._tools.call(reply, near=item.context.location.file)
-                elif not limit_told:
+            if tool_calls < self._max_tool_calls:
+                room = self._max_tool_calls - tool_calls
+                results = [
+                    self._tools.call(request, near=item.context.location.file)
+                    for request in requests[:room]
+                ]
+                tool_calls += len(results)
+                if len(requests) > room:
                     limit_told = True
-                    result = _limit_reached(reply.get("tool"), self._max_tool_calls)
-                else:
-                    problem = f"the model asked for more than {self._max_tool_calls} tool calls"
-                    return _Outcome(None, problem, response.model_version)
-                history += [block, Message("assistant", response.text)]
-                block = Message("user", data_block(result.values, result.code))
-                response = self._ask(model, result.values, result.code, history, calls)
-                continue
-            answer, problem = self._answer(reply)
-            return _Outcome(answer, problem, response.model_version)
+                    results.append(_limit_reached(requests[room].get("tool"), self._max_tool_calls))
+                result = _together(results)
+            elif not limit_told:
+                limit_told = True
+                result = _limit_reached(requests[0].get("tool"), self._max_tool_calls)
+            else:
+                problem = f"the model asked for more than {self._max_tool_calls} tool calls"
+                return _Outcome(None, problem, response.model_version)
+            history += [block, Message("assistant", response.text)]
+            block = Message("user", data_block(result.values, result.code))
+            response = self._ask(model, result.values, result.code, history, calls)
 
     def _ask(
         self,
@@ -279,6 +307,31 @@ def read_reply(text: str) -> dict | None:
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
+
+
+def dsml_calls(text: str) -> list[dict]:
+    """The tool calls of a reply in DeepSeek's DSML markup, each as {"tool": name, ...its
+    arguments}, or an empty list."""
+    calls = []
+    for name, body in DSML_INVOKE.findall(text):
+        call: dict[str, object] = {"tool": name}
+        for parameter, is_string, value in DSML_PARAMETER.findall(body):
+            if is_string == "false":
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    pass
+            call[parameter] = value
+        calls.append(call)
+    return calls
+
+
+def _together(results: list[ToolResult]) -> ToolResult:
+    """One tool result as it is, or several in one data block, in the order they were asked."""
+    if len(results) == 1:
+        return results[0]
+    values = {"tool_results": [result.values["tool_result"] for result in results]}
+    return ToolResult(values, [block for result in results for block in result.code])
 
 
 def _describe(finding: Finding) -> dict:

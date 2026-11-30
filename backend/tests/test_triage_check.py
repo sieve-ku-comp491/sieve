@@ -25,7 +25,7 @@ from app.llm.templates import is_data_block
 from app.llm.types import StopReason
 from app.runner import SarifValidator
 from app.runner.runner import PluginRun
-from app.triage.check import MAX_TOOL_CALLS, FalsePositiveCheck
+from app.triage.check import MAX_TOOL_CALLS, FalsePositiveCheck, dsml_calls
 from app.triage.tools import AgentTools
 
 FIXTURE = Path(__file__).parent / "adapter_fixture"
@@ -139,6 +139,80 @@ def test_a_tool_result_goes_back_in_a_data_block(query):
     assert json.dumps("\n".join(lines)) in answer.content
     assert result.verdict == "true_positive"
     assert result.llm_calls == [record.id for record in log.records] and len(log.records) == 2
+
+
+BAR = "\uff5c"
+
+
+def dsml(*calls: tuple[str, dict]) -> str:
+    """Tool calls the way deepseek-flash writes them when the request declares no tools."""
+
+    def tag(name: str) -> str:
+        return f"<{BAR}{BAR}DSML{BAR}{BAR} {name}"
+
+    def end(name: str) -> str:
+        return f"</{BAR}{BAR}DSML{BAR}{BAR} {name}>"
+
+    invokes = []
+    for tool, arguments in calls:
+        parameters = "".join(
+            f'{tag("parameter")} name="{name}" string="{str(isinstance(value, str)).lower()}">'
+            f"{value if isinstance(value, str) else json.dumps(value)}{end('parameter')}\n"
+            for name, value in arguments.items()
+        )
+        invokes.append(f'{tag("invoke")} name="{tool}">\n{parameters}{end("invoke")}\n')
+    return f"\n\n{tag('calls')}>\n{''.join(invokes)}{end('calls')}\n"
+
+
+READ = ("read_file", {"path": LAB, "start_line": 1, "end_line": 3})
+FIND = ("find_definition", {"symbol": "lab"})
+
+
+def test_a_tool_call_in_deepseeks_own_markup_is_run(query):
+    provider = Scripted(first=[dsml(READ), verdict()])
+    check, collector, log = checker(provider)
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    answer = provider.requests[1].messages[-1]
+    lines = (FIXTURE / "pygoat" / LAB).read_text(encoding="utf-8").split("\n")[:3]
+    assert is_data_block(answer.content) and json.dumps("\n".join(lines)) in answer.content
+    assert result.verdict == "true_positive" and len(log.records) == 2
+
+
+def test_every_call_of_a_reply_is_run_and_answered_together(query):
+    provider = Scripted(first=[dsml(READ, FIND), verdict()])
+    check, collector, _ = checker(provider)
+
+    check.check(collector.item("f5", [query], REPO))
+
+    data = json.loads(
+        provider.requests[1].messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0]
+    )
+    assert [r["tool"] for r in data["values"]["tool_results"]] == ["read_file", "find_definition"]
+    places = [(c["path"], c["lines"]) for c in data["code"]]
+    assert places[:2] == [(LAB, "1-3"), (LAB, "42-71")]
+
+
+def test_calls_past_the_limit_are_told_the_limit_is_reached(query):
+    replies = [read()] * (MAX_TOOL_CALLS - 1) + [dsml(READ, FIND), verdict("false_positive")]
+    provider = Scripted(first=replies)
+    check, collector, log = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    data = json.loads(
+        provider.requests[-1].messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0]
+    )
+    read_result, limit = data["values"]["tool_results"]
+    assert read_result["tool"] == "read_file" and "limit of 5 tool calls" in limit["error"]
+    assert result.verdict == "false_positive" and len(log.records) == MAX_TOOL_CALLS + 1
+
+
+def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
+    assert dsml_calls(dsml(READ)) == [{"tool": "read_file", **READ[1]}]
+    assert dsml_calls("The query is safe.") == []
+    assert dsml_calls(dsml(READ).replace("invoke>", "invoke")) == []
 
 
 def test_find_definition_looks_near_the_item_first(query):
