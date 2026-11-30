@@ -3,9 +3,10 @@
 It connects to DATABASE_URL and reads the scan's checkout from SIEVE_DATA_DIR/scans/<scan ID>/src
 (/data by default), where the worker keeps it. The API keys come from the environment, as in
 docs/llm-provider.md. The budget is US$0.02 for each finding of the scan that isn't hidden,
-unless --budget gives another one. Each verdict is printed as it is decided, and --out writes
-one row per finding, with the columns that python -m app.eval metrics false-positives reads,
-and the fingerprint, which stays the same in a new scan of the same commit (N6, test 2).
+unless --budget gives another one. Each verdict is printed as it is decided, with its
+severity, and saved with it. --out writes one row per finding of the items this run decided,
+with the columns that python -m app.eval metrics false-positives reads, and the fingerprint,
+which stays the same in a new scan of the same commit (N6, test 2).
 """
 
 import argparse
@@ -20,6 +21,7 @@ from app.context.items import TriageItem
 from app.llm.catalog import UnknownModel, load_catalog
 from app.triage.check import Verdict
 from app.triage.run import TriageResult, scan_budget, triage_scan
+from app.triage.severity import Severity
 
 COLUMNS = [
     "finding_id",
@@ -32,6 +34,9 @@ COLUMNS = [
     "reasoning",
     "cited_lines",
     "injection_suspected",
+    "cvss_v4_vector",
+    "cvss_v4_score",
+    "cvss_v4_level",
     "llm_calls",
 ]
 
@@ -46,6 +51,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--second-model", help="the model for the items the first is unsure of")
     parser.add_argument("--effort", help="the effort every call asks for, if the model takes one")
+    parser.add_argument(
+        "--cvss-v31", action="store_true", help="also choose CVSS v3.1 metrics, for evaluation"
+    )
     parser.add_argument("--out", type=Path, help="a CSV file for the verdicts")
     args = parser.parse_args(argv)
 
@@ -64,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
             data_dir=Path(os.environ.get("SIEVE_DATA_DIR", "/data")),
             catalog=catalog,
             effort=args.effort,
+            cvss_v31=args.cvss_v31,
             progress=_say,
         )
     except (LookupError, ValueError, FileNotFoundError, UnknownModel) as error:
@@ -75,9 +84,13 @@ def main(argv: list[str] | None = None) -> int:
         for name in ("true_positive", "false_positive", "unsure")
     }
     print(
-        f"triage run {run.id}: {run.status}, {len(result.verdicts)} of {len(result.items)} "
-        f"items checked, US${run.cost_usd} of US${run.budget_usd}"
+        f"triage run {run.id}: {run.status}, {len(result.severities)} of {len(result.items)} "
+        f"items triaged and saved, {len(result.decided_before)} decided before, "
+        f"US${run.cost_usd} of US${run.budget_usd}"
     )
+    unscored = len(result.verdicts) - len(result.severities)
+    if unscored:
+        print(f"  {unscored} checked but not scored, left for the next run")
     print("  " + ", ".join(f"{name} {count}" for name, count in counts.items()))
     if run.error:
         print(f"  {run.error}", file=sys.stderr)
@@ -95,6 +108,7 @@ def write_verdicts(result: TriageResult, path: Path) -> int:
         writer.writeheader()
         for item in result.items:
             verdict = result.verdicts.get(item.item_id)
+            severity = result.severities.get(item.item_id)
             if verdict is None:
                 continue
             for finding in item.findings:
@@ -112,18 +126,28 @@ def write_verdicts(result: TriageResult, path: Path) -> int:
                             f"{c.file}:{c.start_line}-{c.end_line}" for c in verdict.cited_lines
                         ),
                         "injection_suspected": str(verdict.injection_suspected).lower(),
-                        "llm_calls": ";".join(verdict.llm_calls),
+                        "cvss_v4_vector": severity.cvss_v4.vector if severity else "",
+                        "cvss_v4_score": severity.cvss_v4.score if severity else "",
+                        "cvss_v4_level": severity.cvss_v4.level if severity else "",
+                        "llm_calls": ";".join(
+                            [*verdict.llm_calls, *(severity.llm_calls if severity else [])]
+                        ),
                     }
                 )
                 rows += 1
     return rows
 
 
-def _say(item: TriageItem, verdict: Verdict) -> None:
+def _say(item: TriageItem, verdict: Verdict, severity: Severity | None) -> None:
     first = item.findings[0]
     where = f"{first.location.file}:{first.location.start_line}"
     flag = ", instructions to an AI in the code" if verdict.injection_suspected else ""
-    print(f"{verdict.verdict:15} {where} {first.rule_id} ({len(item.findings)} findings{flag})")
+    scored = f"{severity.cvss_v4.score:4} {severity.cvss_v4.level:8}" if severity else "not scored"
+    print(
+        f"{verdict.verdict:15} {scored} {where} {first.rule_id} "
+        f"({len(item.findings)} findings{flag})",
+        flush=True,
+    )
 
 
 def _scan_id(value: str) -> str:

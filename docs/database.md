@@ -528,7 +528,7 @@ API keys are never stored here (docs/data-flow.md). `duplicate_group_llm_calls` 
 
 ### verdicts
 
-The result of triage for one triage item: the false-positive check and the severity score together, as the triage agent saves them (docs/sequences.md). A triage item is one finding or one duplicate group, so a verdict has exactly one of `finding_id` and `group_id`. A group's verdict applies to all its members.
+The result of triage for one triage item: the false-positive check and the severity score together, as the triage agent saves them (docs/sequences.md), with their links in `verdict_llm_calls`, in one transaction (`save_verdict()` in `backend/app/triage/run.py`). A triage item is one finding or one duplicate group, so a verdict has exactly one of `finding_id` and `group_id`. A group's verdict applies to all its members.
 
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
