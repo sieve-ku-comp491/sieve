@@ -13,6 +13,7 @@ import openai
 
 from app.llm.openai_provider import OPENAI_SDK_VARIABLES
 from app.llm.provider import (
+    TIMEOUT_SECONDS,
     LLMProvider,
     ProviderError,
     api_key_from_env,
@@ -55,7 +56,9 @@ class ChatCompletionsProvider(LLMProvider):
         if client is None:
             api_key = api_key_from_env(self.api_key_variable)
             refuse_sdk_variables("openai", self.refused_variables)
-            client = openai.OpenAI(api_key=api_key, base_url=self.resolved_base_url())
+            client = openai.OpenAI(
+                api_key=api_key, base_url=self.resolved_base_url(), timeout=TIMEOUT_SECONDS
+            )
         self._client = client
 
     @classmethod
