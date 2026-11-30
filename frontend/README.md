@@ -10,6 +10,8 @@ From the repository root:
 
 The app is at http://localhost:8080. The header shows "API up" when the back end answers. To see findings before scans run end to end, load a saved Semgrep run as "Load a saved Semgrep run of PyGoat" in the main README describes.
 
+A scan started from the CLI goes on to triage when it ends, and the review queue follows both: the bar at the top shows the scan's latest triage run with its models, its cost against its budget and per finding (requirement N1), and the error of a run that failed. While the scan or the run is still going, the queue reads the scan and its findings again every 5 seconds, so the counts, the cost and the verdicts appear as triage saves them.
+
 ## Screens
 
 The screens follow the mockups in docs/ui-mockups.md:

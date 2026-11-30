@@ -178,6 +178,10 @@ h3 {
   font-size: 14px;
 }
 
+.scan-bar .run-error {
+  color: #82071e;
+}
+
 .cards {
   display: flex;
   flex-wrap: wrap;

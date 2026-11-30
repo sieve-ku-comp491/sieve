@@ -2,29 +2,31 @@
 
 import uuid
 from decimal import Decimal
+from pathlib import Path
 
 import psycopg
 import pytest
 
-from app.store import PostgresRunStore
+from app.store import PostgresRunStore, load_sarif
 from app.store.jobs import PostgresJobQueue
-from app.triage.run import queue_triage
-from app.worker import Worker
+from app.triage.run import load_run, queue_triage
+from app.worker import DEFAULT_TRIAGE_MODELS, Worker, queue_scan_triage, triage_models
 
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
 
 
 class RecordingService:
-    def __init__(self, store, error: Exception | None = None):
+    def __init__(self, store, error: Exception | None = None, ends: str = "completed"):
         self.store = store
         self.error = error
+        self.ends = ends
         self.scans: list[str] = []
 
     def run_scan(self, scan_id: str) -> str:
         self.scans.append(scan_id)
         if self.error:
             raise self.error
-        return "completed"
+        return self.ends
 
 
 class RecordingRunner:
@@ -108,3 +110,114 @@ def test_a_worker_without_triage_fails_a_triage_job(database, queue):
         "failed",
         "RuntimeError: this worker runs no triage jobs",
     )
+
+
+@pytest.mark.parametrize("ends", ["completed", "partial"])
+def test_a_scan_that_ends_with_findings_goes_on_to_triage(database, queue, ends):
+    scan_id, job_id = queue.create_scan(PYGOAT, None, "HEAD")
+    after = []
+    service = RecordingService(PostgresRunStore(database), ends=ends)
+    Worker(queue, service, RecordingRunner(), after_scan=after.append).run_next()
+    assert after == [scan_id]
+    assert status(database, "jobs", job_id) == ("succeeded", None)
+
+
+@pytest.mark.parametrize("ends", ["failed", "running"])
+def test_a_scan_that_didnt_complete_gets_no_triage(database, queue, ends):
+    queue.create_scan(PYGOAT, None, "HEAD")
+    after = []
+    service = RecordingService(PostgresRunStore(database), ends=ends)
+    Worker(queue, service, RecordingRunner(), after_scan=after.append).run_next()
+    assert after == []
+
+
+def test_a_scan_job_that_fails_gets_no_triage(database, queue):
+    queue.create_scan(PYGOAT, None, "HEAD")
+    after = []
+    service = RecordingService(PostgresRunStore(database), error=OSError("disk full"))
+    Worker(queue, service, RecordingRunner(), after_scan=after.append).run_next()
+    assert after == []
+
+
+def test_a_triage_that_cant_be_queued_leaves_the_scan_and_its_job_as_they_are(database, queue):
+    scan_id, job_id = queue.create_scan(PYGOAT, None, "HEAD")
+
+    def broken(scan_id: str) -> None:
+        raise ValueError("no models")
+
+    service = RecordingService(PostgresRunStore(database))
+    assert Worker(queue, service, RecordingRunner(), after_scan=broken).run_next() is True
+    assert status(database, "jobs", job_id) == ("succeeded", None)
+    assert status(database, "scans", scan_id)[1] is None
+
+
+FIXTURE = Path(__file__).parent / "adapter_fixture"
+MANIFEST = Path(__file__).resolve().parents[2] / "plugins" / "semgrep" / "plugin.toml"
+
+
+def loaded_scan(database, tmp_path) -> str:
+    """A completed scan of the nine Semgrep results on PyGoat in tests/adapter_fixture."""
+    return load_sarif(
+        database,
+        tmp_path,
+        MANIFEST,
+        FIXTURE / "semgrep-pygoat.sarif",
+        FIXTURE / "pygoat",
+        f"https://example.test/{uuid.uuid4().hex}",
+        "2aa4cc14f251e4a780e94e200aed6b36a5b15c21",
+    ).scan_id
+
+
+def test_a_scans_triage_is_queued_with_two_cents_per_finding(database, tmp_path):
+    scan_id = loaded_scan(database, tmp_path)
+
+    run_id, job_id = queue_scan_triage(database, scan_id, ("deepseek-flash", "gpt-6-luna"))
+
+    run = load_run(database, run_id)
+    assert (run.scan_id, run.status) == (scan_id, "running")
+    assert (run.model, run.second_model) == ("deepseek-flash", "gpt-6-luna")
+    assert run.budget_usd == Decimal("0.18")
+    with psycopg.connect(database) as conn:
+        job = conn.execute("SELECT kind, status, payload FROM jobs WHERE id = %s", (job_id,))
+        assert job.fetchone() == ("triage", "queued", {"triage_run_id": run_id})
+
+
+def test_a_scan_without_findings_queues_no_triage(database, queue):
+    scan_id, _ = queue.create_scan(PYGOAT, None, "HEAD")
+    queue.finish(queue.claim(["scan"]).id)
+    queued = "SELECT count(*) FROM jobs WHERE status = 'queued'"
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE scans SET status = 'completed' WHERE id = %s", (scan_id,))
+        before = conn.execute(queued).fetchone()
+
+    assert queue_scan_triage(database, scan_id, DEFAULT_TRIAGE_MODELS) is None
+    with psycopg.connect(database) as conn:
+        assert conn.execute(queued).fetchone() == before
+        runs = conn.execute("SELECT count(*) FROM triage_runs WHERE scan_id = %s", (scan_id,))
+        assert runs.fetchone()[0] == 0
+
+
+def test_triage_off_queues_nothing(database, tmp_path):
+    scan_id = loaded_scan(database, tmp_path)
+    assert queue_scan_triage(database, scan_id, ()) is None
+
+
+@pytest.mark.parametrize(
+    ("value", "models"),
+    [
+        (None, ("deepseek-flash", "gpt-6-luna")),
+        ("", ("deepseek-flash", "gpt-6-luna")),
+        ("off", ()),
+        (" OFF ", ()),
+        ("gpt-6-luna", ("gpt-6-luna",)),
+        ("gpt-6-luna, deepseek-flash", ("gpt-6-luna", "deepseek-flash")),
+    ],
+)
+def test_the_triage_models_come_from_the_setting(value, models):
+    assert triage_models(value) == models
+
+
+@pytest.mark.parametrize("value", ["a,a", "a,", ",b", "a,b,c"])
+def test_a_setting_that_isnt_one_or_two_models_is_refused(value):
+    with pytest.raises(ValueError, match="SIEVE_TRIAGE_MODELS"):
+        triage_models(value)

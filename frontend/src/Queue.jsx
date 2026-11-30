@@ -18,6 +18,7 @@ import {
 // filters, and one row per triage item, highest severity first.
 
 const PAGE_SIZE = 50
+const REFRESH_MS = 5000
 const FILTERS = ['status', 'tool', 'severity', 'verdict']
 
 const CARDS = [
@@ -44,6 +45,20 @@ export default function Queue({ scanId, query }) {
   params.set('limit', PAGE_SIZE)
   params.set('offset', page * PAGE_SIZE)
   const findings = useApi(current ? `/scans/${current}/findings?${params}` : null)
+
+  // While the scan or its triage run is still going, the counts, the run's cost and the
+  // verdicts change, so the scan and the page are read again every few seconds.
+  const live = isLive(scan.data)
+  const reloadScan = scan.reload
+  const reloadFindings = findings.reload
+  useEffect(() => {
+    if (!live) return undefined
+    const timer = window.setInterval(() => {
+      reloadScan()
+      reloadFindings()
+    }, REFRESH_MS)
+    return () => window.clearInterval(timer)
+  }, [live, reloadScan, reloadFindings])
 
   useEffect(() => {
     try {
@@ -106,9 +121,8 @@ export default function Queue({ scanId, query }) {
           tools={(scan.data?.runs ?? []).map((run) => run.plugin)}
           onChange={(changes) => go({ ...changes, page: 0 })}
         />
-        {findings.error ? (
-          <Problem error={findings.error} />
-        ) : (
+        {findings.error && <Problem error={findings.error} />}
+        {(findings.data || !findings.error) && (
           <FindingTable page={findings.data} loading={findings.loading} />
         )}
         {findings.data && (
@@ -140,9 +154,13 @@ export function Problem({ error }) {
   return <div className="banner error">{error.message}</div>
 }
 
+function isLive(scan) {
+  if (!scan) return false
+  return ['queued', 'running'].includes(scan.status) || scan.triage_run?.status === 'running'
+}
+
 function ScanBar({ scan }) {
   const commit = (scan.commit_sha ?? scan.requested_ref ?? '').slice(0, 7)
-  const triage = scan.triage_run
   return (
     <section className="panel scan-bar">
       <span>
@@ -158,15 +176,43 @@ function ScanBar({ scan }) {
           {run.status !== 'succeeded' && <span className={`pill run-${run.status}`}>{run.status}</span>}
         </span>
       ))}
-      {triage ? (
-        <span>
-          Triage run <span className={`pill run-${triage.status}`}>{triage.status.replaceAll('_', ' ')}</span>{' '}
-          · {money(triage.cost_usd)} of {money(triage.budget_usd)}
-        </span>
-      ) : (
-        <span className="muted">Triage hasn&apos;t run yet, so verdicts and severities are empty.</span>
-      )}
+      <TriageRun scan={scan} />
+      {isLive(scan) && <span className="muted">updates every few seconds</span>}
     </section>
+  )
+}
+
+// The scan's latest triage run, with its models, its cost against its budget
+// (requirement N1) and, for a failed run, why it stopped.
+function TriageRun({ scan }) {
+  const triage = scan.triage_run
+  if (!triage) {
+    const waiting = ['queued', 'running'].includes(scan.status)
+    return (
+      <span className="muted">
+        {waiting
+          ? 'Triage starts when the scan ends.'
+          : 'Triage hasn\'t run yet, so verdicts and severities are empty.'}
+      </span>
+    )
+  }
+  const findings = STATES.reduce((sum, state) => sum + (scan.state_counts[state] ?? 0), 0)
+  const models = [triage.model, triage.second_model].filter(Boolean).join(', then ')
+  return (
+    <>
+      <span>
+        Triage run <span className={`pill run-${triage.status}`}>{triage.status.replaceAll('_', ' ')}</span>{' '}
+        · {money(triage.cost_usd)} of {money(triage.budget_usd)}
+        {findings > 0 && triage.status !== 'running' && (
+          <span className="muted"> · {money(triage.cost_usd / findings)} per finding</span>
+        )}
+        {models && <div className="sub">{models}</div>}
+      </span>
+      {triage.status === 'stopped_at_budget' && (
+        <span className="muted">The budget ran out: the findings it didn&apos;t reach stay untriaged.</span>
+      )}
+      {triage.error && <span className="run-error">Stopped: {triage.error}</span>}
+    </>
   )
 }
 

@@ -49,8 +49,11 @@ export function when(value) {
   return value ? DATE.format(new Date(value)) : ''
 }
 
+// Two decimals, or four for an amount under a cent, so a cheap triage run's
+// cost doesn't read as $0.00.
 export function money(value) {
-  return `$${Number(value).toFixed(2)}`
+  const amount = Number(value)
+  return `$${amount.toFixed(amount > 0 && amount < 0.01 ? 4 : 2)}`
 }
 
 // The metric values of a vector, such as { AV: 'N', AC: 'L', ... }.
