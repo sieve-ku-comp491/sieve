@@ -114,7 +114,7 @@ Notes on the steps:
 
 ## Approval and export
 
-The reviewer decides on each finding on the review screen. A rejected finding never gets a report. When a finding is approved, the report service drafts its report through `LLMClient`. The reviewer edits the text if needed and approves it, and only then is it exported. The report service checks both approvals again at export, so nothing leaves Sieve for a finding that is not approved or for text that no person approved (requirement F5).
+The reviewer decides on each finding on the review screen. A rejected finding never gets a report. When a finding is approved, the review screen asks for its report. The draft calls an LLM, so the API queues it as a job and the worker's report service drafts it through `LLMClient`. Editing, approval and export run in the API. The reviewer edits the text if needed and approves it, and only then is it exported. The report service checks both approvals again at export, so nothing leaves Sieve for a finding that is not approved or for text that no person approved (requirement F5).
 
 ```mermaid
 sequenceDiagram
@@ -122,6 +122,7 @@ sequenceDiagram
   participant RS as Review screen
   participant API as REST API
   participant DB as Findings store
+  participant W as Worker
   participant RP as Report service
   participant LC as LLMClient
 
@@ -139,28 +140,36 @@ sequenceDiagram
     end
     RS->>API: approve the finding
     API->>DB: save the review as approved
-    API->>RP: draft the report
+    RS->>API: ask for the report
+    API->>DB: queue a report_draft job
+    API-->>RS: the job
+    W->>DB: take the job
+    W->>RP: draft the report
     RP->>DB: load the finding, its verdict, severity and locations
     RP->>LC: ask report template, code as marked data
     LC-->>RP: title, summary, impact, steps to reproduce and fix
     RP->>DB: save the report with status draft
-    RP-->>API: report
+    RS->>API: get the report until the job has ended
     API-->>RS: report preview
     opt reviewer edits the report
       RS->>API: save the edited fields
-      API->>DB: save the edit as a new version of the report
+      API->>RP: save the edit
+      RP->>DB: save the edit as a new version of the report
     end
     opt reviewer asks for a new draft
       RS->>API: draft the report again
-      API->>RP: draft the report again
+      API->>DB: queue a report_draft job
+      W->>DB: take the job
+      W->>RP: draft the report again
       RP->>LC: ask report template, code as marked data
       LC-->>RP: title, summary, impact, steps to reproduce and fix
       RP->>DB: save the new draft as a new version of the report
-      RP-->>API: report
+      RS->>API: get the report until the job has ended
       API-->>RS: report preview
     end
     RS->>API: approve the report text
-    API->>DB: save the approval of the current version
+    API->>RP: approve this version
+    RP->>DB: save the approval of the current version
     RS->>API: export the report as Markdown
     API->>RP: export the report
     RP->>DB: read the review of every finding in the report and the approval of the text
@@ -178,7 +187,7 @@ sequenceDiagram
 Notes on the steps:
 
 - A rejected finding is not deleted. It stays in the findings store with its review, so a repeated scan matches it by its fingerprint and doesn't show it again.
-- The `ask` goes through the same cache and budget steps as in the triage diagram. If the budget has run out, no draft is created and the approval stays saved.
+- The `ask` goes through the same cache and budget steps as in the triage diagram. If the budget has run out, no draft is created, the job fails with the reason and the approval stays saved.
 - The report is drafted from the finding as the reviewer left it, including edits to its text or severity. The references include at least the finding's CWE.
 - The reviewer can change any field of the report before export. An edit, or a new draft from the LLM, is saved as a new version and cancels the approval of the earlier one, so the reviewer approves the text again. The export uses the latest version, and only when that version is approved.
 - The `NotApproved` check at export is a second guard. In normal use it passes, because the export button stays disabled until the finding and the text are approved, but it also stops a direct call to the API for a finding or a text that was never approved.

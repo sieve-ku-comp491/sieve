@@ -609,10 +609,11 @@ classDiagram
   }
   class ReportService {
     +draft(finding_ids: list~str~) Report
-    +edit(report_id: str, fields: dict, editor: str) Report
+    +edit(report_id: str, fields: dict, editor: str, version: int) Report
     +redraft(report_id: str) Report
     +approve_text(report_id: str, version: int, approver: str) Report
     +export(report_id: str, exported_by: str, format: str) str
+    +export_check(report_id: str) list~str~
   }
   class NotApproved {
     <<exception>>
