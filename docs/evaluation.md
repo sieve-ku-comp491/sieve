@@ -516,31 +516,32 @@ The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of t
 
 ## Triage of a PyGoat scan
 
-On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in three runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
+On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in four runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
 
 | Run | What ran | Items | Time | Cost |
 |---|---|---|---|---|
 | 1 | grouping and the check, before the check read DSML | 257 checked | 20 min | US$0.22 |
 | 2 | the check and the score step | 224 saved | 106 min | US$0.95 |
 | 3 | the score step on the 33 items that run 2 couldn't score | 33 saved | 16 min | US$0.09 |
+| 4 | both steps again on the 43 bind findings of run 2, after their verdicts were deleted | 43 saved | 15 min | US$0.07 |
 
-Each run changed the code:
+What the runs found:
 
 - In run 1, 144 of deepseek-flash's 265 replies were tool calls in DeepSeek's own DSML markup, and their 163 items ended unsure. The check reads such calls since (docs/interfaces.md, Triage API).
 - In run 2, 14 severity answers were cut off at 8,000 tokens and 19 lacked their last closing brace, so 33 items got no severity, and 26 findings of a bind to all interfaces scored critical, with the debugger that the same `app.run` call turns on. The score step now has 16,000 tokens, reads an answer without its last braces and scores only the weakness of the finding's rule.
-- Run 3 scored the four bind findings among its 33 items as medium. The 224 items of run 2 keep their scores.
+- Run 3 scored the four bind findings among its 33 items as medium, so run 4 scored the 43 of run 2 again: 45 of the 47 bind findings are now medium, one high and one critical. Four of the 43, unsure before, came out true positives with the check's fixes in #106. The other 181 items of run 2 keep their scores.
 
 Run 2 took run 1's 265 first answers of the check from the cache, and run 3 every answer of the check, so a run that starts again pays only for the calls it hasn't made.
 
 | Verdict | Items |
 |---|---|
-| true_positive | 166 |
+| true_positive | 170 |
 | false_positive | 72 |
-| unsure | 19 |
+| unsure | 15 |
 
-The severity levels are 126 critical, 40 high, 77 medium, 9 low and 5 none. Whether the levels are right is measured in T6.4, on CVEs with a published vector.
+The severity levels are 96 critical, 37 high, 110 medium, 9 low and 5 none. Whether the levels are right is measured in T6.4, on CVEs with a published vector.
 
-The check cost US$0.40 in all, US$0.0014 per finding, the score step US$0.84, US$0.0029 per finding, and the 31 grouping questions US$0.012. Each stays within its US$0.01 share of the budget per finding, and the whole triage, US$1.25 or US$0.0043 per finding, within US$0.02. Most calls ran in DeepSeek's peak hours, at full price. A run takes about 25 seconds per item, so a scan of PyGoat takes close to two hours to triage.
+The check cost US$0.41 in all, US$0.0014 per finding, the score step US$0.91 with the rescoring of run 4, US$0.0031 per finding, and the 31 grouping questions US$0.012. Each stays within its US$0.01 share of the budget per finding, and the four runs, US$1.32 or US$0.0045 per finding, within US$0.02. Most calls ran in DeepSeek's peak hours, at full price. A run takes about 25 seconds per item, so a scan of PyGoat takes close to two hours to triage.
 
 ## Not covered yet
 
