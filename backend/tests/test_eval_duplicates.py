@@ -7,7 +7,7 @@ import pytest
 
 from app.eval import duplicates
 from app.eval.__main__ import main
-from app.eval.metrics import read_groups
+from app.eval.metrics import merge_precision_recall, read_groups
 
 
 def finding(finding_id, tool, file, line, fingerprint=None, ambiguous=False):
@@ -164,3 +164,24 @@ def test_pair_counts():
         "cross_file": 1,
     }
     assert counts["both"]["pairs"] == 0
+
+
+@pytest.mark.parametrize("app", sorted(duplicates.APPS))
+def test_committed_labels(app):
+    """Each committed labels file is complete, matches its scan record, and the dedup metric
+    reads it: the labels scored against themselves give precision and recall 1."""
+    path = duplicates.LABELS_DIR / f"{app}.csv"
+    rows = duplicates.read_labels(path)
+    record = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert duplicates.check_labels(rows) == []
+    assert record["app"] == app and len(record["commit"]) == 40
+    assert sorted(record["plugins"]) == sorted(duplicates.APPS[app])
+    for stratum in duplicates.STRATA:
+        assert sum(r["stratum"] == stratum for r in rows) == record["sampled_findings"][stratum]
+    assert {r["tool"] for r in rows} <= set(duplicates.APPS[app])
+    assert {r["fingerprint_ambiguous"] for r in rows} <= {"true", "false"}
+    assert len({r["fingerprint"] for r in rows}) == len(rows)
+    labels = read_groups(path)
+    result = merge_precision_recall(labels, labels, sample=True)
+    assert result["labeled_pairs"] > 0
+    assert (result["precision"], result["recall"]) == (1.0, 1.0)

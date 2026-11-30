@@ -1,0 +1,44 @@
+{
+  "app": "pygoat",
+  "scan_id": "2dca02d7-9844-48a9-bddf-ed4a6f6a81f1",
+  "repo_url": "https://github.com/adeyosemanputra/pygoat",
+  "commit": "2aa4cc14f251e4a780e94e200aed6b36a5b15c21",
+  "export_sha256": "8ad478ee888dd7ab08fe3dbaf7e01a9d8aab9b5207583ce1bdea2aa600611e7e",
+  "plugins": {
+    "semgrep": {
+      "tool_version": "1.183.0",
+      "rules_version": "semgrep-rules@16b9e6d45f10649f6a531ec4838ed9924372c3bc",
+      "image": "sieve-plugin-semgrep:1.183.0-16b9e6d",
+      "image_digest": "sha256:8e2f8ddf4c37416cc2cf93967bbb47155c72bb4d3f6d12f21fb188ad26d0d83e",
+      "status": "succeeded"
+    },
+    "bandit": {
+      "tool_version": "1.9.4",
+      "rules_version": "bandit 1.9.4",
+      "image": "sieve-plugin-bandit:1.9.4",
+      "image_digest": "sha256:51acff8f0c129fd8a93098d6fc05f19f786f7343832c5b97e73eb64ee0fa7f92",
+      "status": "succeeded"
+    },
+    "gitleaks": {
+      "tool_version": "8.30.1",
+      "rules_version": "gitleaks 8.30.1 built-in rules",
+      "image": "sieve-plugin-gitleaks:8.30.1",
+      "image_digest": "sha256:c9d5f2b1f61e793ce6d9d0d8ddcb7d0b950ee46e5d77bd3ac80e4a9ce1e6a729",
+      "status": "succeeded"
+    }
+  },
+  "seed": 20261130,
+  "share": 0.25,
+  "files": {
+    "multi": 25,
+    "single": 39
+  },
+  "sampled_files": {
+    "multi": 25,
+    "single": 10
+  },
+  "sampled_findings": {
+    "multi": 229,
+    "single": 15
+  }
+}
