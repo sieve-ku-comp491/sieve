@@ -467,6 +467,27 @@ def test_the_budget_of_a_scan_is_its_findings_times_the_budget_per_finding(datab
     assert scan_budget(database, scan) == 9 * BUDGET_PER_FINDING
 
 
+def test_the_budget_of_a_scan_leaves_out_its_hidden_findings(database, tmp_path, scan):
+    """A finding is hidden with a review carried from an earlier scan, here another one."""
+    earlier = load(database, tmp_path / "earlier")
+    with psycopg.connect(database) as conn:
+        reviewed = conn.execute(
+            "SELECT id FROM findings WHERE scan_id = %s LIMIT 1", (earlier,)
+        ).fetchone()[0]
+        review = conn.execute(
+            "INSERT INTO reviews (finding_id, decision, reviewer) VALUES (%s, 'reject', 'Ali')"
+            " RETURNING id",
+            (reviewed,),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE findings SET hidden = true, carried_review_id = %s"
+            " WHERE id = (SELECT id FROM findings WHERE scan_id = %s LIMIT 1)",
+            (review, scan),
+        )
+
+    assert scan_budget(database, scan) == 8 * BUDGET_PER_FINDING
+
+
 def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_path, scan, models):
     result = run(database, tmp_path, scan, models[:1])
     out = tmp_path / "verdicts.csv"
@@ -861,3 +882,76 @@ def test_the_command_exits_1_after_a_run_that_stopped_at_its_budget(
         command(database, tmp_path, monkeypatch, models[0], costly, scan, "--budget", "0.10") == 1
     )
     assert ": stopped_at_budget," in capsys.readouterr().out
+
+
+class UnsureOfPairs(Judge):
+    """The first model is unsure whether two findings are one issue."""
+
+    def complete(self, request):
+        response = super().complete(request)
+        if request.model.startswith("first") and "first" in data(request):
+            unsure = {"same_issue": "unsure", "reason": "Can't tell."}
+            return replace(response, text=json.dumps(unsure))
+        return response
+
+
+def test_the_llm_step_asks_the_runs_second_model_with_its_effort(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """With every pair unclear, so the fixture asks the LLM step."""
+    monkeypatch.setattr(run_module, "LLMStep", functools.partial(LLMStep, ask_from=0.0))
+    provider = UnsureOfPairs()
+
+    run(database, tmp_path, scan, models, provider=provider, effort="low")
+
+    pairs = [request for request in provider.requests if "first" in data(request)]
+    assert {r.model for r in pairs} == set(models) and {r.effort for r in pairs} == {"low"}
+
+
+def test_a_run_ended_while_it_ran_stays_ended(database, tmp_path, scan, models):
+    """As when a worker that started again marks the run of its interrupted job failed."""
+
+    def end(item, verdict, severity):
+        with psycopg.connect(database) as conn:
+            conn.execute(
+                "UPDATE triage_runs SET status = 'failed', error = 'interrupted',"
+                " finished_at = now() WHERE scan_id = %s",
+                (scan,),
+            )
+
+    result = run(database, tmp_path, scan, models[:1], progress=end)
+
+    ended = row(database, result.run.id)
+    assert (ended["status"], ended["error"]) == ("failed", "interrupted")
+
+
+class Unsure(Judge):
+    """Each model whose name starts with `model` is unsure about every item, in a whole answer,
+    and each model gives each item a severity."""
+
+    def __init__(self, model: str = ""):
+        super().__init__()
+        self.model = model
+
+    def complete(self, request):
+        response = super().complete(request)
+        if VERDICT_PROMPT in request.messages[0].content and request.model.startswith(self.model):
+            unsure = {"verdict": "unsure", "reasoning": "Not enough code.", "cited_lines": []}
+            return replace(response, text=json.dumps(unsure))
+        return response
+
+
+def test_a_models_own_unsure_is_saved(database, tmp_path, scan, models):
+    """Only the check's own unsure, when no model answered, is left for the next run."""
+    result = run(database, tmp_path, scan, models[:1], provider=Unsure())
+
+    rows = saved(database, result.run.id)
+    assert len(rows) == ITEMS and {r["verdict"] for r in rows} == {"unsure"}
+
+
+def test_a_verdict_is_saved_with_the_model_that_gave_it(database, tmp_path, scan, models):
+    """The second model decides the check, and the first model scores the item."""
+    result = run(database, tmp_path, scan, models, provider=Unsure("first"))
+
+    assert {r["model_version"] for r in saved(database, result.run.id)} == {f"{models[1]}-fake"}
+    assert {s.model for s in result.severities.values()} == {f"{models[0]}-fake"}
