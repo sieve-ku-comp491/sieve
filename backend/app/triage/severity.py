@@ -28,7 +28,9 @@ from app.triage.check import Verdict, item_code, item_values, read_reply
 from app.triage.tools import AgentTools
 
 TEMPLATE = "triage_severity"
-MAX_TOKENS = 8000
+# The model thinks before it answers, and its thinking counts against max_tokens. With 8,000,
+# 14 of its 257 answers on a PyGoat scan were cut off.
+MAX_TOKENS = 16000
 MAX_JUSTIFICATION_CHARS = 300
 
 
