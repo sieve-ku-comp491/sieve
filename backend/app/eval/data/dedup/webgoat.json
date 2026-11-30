@@ -1,0 +1,44 @@
+{
+  "app": "webgoat",
+  "scan_id": "a758e8bc-6c51-444f-90e7-d23decb936c9",
+  "repo_url": "https://github.com/WebGoat/WebGoat",
+  "commit": "7e198f39189f33e1912f7cbb60e24e42635ca06a",
+  "export_sha256": "f93104f10c67bd647c3266a6ab09ff25796772d2c35eda110f7bf47298650923",
+  "plugins": {
+    "semgrep": {
+      "tool_version": "1.183.0",
+      "rules_version": "semgrep-rules@16b9e6d45f10649f6a531ec4838ed9924372c3bc",
+      "image": "sieve-plugin-semgrep:1.183.0-16b9e6d",
+      "image_digest": "sha256:8e2f8ddf4c37416cc2cf93967bbb47155c72bb4d3f6d12f21fb188ad26d0d83e",
+      "status": "succeeded"
+    },
+    "spotbugs": {
+      "tool_version": "4.10.5",
+      "rules_version": "find-sec-bugs 1.14.0",
+      "image": "sieve-plugin-spotbugs:4.10.5-fsb1.14.0",
+      "image_digest": "sha256:23c1b4aef8e72c57542b3bf3702f4e46ef524c881925f4e7ebc5b6b19d0cac18",
+      "status": "succeeded"
+    },
+    "gitleaks": {
+      "tool_version": "8.30.1",
+      "rules_version": "gitleaks 8.30.1 built-in rules",
+      "image": "sieve-plugin-gitleaks:8.30.1",
+      "image_digest": "sha256:c9d5f2b1f61e793ce6d9d0d8ddcb7d0b950ee46e5d77bd3ac80e4a9ce1e6a729",
+      "status": "succeeded"
+    }
+  },
+  "seed": 20261130,
+  "share": 0.25,
+  "files": {
+    "multi": 32,
+    "single": 166
+  },
+  "sampled_files": {
+    "multi": 32,
+    "single": 42
+  },
+  "sampled_findings": {
+    "multi": 142,
+    "single": 118
+  }
+}

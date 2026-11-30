@@ -1,0 +1,44 @@
+{
+  "app": "juice-shop",
+  "scan_id": "22f67373-b54c-4939-913c-ca7b9345ca4e",
+  "repo_url": "https://github.com/juice-shop/juice-shop",
+  "commit": "f189f521266f42c6bd05884468292000cee852ed",
+  "export_sha256": "3eef7c3b643f25ae03c8469eab108e26ff156ed858ea1b3b3f31c84f3bd200ac",
+  "plugins": {
+    "semgrep": {
+      "tool_version": "1.183.0",
+      "rules_version": "semgrep-rules@16b9e6d45f10649f6a531ec4838ed9924372c3bc",
+      "image": "sieve-plugin-semgrep:1.183.0-16b9e6d",
+      "image_digest": "sha256:8e2f8ddf4c37416cc2cf93967bbb47155c72bb4d3f6d12f21fb188ad26d0d83e",
+      "status": "succeeded"
+    },
+    "eslint": {
+      "tool_version": "10.14.0",
+      "rules_version": "eslint-plugin-security 4.2.1",
+      "image": "sieve-plugin-eslint:10.14.0-security4.2.1",
+      "image_digest": "sha256:61dd9a6aa7faa05db0af8415986592c1982d779cfec672272c2c880753fe3ff9",
+      "status": "succeeded"
+    },
+    "gitleaks": {
+      "tool_version": "8.30.1",
+      "rules_version": "gitleaks 8.30.1 built-in rules",
+      "image": "sieve-plugin-gitleaks:8.30.1",
+      "image_digest": "sha256:c9d5f2b1f61e793ce6d9d0d8ddcb7d0b950ee46e5d77bd3ac80e4a9ce1e6a729",
+      "status": "succeeded"
+    }
+  },
+  "seed": 20261130,
+  "share": 0.25,
+  "files": {
+    "multi": 18,
+    "single": 82
+  },
+  "sampled_files": {
+    "multi": 18,
+    "single": 21
+  },
+  "sampled_findings": {
+    "multi": 1389,
+    "single": 95
+  }
+}

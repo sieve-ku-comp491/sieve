@@ -6,7 +6,7 @@ import random
 import sys
 from pathlib import Path
 
-from app.eval import expected, findings, metrics, neutral, nvd, pilot, sources
+from app.eval import duplicates, expected, findings, metrics, neutral, nvd, pilot, sources
 
 DATASETS = {
     "benchmark-java": lambda root, s: expected.benchmark_java(root, s.commit),
@@ -50,6 +50,15 @@ def main(argv: list[str] | None = None) -> int:
     )
     tools.add_argument("--out", type=Path, required=True)
 
+    dup = commands.add_parser("duplicates", help="choose the findings for the duplicate labels")
+    dup.add_argument("app", choices=sorted(duplicates.APPS))
+    dup.add_argument(
+        "--scan", type=Path, required=True, help="the folder with findings.json and manifest.json"
+    )
+    dup.add_argument("--seed", type=int, default=duplicates.SEED)
+    dup.add_argument("--share", type=float, default=duplicates.SHARE, help="of the single files")
+    dup.add_argument("--out", type=Path, default=duplicates.LABELS_DIR)
+
     score = commands.add_parser("metrics", help="compute one metric and print it as JSON")
     kinds = score.add_subparsers(dest="metric", required=True)
     fp = kinds.add_parser("false-positives", help="false-positive check on a Benchmark")
@@ -58,6 +67,12 @@ def main(argv: list[str] | None = None) -> int:
     dedup = kinds.add_parser("dedup", help="precision and recall of duplicate merges")
     dedup.add_argument("--labeled", type=Path, required=True)
     dedup.add_argument("--predicted", type=Path, required=True)
+    dedup.add_argument(
+        "--sample",
+        action="store_true",
+        help="the labels cover a sample: score only pairs of labeled findings",
+    )
+    dedup.add_argument("--stratum", help="only the labeled rows of this stratum, with --sample")
     severity = kinds.add_parser("severity", help="CVSS metrics, score error and level agreement")
     severity.add_argument("--cases", type=Path, required=True)
     baseline = kinds.add_parser("severity-baseline", help="the analyzer's own severity as a level")
@@ -165,14 +180,34 @@ def run_findings(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_duplicates(args: argparse.Namespace) -> int:
+    try:
+        record = duplicates.write_sample(args.app, args.scan, args.out, args.share, args.seed)
+    except duplicates.SampleError as error:
+        print(error, file=sys.stderr)
+        return 1
+    files, found = record["sampled_files"], record["sampled_findings"]
+    for stratum in duplicates.STRATA:
+        print(
+            f"{stratum}: {files[stratum]} of {record['files'][stratum]} files, "
+            f"{found[stratum]} findings"
+        )
+    print(f"{sum(found.values())} findings to label in {args.out / (args.app + '.csv')}")
+    return 0
+
+
 def run_metrics(args: argparse.Namespace) -> int:
     if args.metric == "false-positives":
         result = metrics.false_positive_check(
             expected.read_csv(args.expected), metrics.read_findings(args.findings)
         )
     elif args.metric == "dedup":
+        if args.stratum and not args.sample:
+            raise SystemExit("--stratum needs --sample")
         result = metrics.merge_precision_recall(
-            metrics.read_groups(args.labeled), metrics.read_groups(args.predicted)
+            metrics.read_groups(args.labeled, args.stratum),
+            metrics.read_groups(args.predicted),
+            args.sample,
         )
     elif args.metric == "severity":
         result = metrics.severity_agreement(metrics.read_severity(args.cases))
@@ -283,6 +318,7 @@ COMMANDS = {
     "expected": run_expected,
     "neutral": run_neutral,
     "findings": run_findings,
+    "duplicates": run_duplicates,
     "cves": run_cves,
     "metrics": run_metrics,
     "pilot": run_pilot,

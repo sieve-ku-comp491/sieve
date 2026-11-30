@@ -11,6 +11,7 @@ from app.eval.metrics import (
     level,
     merge_precision_recall,
     read_findings,
+    read_groups,
     related,
     severity_agreement,
     severity_baseline,
@@ -132,6 +133,36 @@ def test_no_merges_has_no_precision():
 def test_merges_need_the_same_findings():
     with pytest.raises(MetricError):
         merge_precision_recall({"a": "g"}, {"b": "g"})
+
+
+def test_merges_on_a_sample():
+    # The labels cover a, b and c. The prediction also merges d, outside the sample, with a and
+    # b: those two pairs don't count, so the one merged pair left, ab, is right.
+    labeled = {"a": "g", "b": "g", "c": ""}
+    predicted = {"a": "x", "b": "x", "c": "", "d": "x", "e": ""}
+    assert merge_precision_recall(labeled, predicted, sample=True) == {
+        "unlabeled_findings": 2,
+        "findings": 3,
+        "labeled_pairs": 1,
+        "merged_pairs": 1,
+        "correct_pairs": 1,
+        "precision": 1.0,
+        "recall": 1.0,
+    }
+    with pytest.raises(MetricError, match="same findings"):
+        merge_precision_recall(labeled, predicted)
+    with pytest.raises(MetricError, match="1 labeled findings have no predicted group"):
+        merge_precision_recall(labeled, {"a": "x", "b": "x"}, sample=True)
+
+
+def test_read_groups_of_one_stratum(tmp_path):
+    path = tmp_path / "labels.csv"
+    path.write_text("finding_id,group,stratum\na,g,multi\nb,g,multi\nc,,single\n")
+    assert read_groups(path) == {"a": "g", "b": "g", "c": ""}
+    assert read_groups(path, "single") == {"c": ""}
+    (tmp_path / "plain.csv").write_text("finding_id,group\na,g\n")
+    with pytest.raises(MetricError, match="stratum"):
+        read_groups(tmp_path / "plain.csv", "multi")
 
 
 SEVERITY = [
