@@ -58,6 +58,12 @@ def main(argv: list[str] | None = None) -> int:
     dedup = kinds.add_parser("dedup", help="precision and recall of duplicate merges")
     dedup.add_argument("--labeled", type=Path, required=True)
     dedup.add_argument("--predicted", type=Path, required=True)
+    dedup.add_argument(
+        "--sample",
+        action="store_true",
+        help="the labels cover a sample: score only pairs of labeled findings",
+    )
+    dedup.add_argument("--stratum", help="only the labeled rows of this stratum, with --sample")
     severity = kinds.add_parser("severity", help="CVSS metrics, score error and level agreement")
     severity.add_argument("--cases", type=Path, required=True)
     baseline = kinds.add_parser("severity-baseline", help="the analyzer's own severity as a level")
@@ -171,8 +177,12 @@ def run_metrics(args: argparse.Namespace) -> int:
             expected.read_csv(args.expected), metrics.read_findings(args.findings)
         )
     elif args.metric == "dedup":
+        if args.stratum and not args.sample:
+            raise SystemExit("--stratum needs --sample")
         result = metrics.merge_precision_recall(
-            metrics.read_groups(args.labeled), metrics.read_groups(args.predicted)
+            metrics.read_groups(args.labeled, args.stratum),
+            metrics.read_groups(args.predicted),
+            args.sample,
         )
     elif args.metric == "severity":
         result = metrics.severity_agreement(metrics.read_severity(args.cases))

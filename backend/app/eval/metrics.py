@@ -134,9 +134,15 @@ def false_positive_check(cases: list[Expected], findings: list[Finding]) -> dict
     return result
 
 
-def read_groups(path: Path) -> dict[str, str]:
-    """CSV columns: finding_id, group. An empty group means the finding is on its own."""
-    return {row["finding_id"]: row["group"].strip() for row in _read(path, ["finding_id", "group"])}
+def read_groups(path: Path, stratum: str | None = None) -> dict[str, str]:
+    """CSV columns: finding_id, group. An empty group means the finding is on its own. With a
+    stratum, only the rows whose stratum column has that value, as in the labels of T6.3."""
+    columns = ["finding_id", "group"] + (["stratum"] if stratum else [])
+    return {
+        row["finding_id"]: row["group"].strip()
+        for row in _read(path, columns)
+        if stratum is None or row["stratum"] == stratum
+    }
 
 
 def merged_pairs(groups: dict[str, str]) -> set[frozenset[str]]:
@@ -147,17 +153,33 @@ def merged_pairs(groups: dict[str, str]) -> set[frozenset[str]]:
     return {frozenset(pair) for ids in members.values() for pair in combinations(sorted(ids), 2)}
 
 
-def merge_precision_recall(labeled: dict[str, str], predicted: dict[str, str]) -> dict:
+def merge_precision_recall(
+    labeled: dict[str, str], predicted: dict[str, str], sample: bool = False
+) -> dict:
     """Precision and recall of merges, counted over pairs of findings (requirement F3, test 4).
 
     A pair is merged when both findings are in the same group. Precision is the share of merged
     pairs that the labels also merge, and recall the share of labeled pairs that were merged.
+
+    With sample, the labels cover a sample of the scan's findings and the predicted groups may
+    cover the whole scan: only pairs of two labeled findings count, so a merge with a finding
+    outside the sample is neither right nor wrong. unlabeled_findings counts the predicted
+    findings left out.
     """
+    unlabeled = 0
+    if sample:
+        missing = set(labeled) - set(predicted)
+        if missing:
+            raise MetricError(f"{len(missing)} labeled findings have no predicted group")
+        unlabeled = len(predicted) - len(labeled)
+        predicted = {finding_id: predicted[finding_id] for finding_id in labeled}
     if set(labeled) != set(predicted):
         raise MetricError("the labeled and the predicted groups must cover the same findings")
     gold, merged = merged_pairs(labeled), merged_pairs(predicted)
     correct = len(gold & merged)
+    extra = {"unlabeled_findings": unlabeled} if sample else {}
     return {
+        **extra,
         "findings": len(labeled),
         "labeled_pairs": len(gold),
         "merged_pairs": len(merged),

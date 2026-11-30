@@ -15,6 +15,18 @@ def test_metrics_command_prints_json(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out)["total_cost_usd"] == "0.5"
 
 
+def test_dedup_metric_on_one_stratum_of_a_sample(tmp_path, capsys):
+    labeled, predicted = tmp_path / "labeled.csv", tmp_path / "predicted.csv"
+    labeled.write_text("finding_id,group,stratum\na,g,multi\nb,g,multi\nc,,single\n")
+    predicted.write_text("finding_id,group\na,x\nb,x\nc,x\nd,\n")
+    args = ["metrics", "dedup", "--labeled", str(labeled), "--predicted", str(predicted)]
+    assert main([*args, "--sample", "--stratum", "multi"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert (result["findings"], result["unlabeled_findings"], result["precision"]) == (2, 2, 1.0)
+    with pytest.raises(SystemExit, match="--stratum needs --sample"):
+        main([*args, "--stratum", "multi"])
+
+
 @pytest.mark.parametrize(
     "command",
     [["expected"], ["neutral", "benchmark-python"], ["neutral", "benchmark-java"], ["cves"]],
