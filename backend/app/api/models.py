@@ -369,3 +369,109 @@ class ReviewSaved(Review):
 
 class EditSaved(FindingEdit):
     state: State = Field(description="the finding's state after the edit")
+
+
+JobStatus = Literal["queued", "running", "succeeded", "failed"]
+Part = Annotated[str, AfterValidator(storable)]
+
+
+class DraftJobOut(BaseModel):
+    """The latest job that drafted, or is drafting, the report."""
+
+    id: UUID
+    status: JobStatus
+    error: str | None = Field(description="why a failed draft stopped, such as the budget")
+
+
+class ReportTextOut(BaseModel):
+    """One version of a report's text (docs/interfaces.md, Report schema)."""
+
+    version: int
+    source: Literal["llm_draft", "reviewer_edit"]
+    llm_call_id: UUID | None
+    author: str | None
+    title: str
+    summary: str
+    impact: str
+    steps_to_reproduce: list[str]
+    fix: str
+    references: list[str]
+    cvss_v4_vector: str
+    cvss_v4_score: float
+    cvss_v4_level: Level
+    locations: list[dict[str, Any]]
+    approved_by: str | None
+    approved_at: datetime | None
+    created_at: datetime | None
+
+
+class ReportOut(BaseModel):
+    id: UUID
+    finding_ids: list[UUID]
+    status: Literal["draft", "exported"]
+    exported_at: datetime | None
+    exported_by: str | None
+    export_path: str | None
+    text: ReportTextOut = Field(description="the current version")
+    versions: list[ReportTextOut] = Field(description="every version, oldest first")
+    markdown: str = Field(description="the current version as the Markdown export lays it out")
+    refusals: list[str] = Field(
+        description="why the report can't be exported now. Empty when nothing is missing."
+    )
+    draft_job: DraftJobOut | None
+
+
+class ItemReport(BaseModel):
+    """The report of a finding's triage item, which may not exist yet."""
+
+    report: ReportOut | None
+    draft_job: DraftJobOut | None
+
+
+class DraftQueued(BaseModel):
+    report_id: UUID | None = Field(description="null while the first draft is being written")
+    draft_job: DraftJobOut | None
+
+
+class DraftIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    finding_id: UUID = Field(
+        description="an approved finding. For a duplicate group, any approved member: the "
+        "report covers every approved member."
+    )
+
+
+class ReportEditIn(BaseModel):
+    """Changes to the parts of the text. A part left out stays as it is. The report service
+    checks that the result is a complete report (requirement F6)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    editor: Name
+    version: int = Field(ge=1, description="the version the reviewer edited")
+    title: Part | None = None
+    summary: Part | None = None
+    impact: Part | None = None
+    steps_to_reproduce: list[Part] | None = None
+    fix: Part | None = None
+    references: list[Part] | None = None
+
+
+class TextApprovalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approver: Name
+    version: int = Field(ge=1, description="the version the reviewer read")
+
+
+class ExportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    exported_by: Name
+
+
+class Exported(BaseModel):
+    report_id: UUID
+    path: str = Field(description="where the file was written, inside the API's exports folder")
+    markdown: str

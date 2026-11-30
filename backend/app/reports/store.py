@@ -9,7 +9,13 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 
-from app.reports.models import FindingContext, NotApproved, ReportText, UnknownReport
+from app.reports.models import (
+    FindingContext,
+    NotApproved,
+    ReportText,
+    StaleVersion,
+    UnknownReport,
+)
 
 UNDECIDED = ("new", "grouped", "triaged", "edited")
 
@@ -49,11 +55,16 @@ class ReportStore(Protocol):
         """Every version, oldest first."""
 
     def add_text(
-        self, report_id: str, text: ReportText, finding_ids: tuple[str, ...] | None = None
+        self,
+        report_id: str,
+        text: ReportText,
+        finding_ids: tuple[str, ...] | None = None,
+        after: int | None = None,
     ) -> ReportText:
         """Saves text as the next version, without an approval, and returns it with its number.
         finding_ids are the findings a new draft was drafted from, and become the report's.
-        None keeps them, as for an edit."""
+        None keeps them, as for an edit. after is the version the text was made from: raises
+        StaleVersion when it is no longer the newest."""
 
     def approve_text(self, report_id: str, version: int, approver: str, at: datetime) -> ReportText:
         """Sets the approval of one version of the text."""
@@ -129,9 +140,16 @@ class InMemoryReportStore:
         return list(self._texts[report_id])
 
     def add_text(
-        self, report_id: str, text: ReportText, finding_ids: tuple[str, ...] | None = None
+        self,
+        report_id: str,
+        text: ReportText,
+        finding_ids: tuple[str, ...] | None = None,
+        after: int | None = None,
     ) -> ReportText:
         report = self.get_report(report_id)
+        newest = len(self._texts[report_id])
+        if after is not None and after != newest:
+            raise StaleVersion(f"version {after} is not the newest, which is {newest}")
         if finding_ids is not None:
             self._reports[report_id] = replace(report, finding_ids=tuple(finding_ids))
         saved = replace(

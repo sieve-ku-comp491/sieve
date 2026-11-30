@@ -452,7 +452,7 @@ The queue of background jobs (docs/architecture.md, deployment view). Like `anal
 | `id` | uuid | no | primary key, returned by the API when it starts a job |
 | `kind` | text | no | `scan`, `triage` or `report_draft` |
 | `status` | text | no | `queued`, `running`, `succeeded` or `failed` |
-| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage. Never image names, paths or flags (docs/architecture.md). |
+| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group. Never image names, paths or flags (docs/architecture.md). |
 | `error` | text | yes | why the job failed |
 | `created_at` | timestamptz | no | |
 | `started_at` | timestamptz | yes | |

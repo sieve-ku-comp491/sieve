@@ -1,13 +1,13 @@
 """The worker: takes jobs from the queue and runs them (docs/architecture.md, "Background jobs").
 
-python -m app.worker runs until it is stopped. It handles scan jobs and triage jobs, which run
-a triage run that app.triage.run.queue_triage() recorded. When a scan job ends with the scan
-completed or partial, the worker queues the scan's triage run, with a budget of US$0.02 for each
-finding that isn't hidden (requirement N1), so a scan goes on to triage without a step outside
-Sieve (T5.2). Sieve runs exactly one worker. When it
-starts, every job still marked as running was interrupted: the job is marked failed, with its
-scan and the scan's unfinished plug-in runs, or with its triage run, and the scan's containers
-are removed.
+python -m app.worker runs until it is stopped. It handles scan jobs, triage jobs, which run
+a triage run that app.triage.run.queue_triage() recorded, and report_draft jobs, which the API
+queues through app.reports.jobs. When a scan job ends with the scan completed or partial, the
+worker queues the scan's triage run, with a budget of US$0.02 for each finding that isn't hidden
+(requirement N1), so a scan goes on to triage without a step outside Sieve (T5.2). Sieve runs
+exactly one worker. When it starts, every job still marked as running was interrupted: the job
+is marked failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
+and the scan's containers are removed.
 
 Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DIR, the runner's
 SIEVE_DATA_DIR, SIEVE_DATA_VOLUME, SIEVE_BUILD_NETWORK and DOCKER_SOCKET (plugins/README.md),
@@ -26,6 +26,7 @@ from pathlib import Path
 
 from app.adapters import AdapterRegistry
 from app.llm.catalog import load_catalog
+from app.reports.jobs import run_draft_job
 from app.runner import DockerEngine, PluginRegistry, PluginRunner, RunnerSettings
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
@@ -35,7 +36,7 @@ from app.triage.run import load_run, queue_triage, run_triage, scan_budget
 
 log = logging.getLogger("app.worker")
 
-KINDS = ["scan", "triage"]
+KINDS = ["scan", "triage", "report_draft"]
 POLL_SECONDS = 2.0
 
 # The scan statuses that triage takes (app.dedup.store.GROUPABLE).
@@ -62,9 +63,10 @@ def triage_models(value: str | None) -> tuple[str, ...]:
 
 
 class Worker:
-    """triage runs a triage job and returns its run's status. Without it, triage jobs fail.
-    after_scan gets the ID of each scan whose job ended with the scan completed or partial, to
-    queue its triage. An error there is logged and leaves the scan and its job as they are."""
+    """triage runs a triage job and returns its run's status, and draft runs a report_draft job
+    and returns what the log says about it. Without them, those jobs fail. after_scan gets the ID
+    of each scan whose job ended with the scan completed or partial, to queue its triage. An
+    error there is logged and leaves the scan and its job as they are."""
 
     def __init__(
         self,
@@ -73,12 +75,14 @@ class Worker:
         runner: PluginRunner,
         triage: Callable[[Job], str] | None = None,
         after_scan: Callable[[str], None] | None = None,
+        draft: Callable[[Job], str] | None = None,
     ):
         self.queue = queue
         self.service = service
         self.runner = runner
         self.triage = triage
         self.after_scan = after_scan
+        self.draft = draft
 
     def recover(self) -> None:
         for scan_id in self.queue.recover_interrupted():
@@ -118,6 +122,10 @@ class Worker:
             if self.triage is None:
                 raise RuntimeError("this worker runs no triage jobs")
             return self.triage(job)
+        if job.kind == "report_draft":
+            if self.draft is None:
+                raise RuntimeError("this worker drafts no reports")
+            return self.draft(job)
         return self.service.run_scan(str(job.payload["scan_id"]))
 
     def _fail_scan(self, job: Job, message: str) -> None:
@@ -186,13 +194,31 @@ def main() -> int:
         run = load_run(conninfo, str(job.payload["triage_run_id"]))
         return run_triage(conninfo, run, data_dir=settings.data_dir, job_id=job.id).run.status
 
+    def draft(job: Job) -> str:
+        # The worker writes no export, so the service gets no folder it could write one to.
+        report_id = run_draft_job(
+            conninfo,
+            job.id,
+            job.payload,
+            data_dir=settings.data_dir,
+            exports_dir=settings.data_dir / "exports",
+        )
+        return f"drafted as {report_id}"
+
     def after_scan(scan_id: str) -> None:
         queued = queue_scan_triage(conninfo, scan_id, models)
         if queued is not None:
             log.info("scan %s: triage run %s queued as job %s", scan_id, *queued)
 
     try:
-        Worker(PostgresJobQueue(conninfo), service, runner, triage, after_scan).forever()
+        Worker(
+            PostgresJobQueue(conninfo),
+            service,
+            runner,
+            triage,
+            after_scan=after_scan,
+            draft=draft,
+        ).forever()
     except KeyboardInterrupt:
         return 0
     return 0

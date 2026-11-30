@@ -426,6 +426,20 @@ The REST API's fields are in docs/openapi.json, generated from the code. Every r
 
 The finding detail, `GET /findings/{id}`, has a code window: the flagged lines with up to 10 lines before and after, at most 200 lines. Code the window doesn't hold, such as the verdict's cited lines and the injection lines in other parts of the file or in other files, comes from `GET /scans/{id}/code?file=&start=&end=`. It returns lines `start` to `end` of one file of the scan's checkout, read through `CheckoutReader`, at most 200 lines: a longer range stops after 200, and an `end` past the file stops at its last line, so `end_line` in the answer tells where the lines stop. In both, every finding of the scan in the file, hidden ones too, is masked by its tool's adapter, so the lines Gitleaks flagged read `REDACTED`. The endpoint answers 404 for an unknown scan, a path outside the checkout (through `..`, an absolute path or a link), a file that can't be read, and a file with a finding of a tool whose adapter is unknown, since then nothing says which lines to mask. It answers 422 when `start` is below 1 or past the end of the file, or `end` is before `start`.
 
+The report endpoints (backend/app/api/reports.py) call the report service. A draft calls an LLM and only the worker has the API keys, so the two requests that draft answer 202 with a `report_draft` job, and the client reads the report again until the job has ended. The worker drafts with the first model of the scan's latest triage run, within what is left of that run's budget (docs/database.md).
+
+| Endpoint | Does |
+|---|---|
+| `GET /findings/{id}/report` | the report of the finding or of its duplicate group, or null, with the latest draft job |
+| `POST /reports` with `finding_id` | queues the first draft for an approved finding, which for a group covers every approved member. Answers 200 with `report_id`, and queues nothing, when there is a report already. |
+| `GET /reports/{id}` | the report: its current text, every version, the Markdown, and in `refusals` why it can't be exported now |
+| `PATCH /reports/{id}` with `editor`, `version` and the changed parts | saves a new version |
+| `POST /reports/{id}/redraft` with `{}` | queues a new draft |
+| `POST /reports/{id}/approve` with `approver` and `version` | approves that version, which has to be the latest |
+| `POST /reports/{id}/export` with `exported_by` | writes the Markdown file to `./exports` and returns its text |
+
+An unknown finding or report is 404. A missing approval, an exported report and a `version` that is no longer the latest are 409, and a text that is not a complete report is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
+
 The finding detail lists the reviewer's edits in `edits`, every row of `finding_edits` for the finding, newest first, with the fields of `latest_edit`, so the screen can show the edit history. The AI's verdict stays in `verdict`.
 
 A row of the review queue, `GET /scans/{id}/findings`, that belongs to a duplicate group carries `group_size`, the number of findings in the group, itself included, and `group_states`, the number of those members in each state. Both count the whole group whatever the filters, the same members as `group` in the finding detail, so a collapsed group row can show "1 of 2 approved" without more requests. Hidden findings are never grouped, so every member is in the queue. Both are null for a finding without a group. The list query counts them for the whole page at once.

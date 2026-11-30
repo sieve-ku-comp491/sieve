@@ -7,14 +7,17 @@ services:
       DATABASE_URL: ${DATABASE_URL:?set DATABASE_URL in .env}
       SIEVE_API_TOKEN: ${SIEVE_API_TOKEN:?set SIEVE_API_TOKEN in .env}
       SIEVE_SCOPE_FILE: /etc/sieve/scope.toml
+      SIEVE_EXPORTS_DIR: /exports
     ports:
       - "127.0.0.1:8000:8000"
     # The API reads the checkouts and SARIF files that the worker writes (docs/architecture.md,
     # volumes), and the scope file, for the scope check before a scan is queued. The api and the
     # worker mount the scope folder, not the file, so they see an edit saved as a new file.
+    # Exported reports go to ./exports on the host.
     volumes:
       - sieve-data:/data:ro
       - ./scope:/etc/sieve:ro
+      - ./exports:/exports
     networks:
       - frontend
       - backend

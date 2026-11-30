@@ -14,5 +14,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 
+# Exported reports
+exports/
+
 # Downloads, generated CSV files and neutral copies of the evaluation
 eval-data/

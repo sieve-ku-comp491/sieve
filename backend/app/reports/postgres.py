@@ -267,16 +267,24 @@ class PostgresReportStore:
         return [_text(row) for row in rows]
 
     def add_text(
-        self, report_id: str, text: ReportText, finding_ids: tuple[str, ...] | None = None
+        self,
+        report_id: str,
+        text: ReportText,
+        finding_ids: tuple[str, ...] | None = None,
+        after: int | None = None,
     ) -> ReportText:
         """Saves text as the next version. finding_ids, for a new draft, become the findings in
         report_findings. Raises ReportExported, checked under the lock of the report row, when an
-        export committed while the model was answering, and ReportError for findings of another
-        triage item."""
+        export committed while the model was answering, ReportError for findings of another
+        triage item, and StaleVersion, under the same lock, when after is given and is no
+        longer the newest version."""
         with self._connect() as conn:
             row = self._report_row(conn, report_id, lock=True)
             if row["status"] == "exported":
                 raise ReportExported(f"report {report_id} was exported and can't change")
+            newest = self._newest_version(conn, report_id)
+            if after is not None and after != newest:
+                raise StaleVersion(f"version {after} is not the newest, which is {newest}")
             if finding_ids is not None:
                 ids = _normalized(finding_ids)
                 group_id = self._group_of(conn, ids)
@@ -292,11 +300,7 @@ class PostgresReportStore:
                        ON CONFLICT (report_id, finding_id) DO NOTHING""",
                     [(report_id, finding_id) for finding_id in ids],
                 )
-            version = conn.execute(
-                "SELECT max(version) + 1 AS next FROM report_texts WHERE report_id = %s",
-                (report_id,),
-            ).fetchone()["next"]
-            return self._insert_text(conn, report_id, version, text)
+            return self._insert_text(conn, report_id, newest + 1, text)
 
     def approve_text(self, report_id: str, version: int, approver: str, at: datetime) -> ReportText:
         """Sets the approval of one version, under the lock of the report row. Raises

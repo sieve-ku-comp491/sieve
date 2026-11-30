@@ -18,6 +18,7 @@ class Settings:
     database_url: str | None
     data_dir: Path
     scope_file: Path = Path(DEFAULT_SCOPE_FILE)
+    exports_dir: Path = Path("/exports")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -26,6 +27,7 @@ class Settings:
             database_url=os.environ.get("DATABASE_URL"),
             data_dir=Path(os.environ.get("SIEVE_DATA_DIR", "/data")),
             scope_file=Path(os.environ.get("SIEVE_SCOPE_FILE", DEFAULT_SCOPE_FILE)),
+            exports_dir=Path(os.environ.get("SIEVE_EXPORTS_DIR", "/exports")),
         )
 
 
