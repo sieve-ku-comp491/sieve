@@ -89,5 +89,13 @@ def test_the_committed_labels_are_complete():
     sizes = {(row.tool, row.tool_findings) for row in rows}
     assert sizes == {("eslint", 1540), ("gitleaks", 69), ("semgrep", 72)}
     assert all(row.tool_version and row.rules_version for row in rows)
+    # The table in docs/evaluation.md, "What counts as a true positive".
+    assert Counter((row.tool, row.label) for row in rows) == {
+        ("eslint", "false_positive"): 34,
+        ("gitleaks", "true_positive"): 19,
+        ("gitleaks", "false_positive"): 14,
+        ("semgrep", "true_positive"): 9,
+        ("semgrep", "false_positive"): 24,
+    }
     # The metric reads the same file.
     assert len(metrics.read_labels(labeled_sample.LABELS_FILE)) == 100
