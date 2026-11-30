@@ -34,6 +34,7 @@ from app.store.jobs import PostgresJobQueue
 from app.triage.__main__ import main, write_verdicts
 from app.triage.run import (
     BUDGET_PER_FINDING,
+    ScanBusy,
     load_run,
     queue_triage,
     run_triage,
@@ -608,3 +609,37 @@ def test_a_queued_run_and_its_job_are_recorded_together(database, scan, models, 
             "SELECT count(*) FROM triage_runs WHERE scan_id = %s", (scan,)
         ).fetchone()[0]
     assert count == 0
+
+
+def test_a_scan_another_run_is_triaging_is_refused(database, tmp_path, scan, models):
+    with psycopg.connect(database, autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(hashtextextended(%s, 491))", (scan,))
+        with pytest.raises(ScanBusy, match="another triage run"):
+            run(database, tmp_path, scan, models[:1])
+
+    with psycopg.connect(database) as conn:
+        status, error = conn.execute(
+            "SELECT status, error FROM triage_runs WHERE scan_id = %s", (scan,)
+        ).fetchone()
+    assert status == "failed" and error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_ends_the_runs_of_the_scan_whose_process_died(database, tmp_path, scan, models):
+    """A killed python -m app.triage stays running, until the next run of the scan."""
+    dead = start_run(database, scan, Decimal("1.00"), models[:1])
+    queued, _ = queue_triage(database, scan, Decimal("1.00"), models[:1])
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO llm_calls (provider, model, messages, cache_key, max_tokens, cost_usd,"
+            " triage_run_id) VALUES ('fake', 'm', '[]', 'k-dead', 100, 0.0123, %s)",
+            (dead.id,),
+        )
+
+    run(database, tmp_path, scan, models[:1])
+
+    assert (row(database, dead.id)["status"], row(database, dead.id)["error"]) == (
+        "failed",
+        "interrupted",
+    )
+    assert row(database, dead.id)["cost_usd"] == Decimal("0.0123")
+    assert row(database, queued.id)["status"] == "running"

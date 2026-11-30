@@ -57,6 +57,23 @@ VALUES (%(scan_id)s, %(model)s, %(second_model)s, %(budget_usd)s)
 RETURNING id::text
 """
 
+# One run of a scan at a time: a session lock on the scan, held until the run ends, so a second
+# run doesn't pay for the same items, and a run whose process died releases it.
+LOCK_SCAN = "SELECT pg_try_advisory_lock(hashtextextended(%(scan_id)s, 491))"
+
+# With the scan's lock held, a running run of the scan with no queued or running job is one
+# whose process died, such as a python -m app.triage that was killed.
+INTERRUPTED_RUNS = """
+UPDATE triage_runs t
+SET status = 'failed', error = 'interrupted', finished_at = now(),
+    cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = t.id)
+WHERE t.scan_id = %(scan_id)s AND t.status = 'running' AND t.id <> %(run_id)s
+    AND NOT EXISTS (
+        SELECT 1 FROM jobs j
+        WHERE j.payload ->> 'triage_run_id' = t.id::text AND j.status IN ('queued', 'running')
+    )
+"""
+
 RUN_COST = "(SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)"
 
 SELECT_RUN = """
@@ -98,6 +115,10 @@ SET status = %(status)s, error = %(error)s, cost_usd = {RUN_COST}, finished_at =
 WHERE id = %(id)s AND status = 'running'
 RETURNING cost_usd
 """
+
+
+class ScanBusy(ValueError):
+    """Another triage run of the scan is running."""
 
 
 @dataclass(frozen=True)
@@ -255,54 +276,61 @@ def run_triage(
     decided: set[str] = set()
     groups: list[Group] | None = None
     status, error = "finished", None
+    lock = psycopg.connect(conninfo, autocommit=True)
     try:
-        catalog = catalog if catalog is not None else load_catalog()
-        providers = providers if providers is not None else providers_from_env(catalog)
-        _check_setup(scan_id, models, data_dir, providers, catalog)
-        store = PostgresCallStore(conninfo)
-        client = LLMClient(
-            providers,
-            catalog,
-            Budget(run.budget_usd),
-            store,
-            store,
-            job_id=job_id,
-            triage_run_id=run.id,
-        )
-        reader = CheckoutReader(Path(data_dir) / "scans" / scan_id / "src")
-        lookup = TreeSitterFunctionLookup(reader)
-        with psycopg.connect(conninfo) as conn:
-            grouped = conn.execute(ALREADY_GROUPED, {"scan_id": scan_id}).fetchone()[0]
-            decided = {row[0] for row in conn.execute(DECIDED, {"scan_id": scan_id})}
-        if not grouped:
-            ask = LLMStep(client, run.model, run.second_model, lookup, effort=effort)
-            steps = [SimilarityStep(lookup), ask]
-            groups = group_scan(conninfo, scan_id, lookup, steps, triage_run_id=run.id)
-        items = scan_items(conninfo, scan_id, ContextCollector(reader, lookup=lookup))
-        tools = AgentTools(reader, scan_flagged(conninfo, scan_id))
-        check = FalsePositiveCheck(client, tools, models, effort=effort)
-        score = SeverityScore(client, tools, models, effort=effort, cvss_v31=cvss_v31)
-        for item in items:
-            if item.item_id in decided:
-                continue
-            verdict = verdicts[item.item_id] = check.check(item)
-            # An item no model answered is left for the next run, unscored, since its unsure is
-            # the check's own and a cut-off answer, unlike a whole one, isn't cached.
-            severity = score.score(item, verdict) if verdict.answered else None
-            if severity is not None:
-                severities[item.item_id] = severity
-                save_verdict(conninfo, run.id, item, verdict, severity)
-            _update_cost(conninfo, run.id)
-            if progress is not None:
-                progress(item, verdict, severity)
-    except BudgetExceeded:
-        status = "stopped_at_budget"
-    except ProviderError as stopped:
-        status, error = "failed", f"{type(stopped).__name__}: {stopped}"
-    except BaseException as failed:
-        _finish(conninfo, run, "failed", f"{type(failed).__name__}: {failed}")
-        raise
-    run = _finish(conninfo, run, status, error)
+        try:
+            if not lock.execute(LOCK_SCAN, {"scan_id": scan_id}).fetchone()[0]:
+                raise ScanBusy(f"another triage run of scan {scan_id} is running")
+            lock.execute(INTERRUPTED_RUNS, {"scan_id": scan_id, "run_id": run.id})
+            catalog = catalog if catalog is not None else load_catalog()
+            providers = providers if providers is not None else providers_from_env(catalog)
+            _check_setup(scan_id, models, data_dir, providers, catalog)
+            store = PostgresCallStore(conninfo)
+            client = LLMClient(
+                providers,
+                catalog,
+                Budget(run.budget_usd),
+                store,
+                store,
+                job_id=job_id,
+                triage_run_id=run.id,
+            )
+            reader = CheckoutReader(Path(data_dir) / "scans" / scan_id / "src")
+            lookup = TreeSitterFunctionLookup(reader)
+            with psycopg.connect(conninfo) as conn:
+                grouped = conn.execute(ALREADY_GROUPED, {"scan_id": scan_id}).fetchone()[0]
+                decided = {row[0] for row in conn.execute(DECIDED, {"scan_id": scan_id})}
+            if not grouped:
+                ask = LLMStep(client, run.model, run.second_model, lookup, effort=effort)
+                steps = [SimilarityStep(lookup), ask]
+                groups = group_scan(conninfo, scan_id, lookup, steps, triage_run_id=run.id)
+            items = scan_items(conninfo, scan_id, ContextCollector(reader, lookup=lookup))
+            tools = AgentTools(reader, scan_flagged(conninfo, scan_id))
+            check = FalsePositiveCheck(client, tools, models, effort=effort)
+            score = SeverityScore(client, tools, models, effort=effort, cvss_v31=cvss_v31)
+            for item in items:
+                if item.item_id in decided:
+                    continue
+                verdict = verdicts[item.item_id] = check.check(item)
+                # An item no model answered is left for the next run, unscored, since its unsure is
+                # the check's own and a cut-off answer, unlike a whole one, isn't cached.
+                severity = score.score(item, verdict) if verdict.answered else None
+                if severity is not None:
+                    severities[item.item_id] = severity
+                    save_verdict(conninfo, run.id, item, verdict, severity)
+                _update_cost(conninfo, run.id)
+                if progress is not None:
+                    progress(item, verdict, severity)
+        except BudgetExceeded:
+            status = "stopped_at_budget"
+        except ProviderError as stopped:
+            status, error = "failed", f"{type(stopped).__name__}: {stopped}"
+        except BaseException as failed:
+            _finish(conninfo, run, "failed", f"{type(failed).__name__}: {failed}")
+            raise
+        run = _finish(conninfo, run, status, error)
+    finally:
+        lock.close()
     return TriageResult(
         run, items, verdicts, severities, decided & {i.item_id for i in items}, groups
     )
