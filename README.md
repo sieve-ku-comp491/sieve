@@ -42,6 +42,8 @@ Copy the example environment file and fill in the values:
 
     python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 
+After each scan that ends as completed or partial, the worker queues a triage run of it with a budget of US$0.02 per finding. Leave `SIEVE_TRIAGE_MODELS` empty for the two models the pilot chose, `deepseek-flash` and then `gpt-6-luna`, which need `DEEPSEEK_API_KEY` and `OPENAI_API_KEY`. Set it to one model, or two separated by a comma, to use others, or to `off` to triage only with `python -m app.triage`.
+
 Never commit `.env`.
 
 Build the plug-in images once, as plugins/README.md describes. Then start the back end, the worker and PostgreSQL with one command:

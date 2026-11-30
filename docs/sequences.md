@@ -4,7 +4,7 @@ Three diagrams show the main interactions step by step: scanning a repository an
 
 ## Scan and import
 
-The researcher starts a scan from the command line or the review screen. The scan service checks the repository against the scope file, runs one container per analyzer, converts each analyzer's SARIF file to our finding format and stores the findings. Scans take minutes, so the API starts the scan as a background job and returns right away, and the client reads the scan's status until it is finished. Triage starts after this, once per scan.
+The researcher starts a scan from the command line or the review screen. The scan service checks the repository against the scope file, runs one container per analyzer, converts each analyzer's SARIF file to our finding format and stores the findings. Scans take minutes, so the API starts the scan as a background job and returns right away, and the client reads the scan's status until it is finished. Triage starts after this, once per scan: when the scan ends as completed or partial, the worker queues its triage run, and the review screen shows the run's status and cost while it runs.
 
 ```mermaid
 sequenceDiagram
@@ -39,6 +39,7 @@ sequenceDiagram
     end
   end
   SS->>DB: set the scan status to finished, with any failed analyzers listed
+  Note over SS,DB: the worker queues the scan's triage run and its job, US$0.02 per finding
   CL->>API: get the scan status
   API->>DB: read the scan
   API-->>CL: finished, number of findings, failed analyzers
