@@ -9,6 +9,18 @@ import { Problem } from './Queue.jsx'
 // so no client can skip them.
 
 function Why({ finding, covered }) {
+  // A rejected finding is left out of every report, also when other members
+  // of its group are approved or already exported, so its own state comes first.
+  if (finding.state === 'rejected') {
+    return (
+      <>
+        <b>No report for this finding.</b> It was rejected, so{' '}
+        {finding.group && covered.approved > 0
+          ? "it is left out of its group's report, which covers the approved members."
+          : 'it never gets a report.'}
+      </>
+    )
+  }
   if (covered.reported) {
     return (
       <>
@@ -90,9 +102,11 @@ export default function ReportPreview({ findingId }) {
             className="button primary"
             disabled={!exportable}
             title={
-              covered.ready
-                ? 'Approve the text of the report to export it'
-                : 'Approve the finding to get a report'
+              f.state === 'rejected'
+                ? 'A rejected finding gets no report'
+                : covered.ready
+                  ? 'Approve the text of the report to export it'
+                  : 'Approve the finding to get a report'
             }
           >
             Export
@@ -106,7 +120,15 @@ export default function ReportPreview({ findingId }) {
 
       <div className="report">
         <section className="panel empty-state report-empty">
-          {covered.ready || covered.reported ? (
+          {f.state === 'rejected' ? (
+            <>
+              <h2>Left out of the report</h2>
+              <p>
+                A reviewer rejected this finding on its{' '}
+                <a href={`#/findings/${f.id}`}>detail page</a>, so no report text is drafted from it.
+              </p>
+            </>
+          ) : covered.ready || covered.reported ? (
             <>
               <h2>No report text yet</h2>
               <p>
@@ -131,8 +153,7 @@ export default function ReportPreview({ findingId }) {
             <li className={textApproved ? 'ok' : 'missing'}>The current text is approved</li>
           </ul>
           <p className="hint">
-            The report service checks the first two again when it exports, so no client can skip
-            them.
+            The report service checks both again when it exports, so no client can skip them.
           </p>
         </section>
       </div>
