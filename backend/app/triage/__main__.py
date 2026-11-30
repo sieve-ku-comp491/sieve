@@ -96,7 +96,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     left = len(result.verdicts) - len(result.severities)
     if left:
-        print(f"  {left} checked but not saved, left for the next run")
+        unanswered = sum(1 for verdict in result.verdicts.values() if not verdict.answered)
+        print(
+            f"  {left} checked but not saved, left for the next run: {unanswered} without a "
+            f"usable answer, {left - unanswered} without a severity"
+        )
     print("  " + ", ".join(f"{name} {count}" for name, count in counts.items()))
     if run.error:
         print(f"  {run.error}", file=sys.stderr)

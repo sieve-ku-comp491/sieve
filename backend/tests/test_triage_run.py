@@ -19,6 +19,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
+import app.triage.__main__ as command_module
 import app.triage.run as run_module
 from app.adapters import Location
 from app.adapters.gitleaks import REDACTED
@@ -831,3 +832,32 @@ def test_the_command_passes_the_workers_on(database, tmp_path, scan, monkeypatch
 
     assert main([scan, "--workers", "0"]) == 1
     assert "at least one worker, not 0" in capsys.readouterr().err
+
+
+def command(database, tmp_path, monkeypatch, model, provider, *args) -> int:
+    """python -m app.triage with the test's model and fake provider."""
+    monkeypatch.setenv("DATABASE_URL", database)
+    monkeypatch.setenv("SIEVE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(command_module, "load_catalog", lambda: catalog(model))
+    monkeypatch.setattr(run_module, "providers_from_env", lambda catalog: {"fake": provider})
+    return main([*args, "--model", model])
+
+
+def test_the_command_says_why_it_left_items_and_exits_0_after_a_finished_run(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    assert command(database, tmp_path, monkeypatch, models[0], CutsOffTheCheckOf(), scan) == 0
+
+    out = capsys.readouterr().out
+    assert "1 checked but not saved, left for the next run: 1 without a usable answer, 0" in out
+
+
+def test_the_command_exits_1_after_a_run_that_stopped_at_its_budget(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    costly = Judge(usage=Usage(input_tokens=1000, output_tokens=10000))
+
+    assert (
+        command(database, tmp_path, monkeypatch, models[0], costly, scan, "--budget", "0.10") == 1
+    )
+    assert ": stopped_at_budget," in capsys.readouterr().out
