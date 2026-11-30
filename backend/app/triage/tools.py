@@ -154,6 +154,8 @@ class AgentTools:
             return _error("read_file", f"{path} is not a file of the repository that can be read")
         if start_line < 1 or end_line < start_line:
             return _error("read_file", "start_line is at least 1 and end_line at least start_line")
+        if any("\x00" in line for line in lines):
+            return _error("read_file", f"{relative} is a binary file")
         if start_line > len(lines):
             return _error("read_file", f"{relative} has only {len(lines)} lines")
         end = min(end_line, len(lines), start_line + MAX_READ_LINES - 1)
@@ -339,13 +341,15 @@ def _family(file: str) -> str | None:
 
 def _source_files(root: Path) -> list[str]:
     """The checkout's files in a language find_definition parses, relative to it, in sorted
-    order and MAX_SOURCE_FILES at most. Links are not followed."""
+    order and MAX_SOURCE_FILES at most. Links are left out, so every file is read by its own
+    path and masked by it: a link only repeats a file that is there anyway."""
     files = []
     for folder, folders, names in os.walk(root):
         folders[:] = sorted(f for f in folders if f not in SKIPPED_FOLDERS and f[0] != ".")
         for name in sorted(names):
-            relative = (Path(folder) / name).relative_to(root).as_posix()
-            if language_of(relative) is not None:
+            path = Path(folder) / name
+            relative = path.relative_to(root).as_posix()
+            if language_of(relative) is not None and not path.is_symlink():
                 files.append(relative)
                 if len(files) >= MAX_SOURCE_FILES:
                     return files

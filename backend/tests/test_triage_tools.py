@@ -95,6 +95,27 @@ def test_read_file_keeps_the_lines_an_adapter_masks_masked(tmp_path, path, flagg
     assert text == f"DEBUG = True\n{REDACTED}\nPORT = 80"
 
 
+def test_read_file_refuses_a_binary_file(tmp_path):
+    (tmp_path / "logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR" * 100)
+
+    assert result(tools(tmp_path).read_file("logo.png", 1, 1)) == {
+        "tool": "read_file",
+        "error": "logo.png is a binary file",
+    }
+
+
+def test_find_definition_reads_no_file_through_a_link(tmp_path):
+    """A link only repeats a file, and through its own name it would not be masked."""
+    write(tmp_path, "conf/settings.py", ["DEBUG = True", 'API_KEY = "sk-live-123"'])
+    os.symlink(tmp_path / "conf" / "settings.py", tmp_path / "link.py")
+    secret = ("gitleaks", Location("conf/settings.py", 2, 2))
+
+    answer = tools(tmp_path, [secret]).find_definition("API_KEY")
+
+    assert found(answer) == [("API_KEY", "conf/settings.py", "2-2")]
+    assert answer.code[0].text == REDACTED
+
+
 def test_read_file_cuts_a_long_line(tmp_path):
     write(tmp_path, "app.min.js", ["var a=1;" * 500])
 
