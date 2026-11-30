@@ -141,6 +141,10 @@ The findings CSV has `finding_id`, `file`, `cwe` (several separated by `;`) and 
 
 Triage removes a finding only when its verdict is `false_positive`. Unsure findings stay, because the review screen still shows them. The output also counts `findings_without_case`, the findings whose file is no case's file, and `findings_without_cwe`, the findings with no CWE, which can't flag any case. A high count of the first usually means the paths don't match the dataset's, and of the second that an adapter didn't read the CWE of some rules. Either way the rates are lower than they should be.
 
+The labeled Juice Shop sample is scored per finding instead, see "Labeled Juice Shop sample" below:
+
+    python -m app.eval metrics false-positives --labels app/eval/data/juice-shop-labels.csv --findings <verdicts.csv>
+
 Related CWEs are in `RELATED_CWES` in `backend/app/cwe.py`, for example CWE-77 and CWE-78. Weak hashing (CWE-328) and broken crypto (CWE-327) are related, because analyzers tag MD5 and SHA-1 as CWE-327 while the Benchmark files those cases under CWE-328. We checked this on the Bandit SARIF file that the Python Benchmark ships: Bandit tags all 45 of its findings on weak-hashing cases as CWE-327. With the two related, those Bandit results give a true-positive rate of 0.0996 and a false-positive rate of 0.1208 over the 1,230 cases.
 
 ### Deduplication (requirement F3, test 4)
@@ -454,10 +458,66 @@ Sieve groups every finding of the scan, the left-out plug-ins' too. A group that
 
 A new scan gets new finding IDs, so its groups must be joined to the labels by fingerprint. A scan of the same commit with the same plug-in versions gives the same fingerprints (N6, test 2), as the ESLint rerun above showed again. A fingerprint is unique within a scan, also when it is ambiguous. Ambiguous means that another finding of the run has the same tool, rule, file and flagged lines, and only the occurrence number, the order by line and column, tells the twins apart. In the samples, 12 of PyGoat's findings, 28 of WebGoat's and 729 of Juice Shop's are ambiguous. Twins can be in different groups: the four Gitleaks findings on the password hashes of PyGoat's `auth_failure_lab/app.py` are twins, because Gitleaks lines are masked, and each is in a group with the Bandit finding on its own line. If the commit or a plug-in version changes, a fingerprint can move to its twin. So T6.4 should join on the fingerprint, check for every row marked ambiguous that `file` and `start_line` match too, leave out the rows that don't, and report how many it left out.
 
+## Labeled Juice Shop sample
+
+The Benchmarks give known answers for Java and Python only. For JavaScript and TypeScript, 100 findings of a Juice Shop scan are labeled by hand as true or false positives (T6.3), and T6.4 scores the false-positive check on them, each finding on its own. The labels are in `backend/app/eval/data/juice-shop-labels.csv`, one row per finding: its `fingerprint` and `finding_id`, `tool`, `tool_version`, `rules_version`, `rule_id`, `cwe`, `file`, `start_line`, `end_line`, the `label` (`true_positive`, `false_positive` or `unclear`), a one-line `reason`, the scan's `commit` and `tool_findings`, the number of findings of the tool in the scan. Finding IDs change with every scan, but a scan of the same commit with the same plug-in versions gives the same fingerprints (N6, test 2), so the metric matches findings by fingerprint.
+
+### The scan
+
+Juice Shop v20.3.0 at `f189f521266f42c6bd05884468292000cee852ed` was scanned through Sieve's CLI on 30 Nov 2026, scan `22f67373-b54c-4939-913c-ca7b9345ca4e`, with the analyzers of the duplicate labels (#96). Bandit ran as well, on one Python file with no result, and is left out.
+
+| Plug-in | Version | Rules | Image digest | Findings |
+|---|---|---|---|---|
+| Semgrep | 1.183.0 | semgrep-rules@16b9e6d45f10649f6a531ec4838ed9924372c3bc | `sha256:8e2f8ddf4c37416cc2cf93967bbb47155c72bb4d3f6d12f21fb188ad26d0d83e` | 72 |
+| ESLint | 10.14.0 | eslint-plugin-security 4.2.1 | `sha256:61dd9a6aa7faa05db0af8415986592c1982d779cfec672272c2c880753fe3ff9` | 1,540 |
+| Gitleaks | 8.30.1 | gitleaks 8.30.1 built-in rules | `sha256:c9d5f2b1f61e793ce6d9d0d8ddcb7d0b950ee46e5d77bd3ac80e4a9ce1e6a729` | 69 |
+
+### The draw
+
+From backend/:
+
+    python -m app.eval draw --findings findings.json --manifest manifest.json \
+        --tool semgrep --tool eslint --tool gitleaks --size 100 --seed 20261122 \
+        --out ../eval-data/labeled/juice-shop-sample.csv
+
+`findings.json` is a JSON list of the scan's findings with the columns `finding_id`, `fingerprint`, `tool`, `rule_id`, `cwe`, `file`, `start_line` and `end_line` of the `findings` table, and `manifest.json` has the scan's `scan_id` and `commit` and, under `runs`, each plug-in run's `plugin`, `tool_version` and `rules_version`. Both stay out of the repository. The command writes the rows with an empty label and reason, which were then filled in by hand.
+
+The draw is stratified by tool, the way `pilot sample` spreads the pilot over the CWEs: each tool's findings are sorted by fingerprint and shuffled with the seed, and the tools are visited in turn, one finding each, until 100 are drawn. That gives 34 ESLint, 33 Gitleaks and 33 Semgrep findings. The seed is the pilot's. Since the order depends only on the fingerprints, the same command on any scan of this commit with these plug-in versions draws the same 100 findings.
+
+A plain random draw would not measure much. ESLint has 1,540 of the 1,681 findings, 1,490 of them `security/detect-object-injection`, so a plain draw gives about 92 ESLint findings and 4 each from Semgrep and Gitleaks, the two tools with all the true positives of the sample. `true_positives_kept` would then rest on three or four findings. With equal shares each tool is measured on 33 or 34 findings. The overall shares of a stratified sample are not the scan's, so the metric also gives each tool's shares and a weighted estimate for the whole scan (see below).
+
+### What counts as a true positive
+
+The labels come from the code at the pinned commit and the tools' messages. Sieve's groups and verdicts for the scan were not looked at.
+
+- A finding is a true positive when the flagged code has the weakness the rule names and an attacker can reach or exploit it in the running application. A line that belongs to a challenge for another weakness doesn't make the finding a true positive. Juice Shop's challenges are vulnerabilities on purpose, and they count: the reason names the challenge in `data/static/challenges.yml`, often with the `vuln-code-snippet vuln-line` comment that marks the line. A challenge that `challenges.yml` disables in Docker or Heroku (`disabledEnv`) counts too, since Juice Shop started from source runs the code.
+- It is a false positive when the code can't be exploited: the value is a constant or a loop counter, the input is checked, or the code doesn't run in the application. That covers test code, apart from the secrets below, and library copies such as `frontend/src/assets/private/three.js` and `dat.gui.min.js`, which only `threejs-demo.html` loads.
+- The files in `data/static/codefixes/` are the answer options of the coding challenges. `routes/vulnCodeFixes.ts` reads them as text and nothing runs them, so their findings are false positives, including the options that are wrong on purpose.
+- Many Gitleaks findings are secrets planted for challenges. A secret is a true positive when it gives access to a default Juice Shop instance, wherever it appears, test code included: the RSA key the app signs its JWTs with (`lib/insecurity.ts` and its copy in `terraform/`, iacLeakedKeyChallenge), or a password or TOTP secret of an account the app seeds (`data/static/users.yml`). A reviewer would take a test that restates one of them as the same leak, so it is a duplicate of the finding where the app gets the secret, which the duplicate labels count, and not a false positive. A token or key made for a challenge is a true positive when a default instance accepts it and making it takes a secret, such as the RS256 token of the seeded cloud-admin signed with the leaked key, or the NFT wallet's private key, which `routes/checkKeys.ts` derives from a seed phrase. It is a false positive when anyone can make it without a secret: the unsigned `alg none` token and the token HMAC-signed with the public key, whose weakness is the check in `routes/verify.ts`. A string that grants nothing is a false positive too, such as a public contract address, a wallet's public key, the jwt.io example token, or a TOTP secret or password of a user that a test registers itself.
+- A finding is unclear when the code doesn't settle the label, and the reason says why. Unclear findings are counted and left out of the shares.
+- The labels assume Juice Shop's Docker image, which runs on Linux. On Windows, some checks for `/` no longer stop path traversal: Express decodes `..%5C` in a route parameter to `..\`, and `path.resolve` treats the backslash as a separator.
+
+| Tool | Drawn | True positives | False positives | Unclear |
+|---|---|---|---|---|
+| ESLint | 34 | 0 | 34 | 0 |
+| Gitleaks | 33 | 19 | 14 | 0 |
+| Semgrep | 33 | 9 | 24 | 0 |
+| All | 100 | 28 | 72 | 0 |
+
+All 34 ESLint findings are `security/detect-object-injection`, and 31 of them are in the three.js and dat.GUI copies. 29 of the 33 Gitleaks findings are in test code. 16 of them are true positives: the password of the seeded admin bjoern.kimminich@gmail.com 11 times, wurstbrot's TOTP secret 3 times, the cloud-admin token and the NFT wallet key. Of the 24 Semgrep false positives, 12 are prototype-pollution findings in three.js and 4 are in the coding challenge files. Two are `res.sendFile` in `routes/logfileServer.ts` and `routes/quarantineServer.ts`, whose check for `/` keeps the name in its folder. Serving the logs is the Access Log challenge, which the routes in `server.ts` lines 302 and 304 carry, not path traversal.
+
+With 28 true positives, 15 of them findings of bjoern's password or wurstbrot's TOTP secret, one verdict moves `true_positives_kept` by about 4 points, so the Juice Shop number is a rough check next to the Benchmarks' and not a test of the 0.9 target on its own.
+
+### Scoring
+
+    python -m app.eval metrics false-positives --labels app/eval/data/juice-shop-labels.csv --findings <verdicts.csv>
+
+The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of the same commit with the same plug-in versions, and other columns are ignored. As in the per-case mode, triage removes a finding only when its verdict is `false_positive`. The output has the true and false positives before and after triage with their precision, `false_positives_removed`, `true_positives_kept`, the same for each tool under `by_tool`, and `weighted`, the two shares for the whole scan, where each finding counts for its tool's findings in the scan divided by the tool's scored findings in the sample: about 45 for ESLint and 2 for Gitleaks and Semgrep. It also counts `unclear`, `unsure` (labeled findings whose verdict is unsure), `without_verdict` (labeled findings missing from the verdicts, which means another commit or other plug-in versions) and `findings_without_label`, the rest of the scan.
+
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
-- The labeled Juice Shop sample of #97, made by hand in T6.3. It is labeled per finding, with many findings in one file, while the false-positive check judges whole files, so it needs a per-finding mode, added with #97.
+- A command that writes a triage run's verdicts with each finding's fingerprint, for the per-finding mode of the false-positive check. The finding detail of the API has both.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The false-positive check's cost per finding on a real scan, which has to stay within its US$0.01 share of the budget, and a timeout per call, which the pilot suggests. The check itself, with the tools of #61, more room for deepseek-flash's thinking, a prompt that fits weak hashing, weak random and insecure cookie findings, and one model on every finding, is in docs/interfaces.md, Triage API.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.

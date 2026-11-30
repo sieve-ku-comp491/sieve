@@ -27,6 +27,22 @@ def test_dedup_metric_on_one_stratum_of_a_sample(tmp_path, capsys):
         main([*args, "--stratum", "multi"])
 
 
+def test_false_positives_per_finding_with_labels(tmp_path, capsys):
+    labels, verdicts = tmp_path / "labels.csv", tmp_path / "verdicts.csv"
+    labels.write_text(
+        "fingerprint,tool,label,tool_findings\nv1:a,x,true_positive,2\nv1:b,x,false_positive,2\n"
+    )
+    verdicts.write_text("fingerprint,verdict\nv1:a,unsure\nv1:b,false_positive\n")
+    assert (
+        main(["metrics", "false-positives", "--labels", str(labels), "--findings", str(verdicts)])
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["false_positives_removed"] == 1.0 and result["true_positives_kept"] == 1.0
+    with pytest.raises(SystemExit):
+        main(["metrics", "false-positives", "--findings", str(verdicts)])
+
+
 @pytest.mark.parametrize(
     "command",
     [["expected"], ["neutral", "benchmark-python"], ["neutral", "benchmark-java"], ["cves"]],

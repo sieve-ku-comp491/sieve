@@ -5,13 +5,17 @@ import pytest
 from app.eval.expected import Expected
 from app.eval.metrics import (
     Finding,
+    Label,
     MetricError,
     cost_and_time,
     false_positive_check,
     level,
     merge_precision_recall,
+    per_finding_check,
     read_findings,
     read_groups,
+    read_labels,
+    read_verdicts,
     related,
     severity_agreement,
     severity_baseline,
@@ -310,3 +314,78 @@ def test_severity_baseline_input_errors():
         severity_baseline([])
     only_missing = [{"case_id": "C", "published_score": "5", "tool_severity": ""}]
     assert severity_baseline(only_missing)["level_agreement"] is None
+
+
+# Tool x has 10 findings in the scan and tool y 90. h was labeled but has no verdict, as if a
+# new scan had lost it, and z has a verdict but no label.
+LABELS = [
+    Label("a", "x", "true_positive", 10),
+    Label("b", "x", "true_positive", 10),
+    Label("c", "x", "false_positive", 10),
+    Label("d", "x", "unclear", 10),
+    Label("e", "y", "false_positive", 90),
+    Label("f", "y", "false_positive", 90),
+    Label("g", "y", "true_positive", 90),
+    Label("h", "y", "false_positive", 90),
+]
+VERDICTS = {
+    "a": "true_positive",
+    "b": "false_positive",
+    "c": "false_positive",
+    "d": "false_positive",
+    "e": "unsure",
+    "f": "false_positive",
+    "g": "",
+    "z": "false_positive",
+}
+
+
+def test_per_finding_check():
+    # Scored: a to g, h has no verdict. d is unclear and left out. True positives a, b, g:
+    # triage drops b, so 2 of 3 are kept. False positives c, e, f: triage removes c and f, e
+    # stays as unsure, so 2 of 3 are removed.
+    result = per_finding_check(LABELS, VERDICTS)
+    assert result["labeled"] == 8
+    assert result["without_verdict"] == 1
+    assert result["unclear"] == 1
+    assert result["unsure"] == 1
+    assert result["findings_without_label"] == 1
+    assert result["raw"] == {"tp": 3, "fp": 3, "precision": 0.5}
+    assert result["triaged"] == {"tp": 2, "fp": 1, "precision": 0.6667}
+    assert result["false_positives_removed"] == 0.6667
+    assert result["true_positives_kept"] == 0.6667
+    # x: true positives a, b, b dropped. False positive c, removed.
+    assert result["by_tool"]["x"]["false_positives_removed"] == 1.0
+    assert result["by_tool"]["x"]["true_positives_kept"] == 0.5
+    # y: true positive g, kept. False positives e and f, f removed.
+    assert result["by_tool"]["y"]["false_positives_removed"] == 0.5
+    assert result["by_tool"]["y"]["true_positives_kept"] == 1.0
+    # x has 4 scored findings (a to d) for 10 in the scan, so each counts 2.5. y has 3 (e to
+    # g) for 90, so each counts 30. False positives: 2.5 * 1 + 30 * 2 = 62.5, removed
+    # 2.5 * 1 + 30 * 1 = 32.5, and 32.5 / 62.5 = 0.52. True positives: 2.5 * 2 + 30 * 1 = 35,
+    # kept 2.5 * 1 + 30 * 1 = 32.5, and 32.5 / 35 = 0.92857.
+    assert result["weighted"] == {"false_positives_removed": 0.52, "true_positives_kept": 0.9286}
+
+
+def test_read_labels_and_verdicts(tmp_path):
+    labels = tmp_path / "labels.csv"
+    labels.write_text(
+        "fingerprint,tool,label,reason,tool_findings\n"
+        "v1:a,eslint,true_positive,a reason,3\nv1:b,eslint,unclear,why,3\n"
+    )
+    assert read_labels(labels) == [
+        Label("v1:a", "eslint", "true_positive", 3),
+        Label("v1:b", "eslint", "unclear", 3),
+    ]
+    labels.write_text("fingerprint,tool,label,tool_findings\nv1:a,eslint,maybe,3\n")
+    with pytest.raises(MetricError, match="unknown label"):
+        read_labels(labels)
+    labels.write_text("fingerprint,tool,label,tool_findings\nv1:a,x,unclear,3\nv1:a,x,unclear,3\n")
+    with pytest.raises(MetricError, match="once"):
+        read_labels(labels)
+    verdicts = tmp_path / "verdicts.csv"
+    verdicts.write_text("finding_id,fingerprint,verdict\nf1,v1:a,unsure\nf2,v1:b,\n")
+    assert read_verdicts(verdicts) == {"v1:a": "unsure", "v1:b": ""}
+    verdicts.write_text("fingerprint,verdict\nv1:a,unsure\nv1:a,\n")
+    with pytest.raises(MetricError, match="twice"):
+        read_verdicts(verdicts)

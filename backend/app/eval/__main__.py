@@ -6,7 +6,17 @@ import random
 import sys
 from pathlib import Path
 
-from app.eval import duplicates, expected, findings, metrics, neutral, nvd, pilot, sources
+from app.eval import (
+    duplicates,
+    expected,
+    findings,
+    labeled_sample,
+    metrics,
+    neutral,
+    nvd,
+    pilot,
+    sources,
+)
 
 DATASETS = {
     "benchmark-java": lambda root, s: expected.benchmark_java(root, s.commit),
@@ -59,10 +69,20 @@ def main(argv: list[str] | None = None) -> int:
     dup.add_argument("--share", type=float, default=duplicates.SHARE, help="of the single files")
     dup.add_argument("--out", type=Path, default=duplicates.LABELS_DIR)
 
+    pick = commands.add_parser("draw", help="draw the findings of a labeled sample from a scan")
+    pick.add_argument("--findings", type=Path, required=True, help="the scan's findings as JSON")
+    pick.add_argument("--manifest", type=Path, required=True, help="the scan's manifest")
+    pick.add_argument("--tool", action="append", required=True, help="a tool to draw from")
+    pick.add_argument("--size", type=int, required=True)
+    pick.add_argument("--seed", type=int, required=True)
+    pick.add_argument("--out", type=Path, required=True)
+
     score = commands.add_parser("metrics", help="compute one metric and print it as JSON")
     kinds = score.add_subparsers(dest="metric", required=True)
     fp = kinds.add_parser("false-positives", help="false-positive check on a Benchmark")
-    fp.add_argument("--expected", type=Path, required=True)
+    answers = fp.add_mutually_exclusive_group(required=True)
+    answers.add_argument("--expected", type=Path, help="a Benchmark's cases, scored per case")
+    answers.add_argument("--labels", type=Path, help="labeled findings, scored per finding")
     fp.add_argument("--findings", type=Path, required=True)
     dedup = kinds.add_parser("dedup", help="precision and recall of duplicate merges")
     dedup.add_argument("--labeled", type=Path, required=True)
@@ -196,8 +216,24 @@ def run_duplicates(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_draw(args: argparse.Namespace) -> int:
+    every, manifest = labeled_sample.read_scan(args.findings, args.manifest)
+    chosen = labeled_sample.draw(every, args.tool, args.size, random.Random(args.seed))
+    labeled_sample.write_rows(labeled_sample.to_rows(chosen, every, manifest), args.out)
+    for tool in sorted(set(args.tool)):
+        drawn = sum(1 for finding in chosen if finding["tool"] == tool)
+        total = sum(1 for finding in every if finding["tool"] == tool)
+        print(f"{tool}: {drawn} of {total} findings")
+    print(f"{len(chosen)} findings of scan {manifest['scan_id']} in {args.out}")
+    return 0
+
+
 def run_metrics(args: argparse.Namespace) -> int:
-    if args.metric == "false-positives":
+    if args.metric == "false-positives" and args.labels:
+        result = metrics.per_finding_check(
+            metrics.read_labels(args.labels), metrics.read_verdicts(args.findings)
+        )
+    elif args.metric == "false-positives":
         result = metrics.false_positive_check(
             expected.read_csv(args.expected), metrics.read_findings(args.findings)
         )
@@ -319,6 +355,7 @@ COMMANDS = {
     "neutral": run_neutral,
     "findings": run_findings,
     "duplicates": run_duplicates,
+    "draw": run_draw,
     "cves": run_cves,
     "metrics": run_metrics,
     "pilot": run_pilot,
