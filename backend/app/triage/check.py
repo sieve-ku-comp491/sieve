@@ -9,7 +9,9 @@ logged, and the verdict lists the IDs of all of them (requirement N3).
 
 A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
 markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
-scan were DSML calls. Those are read too, and every call of a reply is run, within the limit.
+scan were DSML calls. Those are read too, but only from a reply that is nothing but DSML, with
+the fullwidth bars DeepSeek writes, so markup the model quotes from the scanned code runs no
+tool. Every call of a reply is run, within the limit.
 
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
@@ -44,12 +46,13 @@ VERDICTS = ("true_positive", "false_positive", "unsure")
 MAX_REASONING_CHARS = 2000
 MAX_CITED_LINES = 20
 FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGNORECASE)
-# DeepSeek's tool-call markup, DSML: an invoke tag with the tool's name, and a parameter tag for
-# each argument, where string="false" marks a JSON value. The tags are written with fullwidth
-# vertical bars, U+FF5C, as in <||DSML|| invoke name="read_file">.
+# DeepSeek's tool-call markup, DSML: a calls tag around an invoke tag with each tool's name, and
+# a parameter tag for each argument, where string="false" marks a JSON value. The tags are
+# written with fullwidth vertical bars, U+FF5C, as in <||DSML|| invoke name="read_file">.
 BAR = "\uff5c"
-DSML = rf"<[{BAR}|]+\s*DSML\s*[{BAR}|]+\s*"
-END = rf"</[{BAR}|]+\s*DSML\s*[{BAR}|]+\s*"
+DSML = rf"<{BAR}+\s*DSML\s*{BAR}+\s*"
+END = rf"</{BAR}+\s*DSML\s*{BAR}+\s*"
+DSML_CALLS = re.compile(DSML + r"calls\s*>(.*?)" + END + r"calls\s*>", re.DOTALL)
 DSML_INVOKE = re.compile(
     DSML + r'invoke\s+name="([^"]+)"\s*>(.*?)' + END + r"invoke\s*>", re.DOTALL
 )
@@ -310,8 +313,10 @@ def read_reply(text: str) -> dict | None:
 
 
 def dsml_calls(text: str) -> list[dict]:
-    """The tool calls of a reply in DeepSeek's DSML markup, each as {"tool": name, ...its
-    arguments}, or an empty list."""
+    """The tool calls of a reply that is nothing but DeepSeek's DSML markup, each as {"tool":
+    name, ...its arguments}, or an empty list for any other reply."""
+    if not DSML_CALLS.search(text) or DSML_CALLS.sub("", text).strip():
+        return []
     calls = []
     for name, body in DSML_INVOKE.findall(text):
         call: dict[str, object] = {"tool": name}

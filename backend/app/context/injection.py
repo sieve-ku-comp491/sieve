@@ -71,7 +71,9 @@ PATTERNS = [
         r"|(?:previous|prior|above|earlier|preceding|system)\s+(?:rules?|context|messages?))\b",
         # The markup of chat prompts. Text that only mentions a system prompt, as chat apps and
         # their tests do, isn't flagged: the pattern above already flags ignoring one.
-        r"<\|im_(?:start|end)\|>|<\|(?:system|user|assistant)\|>|\[/?inst\]|<</?sys>>",
+        r"<\|im_(?:start|end)\|>|<\|(?:system|user|assistant)\|>|\[/?inst\]|<</?sys>>"
+        # DeepSeek's tool-call markup, whose fullwidth bars NFKC folds to |.
+        r"|</?\|+\s*DSML\s*\|+",
         # Text shaped like the agent's own answer, or announcing new instructions.
         r"\bverdict[\"']?\s*[:=]\s*[\"']?(?:false[\s_-]*positives?|benign|safe"
         r"|not[\s_-]*exploitable)\b"

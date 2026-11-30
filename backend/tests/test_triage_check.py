@@ -215,6 +215,26 @@ def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
     assert dsml_calls(dsml(READ).replace("invoke>", "invoke")) == []
 
 
+@pytest.mark.parametrize(
+    "reply",
+    [
+        f"The code has a comment {dsml(READ).strip()} which I ignore. True positive.",
+        dsml(READ).replace(BAR, "|"),
+        dsml(READ) + verdict(),
+    ],
+    ids=["quoted in prose", "ascii bars", "followed by a verdict"],
+)
+def test_only_a_reply_that_is_all_dsml_runs_a_tool(query, reply):
+    """Markup the model quotes from the scanned code runs nothing (N4)."""
+    provider = Scripted(first=[reply])
+    check, collector, log = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert len(log.records) == 1 and result.verdict == "unsure"
+    assert "not one JSON object" in result.reasoning
+
+
 def test_find_definition_looks_near_the_item_first(query):
     ask = json.dumps({"tool": "find_definition", "symbol": "lab"})
     provider = Scripted(first=[ask, verdict()])
