@@ -115,7 +115,7 @@ Notes on the steps:
 
 ## Approval and export
 
-The reviewer decides on each finding on the review screen. A rejected finding never gets a report. When a finding is approved, the review screen asks for its report. The draft calls an LLM, so the API queues it as a job and the worker's report service drafts it through `LLMClient`. Editing, approval and export run in the API. The reviewer edits the text if needed and approves it, and only then is it exported. The report service checks both approvals again at export, so nothing leaves Sieve for a finding that is not approved or for text that no person approved (requirement F5).
+The reviewer decides on each finding on the review screen. A rejected finding never gets a report. When a finding is approved, the reviewer opens its report preview and asks for the draft. The draft calls an LLM, so the API queues it as a job and the worker's report service drafts it through `LLMClient`. Editing, approval and export run in the API. The reviewer edits the text if needed and approves it, and only then is it exported. The report service checks both approvals again at export, so nothing leaves Sieve for a finding that is not approved or for text that no person approved (requirement F5).
 
 ```mermaid
 sequenceDiagram
@@ -191,6 +191,7 @@ Notes on the steps:
 - The `ask` goes through the same cache and budget steps as in the triage diagram. If the budget has run out, no draft is created, the job fails with the reason and the approval stays saved.
 - The report is drafted from the finding as the reviewer left it, including edits to its text or severity. The references include at least the finding's CWE.
 - The reviewer can change any field of the report before export. An edit, or a new draft from the LLM, is saved as a new version and cancels the approval of the earlier one, so the reviewer approves the text again. The export uses the latest version, and only when that version is approved.
-- The `NotApproved` check at export is a second guard. In normal use it passes, because the export button stays disabled until the finding and the text are approved, but it also stops a direct call to the API for a finding or a text that was never approved.
+- The report preview reads `GET /findings/{id}/report` every 3 seconds while the draft job is queued or running, and stops when it ends. It sends the `version` on screen with each edit and approval, so a version saved meanwhile by another page gets a 409 and the preview reads the report again.
+- The `NotApproved` check at export is a second guard. In normal use it passes, because the export button stays disabled until the finding and the text are approved and `refusals` is empty, but it also stops a direct call to the API for a finding or a text that was never approved.
 - At export Sieve also saves which version of the text was exported and the review that approved each finding, so every exported report links to the approvals behind it (requirement F5).
 - The report is exported as one Markdown file in the layout from docs/interfaces.md. The HackerOne and Bugcrowd formats are stretch goals and are not shown.
