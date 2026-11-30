@@ -106,6 +106,24 @@ def make_service(tmp_path, contexts=None, replies=(), budget="1.00", **kwargs):
 FINDING = ("finding-1",)
 
 
+def test_an_edit_is_refused_when_a_newer_version_is_saved_while_it_is_made(tmp_path):
+    service, store, _, _ = make_service(tmp_path, replies=(reply(),))
+    report_id = service.draft(FINDING).report_id
+    add_text = store.add_text
+
+    def another_edit_first(*args, **kwargs):
+        add_text(report_id, store.current_text(report_id))
+        return add_text(*args, **kwargs)
+
+    store.add_text = another_edit_first
+    with pytest.raises(StaleVersion):
+        service.edit(report_id, {"title": "Mine"}, "ayse", version=1)
+    assert [text.title for text in service.versions(report_id)] == [DRAFT["title"]] * 2
+    store.add_text = add_text
+    with pytest.raises(StaleVersion):
+        service.edit(report_id, {"title": "Mine"}, "ayse", version=1)
+
+
 # Drafting ------------------------------------------------------------------------------------
 
 

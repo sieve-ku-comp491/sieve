@@ -39,13 +39,15 @@ class ReportService:
     def __init__(
         self,
         store: ReportStore,
-        client: LLMClient,
+        client: LLMClient | None,
         exports_dir: Path,
         formats: Mapping[str, ReportFormat] | None = None,
         model: str | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
+        """client is None where nothing is drafted, such as the API, which has no LLM keys:
+        it edits, approves and exports, and the worker drafts."""
         self.store = store
         self.client = client
         self.exports_dir = exports_dir
@@ -73,13 +75,25 @@ class ReportService:
         report_id = self.store.create_report(finding_ids, text)
         return self.get(report_id)
 
-    def edit(self, report_id: str, fields: Mapping[str, object], editor: str) -> Report:
+    def edit(
+        self,
+        report_id: str,
+        fields: Mapping[str, object],
+        editor: str,
+        version: int | None = None,
+    ) -> Report:
         """The reviewer's change to the text. It is a new version that needs a new approval, and
         the earlier version stays. A change that leaves the text as it is saves nothing, so it
         doesn't undo an approval. Raises ReportInvalid for an unknown field or a text that is not
-        a complete report (F6), and NotApproved when no finding of the report is approved."""
+        a complete report (F6), and NotApproved when no finding of the report is approved.
+        version, if given, is the one the reviewer edited. Raises StaleVersion when it isn't
+        the latest, or when a newer one is saved while this edit is made."""
         report = self._open(report_id)
         current = self.store.current_text(report_id)
+        if version is not None and version != current.version:
+            raise StaleVersion(
+                f"version {version} is not the latest, which is version {current.version}"
+            )
         unknown = sorted(set(fields) - set(TEXT_FIELDS))
         if unknown:
             raise ReportInvalid([f"{name} can't be edited here" for name in unknown])
@@ -97,7 +111,7 @@ class ReportService:
         found = problems(edited, context.cwes)
         if found:
             raise ReportInvalid(found)
-        self.store.add_text(report_id, edited)
+        self.store.add_text(report_id, edited, after=current.version)
         return self.get(report_id)
 
     def redraft(self, report_id: str) -> Report:
@@ -136,15 +150,12 @@ class ReportService:
             report_format = self.formats[format]
         except KeyError:
             raise UnknownFormat(format) from None
-        refusals = self.store.export_refusals(report_id)
+        refusals = self.export_check(report_id)
         if refusals:
             raise NotApproved(refusals)
         stored = self.store.get_report(report_id)
         text = self.store.current_text(report_id)
         members = self._approved_members(stored.finding_ids)
-        refusals = _out_of_date(text, members)
-        if refusals:
-            raise NotApproved(refusals)
         found = problems(text, members.cwes)
         if found:
             raise ReportInvalid(found)
@@ -166,6 +177,17 @@ class ReportService:
             temporary.unlink(missing_ok=True)
             raise
         return content
+
+    def export_check(self, report_id: str) -> list[str]:
+        """Why the report can't be exported now, empty when nothing is missing: the missing
+        approvals, or else where the text no longer fits its approved findings. export() refuses
+        for the same reasons, and the report preview lists them."""
+        refusals = self.store.export_refusals(report_id)
+        if refusals:
+            return refusals
+        stored = self.store.get_report(report_id)
+        members = self._approved_members(stored.finding_ids)
+        return _out_of_date(self.store.current_text(report_id), members)
 
     def get(self, report_id: str) -> Report:
         stored = self.store.get_report(report_id)
@@ -227,6 +249,8 @@ class ReportService:
         with the next retry number. Each call to _ask sends at most one request to the model,
         and the retry it reaches doesn't depend on anything but the cache, so it holds after a
         restart too."""
+        if self.client is None:
+            raise RuntimeError("this report service has no LLM client, so it can't draft")
         retry = 0
         while True:
             response = self.client.ask(
