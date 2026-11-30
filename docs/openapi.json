@@ -645,6 +645,333 @@
           }
         }
       }
+    },
+    "/findings/{finding_id}/report": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Get Finding Report",
+        "description": "The report of the finding, or of its duplicate group, with the latest draft job. Both\nare null before anyone asked for a draft.",
+        "operationId": "get_finding_report_findings__finding_id__report_get",
+        "parameters": [
+          {
+            "name": "finding_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Finding Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemReport"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Draft Report",
+        "description": "Queues the draft of the report of an approved finding. Answers 200 with the report's ID\nwhen it has one already, and queues nothing then.",
+        "operationId": "draft_report_reports_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DraftIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftQueued"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Get Report",
+        "description": "The report with every version of its text and what is missing before export.",
+        "operationId": "get_report_reports__report_id__get",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Edit Report",
+        "description": "Saves the reviewer's change as a new version, which needs a new approval. Refused with\n409 when a newer version than the one the reviewer edited was saved.",
+        "operationId": "edit_report_reports__report_id__patch",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReportEditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}/redraft": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Redraft Report",
+        "description": "Queues a new draft from the model, as the next version. Send an empty JSON object.",
+        "operationId": "redraft_report_reports__report_id__redraft_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DraftQueued"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}/approve": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Approve Report",
+        "description": "A person's approval of one version of the text, which has to be the latest.",
+        "operationId": "approve_report_reports__report_id__approve_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TextApprovalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}/export": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Export Report",
+        "description": "Writes the report as Markdown to the exports folder and returns it. Refused with 409,\nand no file is written, unless every finding is decided with an approval and the current\ntext is approved (requirement F5).",
+        "operationId": "export_report_reports__report_id__export_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Exported"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such finding or report"
+          },
+          "409": {
+            "description": "an approval is missing, or the report changed, with why in detail"
+          },
+          "422": {
+            "description": "the text is not a complete report, with what is wrong in detail"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -811,6 +1138,94 @@
         ],
         "title": "Code",
         "description": "Lines of a scanned file, read from the scan's checkout."
+      },
+      "DraftIn": {
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Finding Id",
+            "description": "an approved finding. For a duplicate group, any approved member: the report covers every approved member."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "finding_id"
+        ],
+        "title": "DraftIn"
+      },
+      "DraftJobOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "why a failed draft stopped, such as the budget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "error"
+        ],
+        "title": "DraftJobOut",
+        "description": "The latest job that drafted, or is drafting, the report."
+      },
+      "DraftQueued": {
+        "properties": {
+          "report_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Report Id",
+            "description": "null while the first draft is being written"
+          },
+          "draft_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "draft_job"
+        ],
+        "title": "DraftQueued"
       },
       "EditIn": {
         "properties": {
@@ -1041,6 +1456,47 @@
           "state"
         ],
         "title": "EditSaved"
+      },
+      "ExportIn": {
+        "properties": {
+          "exported_by": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Exported By"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "exported_by"
+        ],
+        "title": "ExportIn"
+      },
+      "Exported": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Report Id"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "where the file was written, inside the API's exports folder"
+          },
+          "markdown": {
+            "type": "string",
+            "title": "Markdown"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "path",
+          "markdown"
+        ],
+        "title": "Exported"
       },
       "FindingDetail": {
         "properties": {
@@ -2022,6 +2478,37 @@
         ],
         "title": "Health"
       },
+      "ItemReport": {
+        "properties": {
+          "report": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReportOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "draft_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "report",
+          "draft_job"
+        ],
+        "title": "ItemReport",
+        "description": "The report of a finding's triage item, which may not exist yet."
+      },
       "Location": {
         "properties": {
           "file": {
@@ -2091,6 +2578,364 @@
           "snippet"
         ],
         "title": "Location"
+      },
+      "ReportEditIn": {
+        "properties": {
+          "editor": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Editor"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "description": "the version the reviewer edited"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "summary": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Summary"
+          },
+          "impact": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Impact"
+          },
+          "steps_to_reproduce": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Steps To Reproduce"
+          },
+          "fix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fix"
+          },
+          "references": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "References"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "editor",
+          "version"
+        ],
+        "title": "ReportEditIn",
+        "description": "Changes to the parts of the text. A part left out stays as it is. The report service\nchecks that the result is a complete report (requirement F6)."
+      },
+      "ReportOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "finding_ids": {
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "type": "array",
+            "title": "Finding Ids"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "exported"
+            ],
+            "title": "Status"
+          },
+          "exported_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported At"
+          },
+          "exported_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported By"
+          },
+          "export_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Export Path"
+          },
+          "text": {
+            "$ref": "#/components/schemas/ReportTextOut",
+            "description": "the current version"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/ReportTextOut"
+            },
+            "type": "array",
+            "title": "Versions",
+            "description": "every version, oldest first"
+          },
+          "markdown": {
+            "type": "string",
+            "title": "Markdown",
+            "description": "the current version as the Markdown export lays it out"
+          },
+          "refusals": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Refusals",
+            "description": "why the report can't be exported now. Empty when nothing is missing."
+          },
+          "draft_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "finding_ids",
+          "status",
+          "exported_at",
+          "exported_by",
+          "export_path",
+          "text",
+          "versions",
+          "markdown",
+          "refusals",
+          "draft_job"
+        ],
+        "title": "ReportOut"
+      },
+      "ReportTextOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "llm_draft",
+              "reviewer_edit"
+            ],
+            "title": "Source"
+          },
+          "llm_call_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Call Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "title": {
+            "type": "string",
+            "title": "Title"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary"
+          },
+          "impact": {
+            "type": "string",
+            "title": "Impact"
+          },
+          "steps_to_reproduce": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps To Reproduce"
+          },
+          "fix": {
+            "type": "string",
+            "title": "Fix"
+          },
+          "references": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "References"
+          },
+          "cvss_v4_vector": {
+            "type": "string",
+            "title": "Cvss V4 Vector"
+          },
+          "cvss_v4_score": {
+            "type": "number",
+            "title": "Cvss V4 Score"
+          },
+          "cvss_v4_level": {
+            "type": "string",
+            "enum": [
+              "none",
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
+            "title": "Cvss V4 Level"
+          },
+          "locations": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Locations"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "source",
+          "llm_call_id",
+          "author",
+          "title",
+          "summary",
+          "impact",
+          "steps_to_reproduce",
+          "fix",
+          "references",
+          "cvss_v4_vector",
+          "cvss_v4_score",
+          "cvss_v4_level",
+          "locations",
+          "approved_by",
+          "approved_at",
+          "created_at"
+        ],
+        "title": "ReportTextOut",
+        "description": "One version of a report's text (docs/interfaces.md, Report schema)."
       },
       "Review": {
         "properties": {
@@ -2635,6 +3480,29 @@
           "repo_url"
         ],
         "title": "StartScan"
+      },
+      "TextApprovalIn": {
+        "properties": {
+          "approver": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Approver"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "description": "the version the reviewer read"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "approver",
+          "version"
+        ],
+        "title": "TextApprovalIn"
       },
       "TriageRun": {
         "properties": {
