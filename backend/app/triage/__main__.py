@@ -4,7 +4,8 @@ It connects to DATABASE_URL and reads the scan's checkout from SIEVE_DATA_DIR/sc
 (/data by default), where the worker keeps it. The API keys come from the environment, as in
 docs/llm-provider.md. The budget is US$0.02 for each finding of the scan that isn't hidden,
 unless --budget gives another one. Each verdict is printed as it is decided, and --out writes
-one row per finding, with the columns that python -m app.eval metrics false-positives reads.
+one row per finding, with the columns that python -m app.eval metrics false-positives reads,
+and the fingerprint, which stays the same in a new scan of the same commit (N6, test 2).
 """
 
 import argparse
@@ -21,6 +22,7 @@ from app.triage.run import TriageResult, scan_budget, triage_scan
 
 COLUMNS = [
     "finding_id",
+    "fingerprint",
     "file",
     "cwe",
     "verdict",
@@ -98,6 +100,7 @@ def write_verdicts(result: TriageResult, path: Path) -> int:
                 writer.writerow(
                     {
                         "finding_id": finding.finding_id,
+                        "fingerprint": finding.fingerprint,
                         "file": finding.location.file,
                         "cwe": ";".join(finding.cwe),
                         "verdict": verdict.verdict,

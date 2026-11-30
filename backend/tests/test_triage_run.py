@@ -279,3 +279,8 @@ def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_
         rows = list(csv.DictReader(handle))
     assert {r["item_id"] for r in rows} == set(result.verdicts)
     assert all(r["llm_calls"] and r["cited_lines"] for r in rows)
+    with psycopg.connect(database) as conn:
+        fingerprints = dict(
+            conn.execute("SELECT id::text, fingerprint FROM findings WHERE scan_id = %s", (scan,))
+        )
+    assert {r["finding_id"]: r["fingerprint"] for r in rows} == fingerprints
