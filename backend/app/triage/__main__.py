@@ -12,6 +12,7 @@ import argparse
 import csv
 import os
 import sys
+import uuid
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -38,7 +39,7 @@ COLUMNS = [
 def main(argv: list[str] | None = None) -> int:
     catalog = load_catalog()
     parser = argparse.ArgumentParser(prog="python -m app.triage")
-    parser.add_argument("scan_id")
+    parser.add_argument("scan_id", type=_scan_id)
     parser.add_argument("--budget", type=_usd, help="the run's limit in US$")
     parser.add_argument(
         "--model", default=catalog.default_model, help="the model that checks every item"
@@ -123,6 +124,13 @@ def _say(item: TriageItem, verdict: Verdict) -> None:
     where = f"{first.location.file}:{first.location.start_line}"
     flag = ", instructions to an AI in the code" if verdict.injection_suspected else ""
     print(f"{verdict.verdict:15} {where} {first.rule_id} ({len(item.findings)} findings{flag})")
+
+
+def _scan_id(value: str) -> str:
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a scan ID: {value}") from None
 
 
 def _usd(value: str) -> Decimal:

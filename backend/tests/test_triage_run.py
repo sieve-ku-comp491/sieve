@@ -25,7 +25,7 @@ from app.llm.fake import FakeProvider
 from app.llm.provider import ProviderError
 from app.llm.types import Usage
 from app.store import load_sarif
-from app.triage.__main__ import write_verdicts
+from app.triage.__main__ import main, write_verdicts
 from app.triage.run import BUDGET_PER_FINDING, scan_budget, start_run, triage_scan
 
 FIXTURE = Path(__file__).parent / "adapter_fixture"
@@ -317,3 +317,18 @@ def test_a_provider_error_while_grouping_fails_the_run_and_saves_no_group(
     assert row(database, failed.run.id)["grouped_at"] is None
     assert grouped.run.status == "finished" and grouped.groups is not None
     assert row(database, grouped.run.id)["grouped_at"] is not None
+
+
+def test_the_command_refuses_a_scan_id_that_is_not_one(capsys):
+    with pytest.raises(SystemExit) as stopped:
+        main(["not-a-uuid"])
+
+    assert stopped.value.code == 2 and "not a scan ID" in capsys.readouterr().err
+
+
+def test_the_command_says_when_there_is_no_such_scan(database, monkeypatch, capsys):
+    monkeypatch.setenv("DATABASE_URL", database)
+    missing = str(uuid.uuid4())
+
+    assert main([missing]) == 1
+    assert f"no scan {missing}" in capsys.readouterr().err

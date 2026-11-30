@@ -8,10 +8,12 @@ scan is grouped first, unless it was grouped before: the rules, text similarity 
 step, with the run's models and the tree-sitter lookup on the checkout. Then the
 false-positive check decides each triage item.
 
-The run stops at the first call its budget can't cover, as stopped_at_budget: the items it
-checked keep their verdicts, and the next run checks the rest. A provider error stops it as
-failed, with the error, and so does any other error, which is raised again. Its cost is
-written after each item, so a client can follow it, and when it ends.
+The run stops at the first call its budget can't cover, as stopped_at_budget. A provider error
+stops it as failed, with the error, also one while grouping, which then saves no groups, and
+any other error does too and is raised again. Verdicts aren't saved until the score step
+(T3.4), so a new run checks every item again, and pays only for the calls that the cache
+doesn't have. The run's cost is written after each item, so a client can follow it, and when it
+ends.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -95,30 +97,43 @@ def scan_budget(conninfo: str, scan_id: str) -> Decimal:
 
 
 def start_run(conninfo: str, scan_id: str, budget_usd: Decimal, models: Sequence[str]) -> TriageRun:
-    """Records a running triage run of the scan. Raises LookupError for a scan that doesn't
-    exist, and ValueError for a scan that hasn't ended as completed or partial, a budget that
-    isn't above 0, or anything but one or two different models."""
+    """Records a running triage run of the scan, with the checks of insert_run()."""
+    with psycopg.connect(conninfo) as conn:
+        return insert_run(conn, scan_id, budget_usd, models)
+
+
+def insert_run(
+    conn: psycopg.Connection, scan_id: str, budget_usd: Decimal, models: Sequence[str]
+) -> TriageRun:
+    """Records a running triage run of the scan in the caller's transaction. Raises LookupError
+    for a scan that doesn't exist, and ValueError for a scan that hasn't ended as completed or
+    partial, a budget that isn't above 0, or anything but one or two different models."""
     if not 1 <= len(models) <= 2 or len(set(models)) != len(models):
         raise ValueError(f"a triage run has one model or two different ones, not {models}")
     if budget_usd <= 0:
         raise ValueError(f"a triage run's budget is above 0, not {budget_usd}")
+    check_scan(conn, scan_id)
     second = models[1] if len(models) == 2 else None
-    with psycopg.connect(conninfo) as conn:
-        scan = conn.execute(SCAN, {"scan_id": scan_id}).fetchone()
-        if scan is None:
-            raise LookupError(f"no scan {scan_id}")
-        if scan[0] not in GROUPABLE:
-            raise ValueError(
-                f"scan {scan_id} is {scan[0]}, only a completed or partial scan is triaged"
-            )
-        params = {
-            "scan_id": scan_id,
-            "model": models[0],
-            "second_model": second,
-            "budget_usd": budget_usd,
-        }
-        run_id = conn.execute(INSERT_RUN, params).fetchone()[0]
+    params = {
+        "scan_id": scan_id,
+        "model": models[0],
+        "second_model": second,
+        "budget_usd": budget_usd,
+    }
+    run_id = conn.execute(INSERT_RUN, params).fetchone()[0]
     return TriageRun(run_id, scan_id, models[0], second, budget_usd)
+
+
+def check_scan(conn: psycopg.Connection, scan_id: str) -> None:
+    """Raises LookupError for a scan that doesn't exist, and ValueError for one that hasn't ended
+    as completed or partial, since findings it stores later would never be triaged."""
+    scan = conn.execute(SCAN, {"scan_id": scan_id}).fetchone()
+    if scan is None:
+        raise LookupError(f"no scan {scan_id}")
+    if scan[0] not in GROUPABLE:
+        raise ValueError(
+            f"scan {scan_id} is {scan[0]}, only a completed or partial scan is triaged"
+        )
 
 
 def triage_scan(
@@ -139,8 +154,10 @@ def triage_scan(
     it. Without providers, the ones whose API keys are set are used. progress, if given, gets
     each item with its verdict as soon as it is decided.
 
-    Raises before it records a run when the checkout is gone or a model is unknown or has no
-    provider, and as start_run() does."""
+    Raises before it records a run as check_scan() does, and when the checkout is gone or a
+    model is unknown or has no provider."""
+    with psycopg.connect(conninfo) as conn:
+        check_scan(conn, scan_id)
     catalog = catalog if catalog is not None else load_catalog()
     providers = providers if providers is not None else providers_from_env(catalog)
     for model in models:
