@@ -187,10 +187,11 @@ def load_run(conninfo: str, run_id: str) -> TriageRun:
 def queue_triage(
     conninfo: str, scan_id: str, budget_usd: Decimal, models: Sequence[str]
 ) -> tuple[TriageRun, str]:
-    """Records a running triage run of the scan and the triage job that runs it, and returns
-    both. The checks are those of start_run()."""
-    run = start_run(conninfo, scan_id, budget_usd, models)
+    """Records a running triage run of the scan and the triage job that runs it in one
+    transaction, so a run never waits for a job that isn't there, and returns both. The checks
+    are those of insert_run()."""
     with psycopg.connect(conninfo) as conn:
+        run = insert_run(conn, scan_id, budget_usd, models)
         job = conn.execute(INSERT_JOB, ("triage", Jsonb({"triage_run_id": run.id}))).fetchone()
     return run, str(job[0])
 
@@ -204,7 +205,9 @@ def triage_scan(
     data_dir: Path,
     providers: Mapping[str, LLMProvider] | None = None,
     catalog: Catalog | None = None,
-    **options,
+    effort: str | None = None,
+    cvss_v31: bool = False,
+    progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
 ) -> TriageResult:
     """Records a triage run of the scan within budget_usd and runs it with run_triage().
     Raises before it records the run as check_scan() does, and when the checkout is gone or a
@@ -216,7 +219,14 @@ def triage_scan(
     _check_setup(scan_id, models, data_dir, providers, catalog)
     run = start_run(conninfo, scan_id, budget_usd, models)
     return run_triage(
-        conninfo, run, data_dir=data_dir, providers=providers, catalog=catalog, **options
+        conninfo,
+        run,
+        data_dir=data_dir,
+        providers=providers,
+        catalog=catalog,
+        effort=effort,
+        cvss_v31=cvss_v31,
+        progress=progress,
     )
 
 

@@ -595,3 +595,16 @@ def test_an_item_no_model_answered_is_left_for_the_next_run(database, tmp_path, 
     assert first.verdicts[left].answered is False
     assert len(saved(database, first.run.id)) == ITEMS - 1
     assert set(second.severities) == {left} and second.verdicts[left].answered
+
+
+def test_a_queued_run_and_its_job_are_recorded_together(database, scan, models, monkeypatch):
+    monkeypatch.setattr(run_module, "INSERT_JOB", "INSERT INTO jobs (nothing) VALUES (%s, %s)")
+
+    with pytest.raises(psycopg.errors.UndefinedColumn):
+        queue_triage(database, scan, Decimal("1.00"), models[:1])
+
+    with psycopg.connect(database) as conn:
+        count = conn.execute(
+            "SELECT count(*) FROM triage_runs WHERE scan_id = %s", (scan,)
+        ).fetchone()[0]
+    assert count == 0
