@@ -19,6 +19,7 @@ contain the name, each of them once.
 
 import os
 import re
+import threading
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -105,7 +106,8 @@ class Definition:
 
 class AgentTools:
     """The tools for the items of one scan. flagged lists every finding of the scan, hidden
-    ones too, with its tool and lines, so its adapter masks them in whatever a tool returns."""
+    ones too, with its tool and lines, so its adapter masks them in whatever a tool returns.
+    A run with several workers calls them from several threads at once."""
 
     def __init__(
         self,
@@ -121,6 +123,7 @@ class AgentTools:
             if path is not None:
                 self._flagged[path].append((tool, location))
         self._files_by_name: dict[str, list[str]] | None = None
+        self._index_lock = threading.Lock()
         self._definitions: dict[str, list[Definition]] = {}
 
     def call(self, request: Mapping[str, object], near: str | None = None) -> ToolResult:
@@ -250,16 +253,21 @@ class AgentTools:
 
     def _files_with(self, name: str) -> list[str]:
         """The source files that contain the name as a word. The first call reads every source
-        file once, and later calls look the name up."""
-        if self._files_by_name is None:
-            self._files_by_name = defaultdict(list)
-            for file in _source_files(self._reader.root):
-                lines = self._reader.read_lines(file)
-                words = (
-                    set() if lines is None else {w for line in lines for w in NAME.findall(line)}
-                )
-                for word in words:
-                    self._files_by_name[word].append(file)
+        file once, and later calls look the name up. A call from another thread meanwhile
+        waits for the first one, instead of looking in a half-made index."""
+        with self._index_lock:
+            if self._files_by_name is None:
+                files_by_name = defaultdict(list)
+                for file in _source_files(self._reader.root):
+                    lines = self._reader.read_lines(file)
+                    words = (
+                        set()
+                        if lines is None
+                        else {w for line in lines for w in NAME.findall(line)}
+                    )
+                    for word in words:
+                        files_by_name[word].append(file)
+                self._files_by_name = files_by_name
         return self._files_by_name.get(name, [])
 
     def _definitions_in(self, file: str) -> list[Definition]:
