@@ -32,7 +32,9 @@ from app.reports.models import (
 )
 from app.reports.store import ReportStore, StoredReport
 
-DEFAULT_MAX_TOKENS = 4000
+# deepseek-flash thinks before it answers, and its thinking counts against max_tokens: a draft
+# of one PyGoat finding was cut off at 4,000.
+DEFAULT_MAX_TOKENS = 12000
 
 
 class ReportService:
