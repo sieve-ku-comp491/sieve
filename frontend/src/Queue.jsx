@@ -120,9 +120,8 @@ export default function Queue({ scanId, query }) {
           tools={(scan.data?.runs ?? []).map((run) => run.plugin)}
           onChange={(changes) => go({ ...changes, page: 0 })}
         />
-        {findings.error ? (
-          <Problem error={findings.error} />
-        ) : (
+        {findings.error && <Problem error={findings.error} />}
+        {(findings.data || !findings.error) && (
           <FindingTable page={findings.data} loading={findings.loading} />
         )}
         {findings.data && (

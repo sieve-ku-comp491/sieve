@@ -46,7 +46,9 @@ export function postJson(path, body) {
 }
 
 // Reads path, and reads it again after reload(). While a new path loads, data
-// is null; while the same path reloads, the old data stays on screen.
+// is null; while the same path reloads, the old data stays on screen, and it
+// also stays when that reload fails, next to the error, so a page that reads
+// its data again every few seconds keeps going after one failed request.
 export function useApi(path) {
   const [version, setVersion] = useState(0)
   const [result, setResult] = useState({ path: null, version: -1, data: null, error: null })
@@ -56,7 +58,9 @@ export function useApi(path) {
     let live = true
     getJson(path).then(
       (data) => live && setResult({ path, version, data, error: null }),
-      (error) => live && setResult({ path, version, data: null, error }),
+      (error) =>
+        live &&
+        setResult((last) => ({ path, version, data: last.path === path ? last.data : null, error })),
     )
     return () => {
       live = false
