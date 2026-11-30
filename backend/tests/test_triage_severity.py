@@ -49,8 +49,10 @@ class Scripted(FakeProvider):
 
     def complete(self, request):
         reply = self.replies[request.model].pop(0)
-        self.stop_reason = StopReason.MAX_TOKENS if reply is CUT_OFF else StopReason.COMPLETE
-        self._replies = ["{" if reply is CUT_OFF else reply]
+        if reply is CUT_OFF:
+            reply = ("{", StopReason.MAX_TOKENS)
+        text, self.stop_reason = reply if isinstance(reply, tuple) else (reply, StopReason.COMPLETE)
+        self._replies = [text]
         return super().complete(request)
 
 
@@ -221,3 +223,35 @@ def test_a_false_positive_is_scored_too(query):
 
     assert severity.cvss_v4.level == "critical"
     assert '"verdict": "false_positive"' in provider.requests[0].messages[-1].content
+
+
+def test_a_cut_off_answer_is_not_scored_even_when_its_metrics_are_whole(query):
+    """Adding the missing braces would make it read as a whole answer."""
+    provider = Scripted(first=[(answer()[:-1], StopReason.MAX_TOKENS)], second=[answer()])
+    score, collector, _ = scorer(provider)
+
+    assert score.score(collector.item("f5", [query], REPO), verdict()).model == "second-fake"
+
+
+def test_v31_metrics_that_were_not_asked_for_are_left_out(query):
+    provider = Scripted(first=[answer(v31=V31)])
+    score, collector, _ = scorer(provider)
+
+    assert score.score(collector.item("f5", [query], REPO), verdict()).cvss_v31 is None
+
+
+def test_values_in_lower_case_are_read_and_a_long_justification_is_cut(query):
+    reply = {
+        "cvss_v4": {
+            m: {"value": f" {v.lower()} ", "justification": "x" * 400} for m, v in V4.items()
+        }
+    }
+    provider = Scripted(first=[json.dumps(reply)])
+    score, collector, _ = scorer(provider)
+
+    severity = score.score(collector.item("f5", [query], REPO), verdict())
+
+    assert (
+        severity.cvss_v4.vector == "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+    )
+    assert {len(why) for why in severity.cvss_v4.justifications.values()} == {300}
