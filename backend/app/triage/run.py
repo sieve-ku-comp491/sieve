@@ -54,6 +54,9 @@ from app.triage.tools import AgentTools
 BUDGET_PER_FINDING = Decimal("0.02")
 """The budget of N1 for the whole triage of one finding (docs/evaluation.md, Budget per
 finding)."""
+MIN_BUDGET = Decimal("0.0001")
+"""The smallest budget that triage_runs.budget_usd, a numeric(10, 4), holds as it is. A budget
+below US$0.00005 would be rounded to 0 there."""
 
 SCAN = "SELECT status FROM scans WHERE id = %(scan_id)s"
 COUNT_FINDINGS = "SELECT count(*) FROM findings WHERE scan_id = %(scan_id)s AND NOT hidden"
@@ -179,11 +182,11 @@ def insert_run(
 ) -> TriageRun:
     """Records a running triage run of the scan in the caller's transaction. Raises LookupError
     for a scan that doesn't exist, and ValueError for a scan that hasn't ended as completed or
-    partial, a budget that isn't above 0, or anything but one or two different models."""
+    partial, a budget below MIN_BUDGET, or anything but one or two different models."""
     if not 1 <= len(models) <= 2 or len(set(models)) != len(models):
         raise ValueError(f"a triage run has one model or two different ones, not {models}")
-    if budget_usd <= 0:
-        raise ValueError(f"a triage run's budget is above 0, not {budget_usd}")
+    if budget_usd < MIN_BUDGET:
+        raise ValueError(f"a triage run's budget is at least US${MIN_BUDGET}, not {budget_usd}")
     check_scan(conn, scan_id)
     second = models[1] if len(models) == 2 else None
     params = {

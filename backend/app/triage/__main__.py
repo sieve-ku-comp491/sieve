@@ -22,7 +22,7 @@ from pathlib import Path
 from app.context.items import TriageItem
 from app.llm.catalog import UnknownModel, load_catalog
 from app.triage.check import Verdict
-from app.triage.run import TriageResult, scan_budget, triage_scan
+from app.triage.run import MIN_BUDGET, TriageResult, scan_budget, triage_scan
 from app.triage.severity import Severity
 
 COLUMNS = [
@@ -166,8 +166,8 @@ def _usd(value: str) -> Decimal:
         amount = Decimal(value)
     except InvalidOperation:
         raise argparse.ArgumentTypeError(f"not an amount in US$: {value}") from None
-    if not amount.is_finite() or amount <= 0:
-        raise argparse.ArgumentTypeError(f"the budget is above 0, not {value}")
+    if not amount.is_finite() or amount < MIN_BUDGET:
+        raise argparse.ArgumentTypeError(f"the budget is at least US${MIN_BUDGET}, not {value}")
     return amount
 
 

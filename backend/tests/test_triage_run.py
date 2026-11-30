@@ -412,6 +412,7 @@ def test_a_queued_run_whose_checkout_is_gone_fails(database, tmp_path, scan, mod
         (None, "1.00", ["first", "first"], ValueError),
         (None, "1.00", [], ValueError),
         (None, "0", ["first"], ValueError),
+        (None, "0.00004", ["first"], ValueError),
         (str(uuid.uuid4()), "1.00", ["first"], LookupError),
     ],
 )
@@ -568,6 +569,15 @@ def test_effort_reaches_every_call_and_the_cost_is_written_after_each_item(
 
     assert {request.effort for request in provider.requests} == {"low"}
     assert len(costs) == ITEMS and costs[0] > 0 and costs == sorted(costs)
+
+
+@pytest.mark.parametrize("budget", ["0", "0.00009", "nan"])
+def test_the_command_refuses_a_budget_below_the_smallest_a_run_records(capsys, budget):
+    """triage_runs keeps 4 decimals, so a smaller budget would be recorded as 0, or more."""
+    with pytest.raises(SystemExit) as stopped:
+        main([str(uuid.uuid4()), "--budget", budget])
+
+    assert stopped.value.code == 2 and "the budget is at least US$0.0001" in capsys.readouterr().err
 
 
 def test_the_command_refuses_a_scan_id_that_is_not_one(capsys):
