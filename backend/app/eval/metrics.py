@@ -134,6 +134,109 @@ def false_positive_check(cases: list[Expected], findings: list[Finding]) -> dict
     return result
 
 
+LABELS = {"true_positive", "false_positive", "unclear"}
+
+
+@dataclass(frozen=True)
+class Label:
+    """A finding labeled by hand, from a sample drawn by tool. tool_findings is the number of
+    findings of its tool in the scan, the stratum it was drawn from."""
+
+    fingerprint: str
+    tool: str
+    label: str
+    tool_findings: int
+
+
+def read_labels(path: Path) -> list[Label]:
+    """CSV columns: fingerprint, tool, label (true_positive, false_positive or unclear) and
+    tool_findings. Other columns, such as the reason, are ignored."""
+    labels = []
+    for row in _read(path, ["fingerprint", "tool", "label", "tool_findings"]):
+        if row["label"] not in LABELS:
+            raise MetricError(f"{row['fingerprint']}: unknown label {row['label']!r}")
+        labels.append(
+            Label(row["fingerprint"], row["tool"], row["label"], int(row["tool_findings"]))
+        )
+    if len({label.fingerprint for label in labels}) != len(labels):
+        raise MetricError("each labeled finding must appear once")
+    return labels
+
+
+def read_verdicts(path: Path) -> dict[str, str]:
+    """CSV columns: fingerprint and verdict, one row per finding of a scan of the labeled
+    commit. Fingerprints stay the same across scans of one commit, finding IDs don't."""
+    verdicts: dict[str, str] = {}
+    for row in _read(path, ["fingerprint", "verdict"]):
+        verdict = row["verdict"].strip()
+        if verdict not in VERDICTS:
+            raise MetricError(f"{row['fingerprint']}: unknown verdict {verdict!r}")
+        if row["fingerprint"] in verdicts:
+            raise MetricError(f"{row['fingerprint']}: appears twice")
+        verdicts[row["fingerprint"]] = verdict
+    return verdicts
+
+
+def _shares(rows: list[tuple[str, str]]) -> dict:
+    """Counts and shares of (label, verdict) pairs, each finding scored on its own."""
+    tp = sum(1 for label, _ in rows if label == "true_positive")
+    fp = sum(1 for label, _ in rows if label == "false_positive")
+    kept = sum(1 for label, v in rows if label == "true_positive" and v != "false_positive")
+    left = sum(1 for label, v in rows if label == "false_positive" and v != "false_positive")
+    return {
+        "raw": {"tp": tp, "fp": fp, "precision": _round(_ratio(tp, tp + fp))},
+        "triaged": {"tp": kept, "fp": left, "precision": _round(_ratio(kept, kept + left))},
+        "false_positives_removed": _round(_ratio(fp - left, fp)),
+        "true_positives_kept": _round(_ratio(kept, tp)),
+    }
+
+
+def per_finding_check(labels: list[Label], verdicts: dict[str, str]) -> dict:
+    """The false-positive check on a labeled sample, each finding scored on its own (F4, test 3).
+
+    A labeled true positive is kept unless its verdict is false_positive, and a labeled false
+    positive is removed only when its verdict is false_positive, as in false_positive_check.
+    Unclear labels are counted and left out. A labeled finding with no row in the verdicts is
+    counted in without_verdict and left out: a high number means the scan isn't one of the
+    labeled commit and plug-in versions. by_tool scores each tool on its own, and weighted
+    estimates the shares for the whole scan: each finding counts for tool_findings divided by
+    the number of scored findings of its tool, so a tool with many findings and few in the
+    sample weighs as much as it does in the scan.
+    """
+    scored = [label for label in labels if label.fingerprint in verdicts]
+    pairs = [(label.label, verdicts[label.fingerprint]) for label in scored]
+    decided = [(label, verdict) for label, verdict in pairs if label != "unclear"]
+    result = {
+        "labeled": len(labels),
+        "without_verdict": len(labels) - len(scored),
+        "unclear": sum(1 for label, _ in pairs if label == "unclear"),
+        "unsure": sum(1 for _, verdict in decided if verdict == "unsure"),
+        "findings_without_label": len(set(verdicts) - {label.fingerprint for label in labels}),
+        **_shares(decided),
+        "by_tool": {},
+    }
+    estimate = {"tp": 0.0, "kept": 0.0, "fp": 0.0, "removed": 0.0}
+    for tool in sorted({label.tool for label in scored}):
+        rows = [
+            (label.label, verdicts[label.fingerprint]) for label in scored if label.tool == tool
+        ]
+        sizes = {label.tool_findings for label in scored if label.tool == tool}
+        if len(sizes) != 1:
+            raise MetricError(f"{tool}: tool_findings differs between rows")
+        shares = _shares([row for row in rows if row[0] != "unclear"])
+        result["by_tool"][tool] = shares
+        weight = sizes.pop() / len(rows)
+        estimate["tp"] += weight * shares["raw"]["tp"]
+        estimate["kept"] += weight * shares["triaged"]["tp"]
+        estimate["fp"] += weight * shares["raw"]["fp"]
+        estimate["removed"] += weight * (shares["raw"]["fp"] - shares["triaged"]["fp"])
+    result["weighted"] = {
+        "false_positives_removed": _round(_ratio(estimate["removed"], estimate["fp"])),
+        "true_positives_kept": _round(_ratio(estimate["kept"], estimate["tp"])),
+    }
+    return result
+
+
 def read_groups(path: Path, stratum: str | None = None) -> dict[str, str]:
     """CSV columns: finding_id, group. An empty group means the finding is on its own. With a
     stratum, only the rows whose stratum column has that value, as in the labels of T6.3."""

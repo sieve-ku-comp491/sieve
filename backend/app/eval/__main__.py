@@ -80,7 +80,9 @@ def main(argv: list[str] | None = None) -> int:
     score = commands.add_parser("metrics", help="compute one metric and print it as JSON")
     kinds = score.add_subparsers(dest="metric", required=True)
     fp = kinds.add_parser("false-positives", help="false-positive check on a Benchmark")
-    fp.add_argument("--expected", type=Path, required=True)
+    answers = fp.add_mutually_exclusive_group(required=True)
+    answers.add_argument("--expected", type=Path, help="a Benchmark's cases, scored per case")
+    answers.add_argument("--labels", type=Path, help="labeled findings, scored per finding")
     fp.add_argument("--findings", type=Path, required=True)
     dedup = kinds.add_parser("dedup", help="precision and recall of duplicate merges")
     dedup.add_argument("--labeled", type=Path, required=True)
@@ -227,7 +229,11 @@ def run_draw(args: argparse.Namespace) -> int:
 
 
 def run_metrics(args: argparse.Namespace) -> int:
-    if args.metric == "false-positives":
+    if args.metric == "false-positives" and args.labels:
+        result = metrics.per_finding_check(
+            metrics.read_labels(args.labels), metrics.read_verdicts(args.findings)
+        )
+    elif args.metric == "false-positives":
         result = metrics.false_positive_check(
             expected.read_csv(args.expected), metrics.read_findings(args.findings)
         )
