@@ -103,3 +103,26 @@ def test_a_starting_worker_fails_the_triage_run_of_an_interrupted_job(database, 
         "failed",
         "interrupted",
     )
+
+
+def test_an_interrupted_triage_run_gets_the_cost_of_its_calls(database, queue):
+    scan_id, _ = queue.create_scan(f"https://example.test/{uuid.uuid4().hex}", None, "HEAD")
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE scans SET status = 'completed' WHERE id = %s", (scan_id,))
+    run, _ = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    done, _ = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO llm_calls (provider, model, messages, cache_key, max_tokens, cost_usd,"
+            " triage_run_id) VALUES ('fake', 'm', '[]', 'k-int', 100, 0.0042, %s)",
+            (run.id,),
+        )
+        conn.execute("UPDATE triage_runs SET status = 'finished' WHERE id = %s", (done.id,))
+    queue.claim(["triage"])
+    queue.claim(["triage"])
+
+    queue.recover_interrupted()
+
+    cost = "SELECT status, cost_usd FROM triage_runs WHERE id = %s"
+    assert row(database, cost, run.id) == ("failed", Decimal("0.0042"))
+    assert row(database, cost, done.id) == ("finished", Decimal("0"))

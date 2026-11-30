@@ -38,6 +38,7 @@ from app.triage.run import (
     load_run,
     queue_triage,
     run_triage,
+    save_verdict,
     scan_budget,
     start_run,
     triage_scan,
@@ -643,3 +644,17 @@ def test_a_run_ends_the_runs_of_the_scan_whose_process_died(database, tmp_path, 
     )
     assert row(database, dead.id)["cost_usd"] == Decimal("0.0123")
     assert row(database, queued.id)["status"] == "running"
+
+
+def test_a_verdict_and_its_links_are_saved_together(database, tmp_path, scan, models):
+    """Requirement N3: a verdict is never saved without its calls."""
+    result = run(database, tmp_path, scan, models[:1])
+    item = result.items[0]
+    verdict = replace(result.verdicts[item.item_id], llm_calls=[str(uuid.uuid4())])
+    severity = result.severities[item.item_id]
+    before = len(saved(database, result.run.id))
+
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        save_verdict(database, result.run.id, item, verdict, severity)
+
+    assert len(saved(database, result.run.id)) == before
