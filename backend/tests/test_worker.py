@@ -1,10 +1,14 @@
 """The worker loop on the test database, with a scan service that only records its calls."""
 
+import uuid
+from decimal import Decimal
+
 import psycopg
 import pytest
 
 from app.store import PostgresRunStore
 from app.store.jobs import PostgresJobQueue
+from app.triage.run import queue_triage
 from app.worker import Worker
 
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
@@ -68,3 +72,39 @@ def test_a_starting_worker_removes_the_containers_of_interrupted_scans(database,
     runner = RecordingRunner()
     Worker(queue, RecordingService(PostgresRunStore(database)), runner).recover()
     assert runner.removed == [scan_id]
+
+
+def queued_triage(database, queue) -> tuple[str, str]:
+    """A triage run of a completed scan, with its job the only one queued."""
+    scan_id, _ = queue.create_scan(f"https://example.test/{uuid.uuid4().hex}", None, "HEAD")
+    queue.finish(queue.claim(["scan"]).id)
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE scans SET status = 'completed' WHERE id = %s", (scan_id,))
+    run, job_id = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    return run.id, job_id
+
+
+def test_the_worker_runs_a_triage_job_with_its_triage(database, queue):
+    run_id, job_id = queued_triage(database, queue)
+    ran = []
+
+    def triage(job) -> str:
+        ran.append(job.payload["triage_run_id"])
+        return "finished"
+
+    worker = Worker(queue, RecordingService(PostgresRunStore(database)), RecordingRunner(), triage)
+
+    assert worker.run_next() is True
+    assert ran == [run_id]
+    assert status(database, "jobs", job_id) == ("succeeded", None)
+
+
+def test_a_worker_without_triage_fails_a_triage_job(database, queue):
+    _, job_id = queued_triage(database, queue)
+
+    Worker(queue, RecordingService(PostgresRunStore(database)), RecordingRunner()).run_next()
+
+    assert status(database, "jobs", job_id) == (
+        "failed",
+        "RuntimeError: this worker runs no triage jobs",
+    )

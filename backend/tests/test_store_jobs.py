@@ -1,6 +1,8 @@
 """The job queue in the jobs table, on the test database."""
 
+import uuid
 from dataclasses import replace
+from decimal import Decimal
 
 import psycopg
 import pytest
@@ -8,6 +10,7 @@ import pytest
 from app.runner import PluginManifest, RunStatus
 from app.store import PostgresRunStore
 from app.store.jobs import PostgresJobQueue
+from app.triage.run import queue_triage
 
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
 
@@ -82,3 +85,21 @@ def test_a_starting_worker_fails_interrupted_jobs_with_their_scans_and_runs(data
     assert row(database, runs, running.run_id) == ("failed", "interrupted")
     assert row(database, runs, done.run_id) == ("succeeded", None)
     assert queue.recover_interrupted() == []
+
+
+def test_a_starting_worker_fails_the_triage_run_of_an_interrupted_job(database, queue):
+    scan_id, _ = queue.create_scan(f"https://example.test/{uuid.uuid4().hex}", None, "HEAD")
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE scans SET status = 'completed' WHERE id = %s", (scan_id,))
+    run, job_id = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    queue.claim(["triage"])
+
+    assert queue.recover_interrupted() == []
+    assert row(database, "SELECT status, error FROM jobs WHERE id = %s", job_id) == (
+        "failed",
+        "interrupted",
+    )
+    assert row(database, "SELECT status, error FROM triage_runs WHERE id = %s", run.id) == (
+        "failed",
+        "interrupted",
+    )

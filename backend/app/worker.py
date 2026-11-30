@@ -1,18 +1,21 @@
 """The worker: takes jobs from the queue and runs them (docs/architecture.md, "Background jobs").
 
-python -m app.worker runs until it is stopped. It handles scan jobs. Sieve runs exactly one
-worker. When it starts, every job still marked as running was interrupted: the job, its scan and
-the scan's unfinished plug-in runs are marked failed, and the scan's containers are removed.
+python -m app.worker runs until it is stopped. It handles scan jobs and triage jobs, which run
+a triage run that app.triage.run.queue_triage() recorded. Sieve runs exactly one worker. When it
+starts, every job still marked as running was interrupted: the job is marked failed, with its
+scan and the scan's unfinished plug-in runs, or with its triage run, and the scan's containers
+are removed.
 
-Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DIR, and the
-runner's SIEVE_DATA_DIR, SIEVE_DATA_VOLUME, SIEVE_BUILD_NETWORK and DOCKER_SOCKET
-(plugins/README.md).
+Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DIR, the runner's
+SIEVE_DATA_DIR, SIEVE_DATA_VOLUME, SIEVE_BUILD_NETWORK and DOCKER_SOCKET (plugins/README.md),
+and the LLM API keys (docs/llm-provider.md).
 """
 
 import logging
 import os
 import sys
 import time
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 
@@ -22,18 +25,28 @@ from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import Job, PostgresJobQueue
 from app.store.runs import PostgresRunStore
+from app.triage.run import load_run, run_triage
 
 log = logging.getLogger("app.worker")
 
-KINDS = ["scan"]
+KINDS = ["scan", "triage"]
 POLL_SECONDS = 2.0
 
 
 class Worker:
-    def __init__(self, queue: PostgresJobQueue, service: ScanService, runner: PluginRunner):
+    """triage runs a triage job and returns its run's status. Without it, triage jobs fail."""
+
+    def __init__(
+        self,
+        queue: PostgresJobQueue,
+        service: ScanService,
+        runner: PluginRunner,
+        triage: Callable[[Job], str] | None = None,
+    ):
         self.queue = queue
         self.service = service
         self.runner = runner
+        self.triage = triage
 
     def recover(self) -> None:
         for scan_id in self.queue.recover_interrupted():
@@ -54,11 +67,15 @@ class Worker:
             self._fail_scan(job, message)
             self.queue.finish(job.id, error=message)
         else:
-            log.info("job %s finished, the scan is %s", job.id, status)
+            log.info("job %s finished, the %s is %s", job.id, job.kind, status)
             self.queue.finish(job.id)
         return True
 
     def _run(self, job: Job) -> str:
+        if job.kind == "triage":
+            if self.triage is None:
+                raise RuntimeError("this worker runs no triage jobs")
+            return self.triage(job)
         return self.service.run_scan(str(job.payload["scan_id"]))
 
     def _fail_scan(self, job: Job, message: str) -> None:
@@ -94,8 +111,13 @@ def main() -> int:
         adapters=AdapterRegistry(),
         data_dir=settings.data_dir,
     )
+
+    def triage(job: Job) -> str:
+        run = load_run(conninfo, str(job.payload["triage_run_id"]))
+        return run_triage(conninfo, run, data_dir=settings.data_dir, job_id=job.id).run.status
+
     try:
-        Worker(PostgresJobQueue(conninfo), service, runner).forever()
+        Worker(PostgresJobQueue(conninfo), service, runner, triage).forever()
     except KeyboardInterrupt:
         return 0
     return 0
