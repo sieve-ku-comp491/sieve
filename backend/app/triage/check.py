@@ -1,0 +1,360 @@
+"""The false-positive check: a model decides whether a triage item is a real vulnerability
+(T3.3, requirement F4, docs/interfaces.md, Triage API).
+
+The model gets the item's findings and code in a data block, with the prompt triage_verdict.
+It can read more of the checkout with the tools of AgentTools, at most MAX_TOOL_CALLS times,
+before it answers with a verdict, its reasoning and the lines the reasoning relies on. Every
+turn is one call through LLMClient, so each one is cached, charged to the run's budget and
+logged, and the verdict lists the IDs of all of them (requirement N3).
+
+A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
+markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
+scan were DSML calls. Those are read too, but only from a reply that is nothing but DSML, with
+the fullwidth bars DeepSeek writes, so markup the model quotes from the scanned code runs no
+tool. Every call of a reply is run, within the limit.
+
+The first model checks every item. When its answer is unsure, can't be used, or was cut off,
+the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
+can't be used when it isn't one JSON object with a known verdict and some reasoning, when a
+true or false positive cites no line that exists in the checkout, or when the model keeps
+asking for tools after the limit. Cited lines that don't exist in the checkout are dropped. An
+item that no model gives a usable answer for stays unsure, with its flagged lines cited, so
+the reviewer still sees it.
+
+BudgetExceeded and ProviderError are not caught: the item then has no verdict, and the run
+stops, so a later run checks it again.
+"""
+
+import json
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+
+from app.adapters import Finding
+from app.context.items import Lines, TriageItem
+from app.llm.client import LLMClient
+from app.llm.templates import data_block, load_template
+from app.llm.types import CodeBlock, LLMResponse, Message, StopReason
+from app.triage.tools import AgentTools, ToolResult
+
+TEMPLATE = "triage_verdict"
+MAX_TOOL_CALLS = 5
+# deepseek-flash thinks before it answers, and its thinking counts against max_tokens. With
+# 4,000 in the pilot, 12 of its 100 replies were cut off (docs/evaluation.md, Pilot triage).
+MAX_TOKENS = 12000
+VERDICTS = ("true_positive", "false_positive", "unsure")
+MAX_REASONING_CHARS = 2000
+MAX_CITED_LINES = 20
+FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGNORECASE)
+# DeepSeek's tool-call markup, DSML: a calls tag around an invoke tag with each tool's name, and
+# a parameter tag for each argument, where string="false" marks a JSON value. The tags are
+# written with fullwidth vertical bars, U+FF5C, as in <||DSML|| invoke name="read_file">.
+BAR = "\uff5c"
+DSML = rf"<{BAR}+\s*DSML\s*{BAR}+\s*"
+END = rf"</{BAR}+\s*DSML\s*{BAR}+\s*"
+DSML_CALLS = re.compile(DSML + r"calls\s*>(.*?)" + END + r"calls\s*>", re.DOTALL)
+DSML_INVOKE = re.compile(
+    DSML + r'invoke\s+name="([^"]+)"\s*>(.*?)' + END + r"invoke\s*>", re.DOTALL
+)
+DSML_PARAMETER = re.compile(
+    DSML
+    + r'parameter\s+name="([^"]+)"(?:\s+string="(true|false)")?\s*>(.*?)'
+    + END
+    + r"parameter\s*>",
+    re.DOTALL,
+)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    """The check's result for one item, with the fields of docs/interfaces.md, Verdict."""
+
+    verdict: str
+    reasoning: str
+    cited_lines: list[Lines]
+    injection_suspected: bool
+    injection_lines: list[Lines]
+    model: str
+    """The exact version of the model that gave the verdict, or of the last one asked."""
+    llm_calls: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class _Answer:
+    verdict: str
+    reasoning: str
+    cited_lines: list[Lines]
+
+
+@dataclass(frozen=True)
+class _Outcome:
+    """What one model made of the item: a usable answer, or why there is none."""
+
+    answer: _Answer | None
+    problem: str | None
+    model_version: str
+
+
+class FalsePositiveCheck:
+    """Checks the triage items of one scan with the tools for its checkout. effort and
+    max_tokens go to every call."""
+
+    def __init__(
+        self,
+        client: LLMClient,
+        tools: AgentTools,
+        models: Sequence[str],
+        effort: str | None = None,
+        max_tokens: int = MAX_TOKENS,
+        max_tool_calls: int = MAX_TOOL_CALLS,
+    ):
+        if not models:
+            raise ValueError("the check needs a model")
+        self._client = client
+        self._tools = tools
+        self._models = list(models)
+        self._effort = effort
+        self._max_tokens = max_tokens
+        self._max_tool_calls = max_tool_calls
+        self._template = load_template(TEMPLATE)
+
+    def check(self, item: TriageItem) -> Verdict:
+        calls: list[str] = []
+        values, code = item_values(item), item_code(item)
+        answer: _Answer | None = None
+        model_version, problem = "", ""
+        for model in self._models:
+            outcome = self._decide(model, item, values, code, calls)
+            if outcome.answer is None:
+                if answer is None:
+                    model_version, problem = outcome.model_version, outcome.problem or ""
+                continue
+            answer, model_version = outcome.answer, outcome.model_version
+            if answer.verdict != "unsure":
+                break
+        context = item.context
+        return Verdict(
+            verdict=answer.verdict if answer else "unsure",
+            reasoning=(
+                answer.reasoning
+                if answer
+                else f"No model gave an answer that could be used: {problem}."
+            ),
+            cited_lines=(answer.cited_lines if answer else []) or flagged_lines(item),
+            injection_suspected=context.injection_suspected,
+            injection_lines=list(context.injection_lines),
+            model=model_version,
+            llm_calls=calls,
+        )
+
+    def _decide(
+        self,
+        model: str,
+        item: TriageItem,
+        values: dict,
+        code: list[CodeBlock],
+        calls: list[str],
+    ) -> _Outcome:
+        """One model's conversation about the item: tool calls until it answers."""
+        history: list[Message] = []
+        block = Message("user", data_block(values, code))
+        response = self._ask(model, values, code, history, calls)
+        tool_calls = 0
+        limit_told = False
+        while True:
+            if response.stop_reason is not StopReason.COMPLETE:
+                problem = f"the answer was cut off ({response.stop_reason.value})"
+                return _Outcome(None, problem, response.model_version)
+            reply = read_reply(response.text)
+            if reply is not None and ("tool" not in reply or "verdict" in reply):
+                answer, problem = self._answer(reply)
+                return _Outcome(answer, problem, response.model_version)
+            requests = [reply] if reply is not None else dsml_calls(response.text)
+            if not requests:
+                return _Outcome(None, "the answer was not one JSON object", response.model_version)
+            if tool_calls < self._max_tool_calls:
+                room = self._max_tool_calls - tool_calls
+                results = [
+                    self._tools.call(request, near=item.context.location.file)
+                    for request in requests[:room]
+                ]
+                tool_calls += len(results)
+                if len(requests) > room:
+                    limit_told = True
+                    results.append(_limit_reached(requests[room].get("tool"), self._max_tool_calls))
+                result = _together(results)
+            elif not limit_told:
+                limit_told = True
+                result = _limit_reached(requests[0].get("tool"), self._max_tool_calls)
+            else:
+                problem = f"the model asked for more than {self._max_tool_calls} tool calls"
+                return _Outcome(None, problem, response.model_version)
+            history += [block, Message("assistant", response.text)]
+            block = Message("user", data_block(result.values, result.code))
+            response = self._ask(model, result.values, result.code, history, calls)
+
+    def _ask(
+        self,
+        model: str,
+        values: Mapping[str, object],
+        code: Sequence[CodeBlock],
+        history: Sequence[Message],
+        calls: list[str],
+    ) -> LLMResponse:
+        response = self._client.ask(
+            self._template,
+            values,
+            code,
+            model=model,
+            max_tokens=self._max_tokens,
+            effort=self._effort,
+            history=tuple(history),
+        )
+        if response.call_id:
+            calls.append(response.call_id)
+        return response
+
+    def _answer(self, reply: dict) -> tuple[_Answer | None, str | None]:
+        verdict = reply.get("verdict")
+        if not isinstance(verdict, str) or verdict.strip().lower() not in VERDICTS:
+            return None, "the answer has no known verdict"
+        verdict = verdict.strip().lower()
+        reasoning = reply.get("reasoning")
+        if not isinstance(reasoning, str) or not reasoning.strip():
+            return None, "the answer has no reasoning"
+        reasoning = " ".join(reasoning.split())[:MAX_REASONING_CHARS]
+        cited = self._cited(reply.get("cited_lines"))
+        if not cited and verdict != "unsure":
+            return None, "the answer cites no line that exists in the repository"
+        return _Answer(verdict, reasoning, cited), None
+
+    def _cited(self, cited: object) -> list[Lines]:
+        """The cited lines that exist in the checkout, without repeats."""
+        if not isinstance(cited, list):
+            return []
+        found: list[Lines] = []
+        for entry in cited[:MAX_CITED_LINES]:
+            if not isinstance(entry, dict):
+                continue
+            file, start, end = entry.get("file"), entry.get("start_line"), entry.get("end_line")
+            if not isinstance(file, str) or not _is_int(start) or not _is_int(end):
+                continue
+            relative = self._tools.canonical(file)
+            count = None if relative is None else self._tools.line_count(relative)
+            if count is None or not 1 <= start <= end <= count:
+                continue
+            lines = Lines(relative, start, end)
+            if lines not in found:
+                found.append(lines)
+        return found
+
+
+def item_values(item: TriageItem) -> dict:
+    """The values of the item's first data block: what the analyzers said, and where."""
+    context = item.context
+    values: dict[str, object] = {
+        "findings": [_describe(finding) for finding in item.findings],
+        "function": (
+            None
+            if context.function is None
+            else {
+                "name": context.function.name,
+                "lines": f"{context.function.start_line}-{context.function.end_line}",
+            }
+        ),
+    }
+    if context.data_flow:
+        values["data_flow"] = [
+            {
+                "step": step.step,
+                "file": step.file,
+                "lines": f"{step.start_line}-{step.end_line}",
+                "message": step.message,
+                "code": step.snippet,
+            }
+            for step in context.data_flow
+        ]
+    if context.injection_lines:
+        values["suspected_instructions"] = [
+            {"file": lines.file, "lines": f"{lines.start_line}-{lines.end_line}"}
+            for lines in context.injection_lines
+        ]
+    return values
+
+
+def item_code(item: TriageItem) -> list[CodeBlock]:
+    context = item.context
+    if not context.code:
+        return []
+    location = context.location
+    return [CodeBlock(location.file, location.start_line, location.end_line, context.code)]
+
+
+def flagged_lines(item: TriageItem) -> list[Lines]:
+    """The lines the item's analyzers flagged, once each, which the check cites when it has
+    nothing better."""
+    found: list[Lines] = []
+    for finding in item.findings:
+        location = finding.location
+        lines = Lines(location.file, location.start_line, location.end_line)
+        if lines not in found:
+            found.append(lines)
+    return found
+
+
+def read_reply(text: str) -> dict | None:
+    """The JSON object of a reply, also inside a Markdown code fence, or None."""
+    match = FENCE.match(text)
+    try:
+        data = json.loads(match.group(1) if match else text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def dsml_calls(text: str) -> list[dict]:
+    """The tool calls of a reply that is nothing but DeepSeek's DSML markup, each as {"tool":
+    name, ...its arguments}, or an empty list for any other reply."""
+    if not DSML_CALLS.search(text) or DSML_CALLS.sub("", text).strip():
+        return []
+    calls = []
+    for name, body in DSML_INVOKE.findall(text):
+        call: dict[str, object] = {"tool": name}
+        for parameter, is_string, value in DSML_PARAMETER.findall(body):
+            if is_string == "false":
+                try:
+                    value = json.loads(value)
+                except ValueError:
+                    pass
+            call[parameter] = value
+        calls.append(call)
+    return calls
+
+
+def _together(results: list[ToolResult]) -> ToolResult:
+    """One tool result as it is, or several in one data block, in the order they were asked."""
+    if len(results) == 1:
+        return results[0]
+    values = {"tool_results": [result.values["tool_result"] for result in results]}
+    return ToolResult(values, [block for result in results for block in result.code])
+
+
+def _describe(finding: Finding) -> dict:
+    location = finding.location
+    return {
+        "tool": finding.tool,
+        "rule": finding.rule_id,
+        "cwe": list(finding.cwe),
+        "message": finding.message,
+        "file": location.file,
+        "lines": f"{location.start_line}-{location.end_line}",
+    }
+
+
+def _limit_reached(tool: object, limit: int) -> ToolResult:
+    message = f"the limit of {limit} tool calls is reached, give your verdict now"
+    return ToolResult({"tool_result": {"tool": str(tool), "error": message}}, [])
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)

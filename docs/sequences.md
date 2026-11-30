@@ -55,7 +55,7 @@ Notes on the steps:
 
 ## Triage of one finding
 
-Grouping runs once per scan before this, so the item can be a single finding or a duplicate group. The triage agent checks the item with the cheaper model first, and asks the stronger model only when the cheaper one is unsure. It then has the LLM choose the CVSS v4.0 metrics and computes the score itself.
+Grouping runs once per scan before this, so the item can be a single finding or a duplicate group. The triage agent checks the item with the run's model, and asks the run's second model, if it has one, only when the first answer is unsure, was cut off or can't be used (docs/interfaces.md, Triage API). It then has the LLM choose the CVSS v4.0 metrics and computes the score itself.
 
 ```mermaid
 sequenceDiagram
@@ -72,7 +72,7 @@ sequenceDiagram
   TA->>CC: get the code context
   CC->>FS: read the file
   CC-->>TA: enclosing function, data-flow path, injection flag
-  TA->>LC: ask false-positive template, code as marked data, cheaper model
+  TA->>LC: ask triage_verdict template, code as marked data, the run's model
   LC->>LC: look up the cache
   alt cached
     LC-->>TA: cached response
@@ -93,8 +93,8 @@ sequenceDiagram
     TA->>LC: ask again with the tool result as marked data
     LC-->>TA: response
   end
-  opt verdict is unsure
-    TA->>LC: ask false-positive template, stronger model
+  opt the answer is unsure or can't be used, and the run has a second model
+    TA->>LC: ask triage_verdict template, second model, with tool calls of its own
     LC-->>TA: verdict, reasoning, cited lines
   end
   TA->>LC: ask severity template
@@ -108,7 +108,7 @@ Notes on the steps:
 
 - Every `ask` goes through the same cache and budget steps shown for the first one. If the budget runs out at any call, the run stops there. Items that were already saved keep their results, and the next run picks up the rest.
 - The context collector extracts the enclosing function with tree-sitter, which has grammars for Python, Java and JavaScript/TypeScript, so the same steps work for all three languages. It also flags comments and strings that look like instructions to an AI. The flag is saved with the verdict, and the review screen shows it.
-- The agent's tools read only from the scanned checkout.
+- The agent's tools read only from the scanned checkout, and the lines an adapter masks stay masked in what they return.
 - The model chooses the metrics, and the calculator computes the score with FIRST's CVSS v4.0 algorithm. In evaluation runs on CVEs that only have a v3.1 vector, the agent also asks for v3.1 metrics.
 - The saved call IDs link every verdict and every metric choice to its prompt and response in the LLM calls table (requirement N3).
 
