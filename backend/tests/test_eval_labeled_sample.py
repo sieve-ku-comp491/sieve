@@ -4,7 +4,7 @@ import json
 import random
 from collections import Counter
 
-from app.eval import labeled_sample
+from app.eval import labeled_sample, metrics, sources
 from app.eval.__main__ import main
 
 
@@ -76,3 +76,18 @@ def test_draw_command_writes_rows_with_versions(tmp_path, capsys):
     assert eslint.tool_version == "eslint 1" and eslint.rules_version == "eslint rules"
     assert eslint.tool_findings == 5 and eslint.commit == "c" * 40
     assert eslint.label == "" and eslint.cwe == "CWE-79"
+
+
+def test_the_committed_labels_are_complete():
+    rows = labeled_sample.read_rows(labeled_sample.LABELS_FILE)
+    (juice_shop,) = [s for s in sources.load_sources() if s.name == "juice-shop"]
+    assert len(rows) == 100
+    assert len({row.fingerprint for row in rows}) == 100
+    assert all(row.label in metrics.LABELS and row.reason.strip() for row in rows)
+    assert {row.commit for row in rows} == {juice_shop.commit}
+    assert Counter(row.tool for row in rows) == {"eslint": 34, "gitleaks": 33, "semgrep": 33}
+    sizes = {(row.tool, row.tool_findings) for row in rows}
+    assert sizes == {("eslint", 1540), ("gitleaks", 69), ("semgrep", 72)}
+    assert all(row.tool_version and row.rules_version for row in rows)
+    # The metric reads the same file.
+    assert len(metrics.read_labels(labeled_sample.LABELS_FILE)) == 100
