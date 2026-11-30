@@ -270,6 +270,19 @@ def test_a_reply_that_is_neither_gets_one_more_turn(query):
     assert result.verdict == "false_positive" and len(log.records) == 2
 
 
+def test_an_empty_reply_gets_no_more_turns(query):
+    """Its next turn would carry an assistant message without text, which an API such as
+    Anthropic's refuses. An empty reply isn't cached, so the next run asks again."""
+    provider = Scripted(first=[" \n"], second=[""])
+    check, collector, log = checker(provider)
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert [r.model for r in log.records] == ["first", "second"]
+    assert not result.answered
+    assert result.reasoning == "No model gave an answer that could be used: the answer was empty."
+
+
 def test_a_cut_off_answer_is_not_used_even_when_it_reads_as_a_verdict(query):
     provider = Scripted(first=[(verdict(), StopReason.MAX_TOKENS)], second=[verdict("unsure")])
     check, collector, _ = checker(provider)

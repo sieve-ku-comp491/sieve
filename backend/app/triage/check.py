@@ -15,7 +15,8 @@ deepseek-flash often went on with a tool result it made up. A call that the mode
 after other text, such as markup from the scanned code, runs nothing. Every call is run, within
 the limit. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a
 data block the model made up, gets one more turn that says so, since the same prompt would
-only bring the same reply back from the cache.
+only bring the same reply back from the cache. An empty reply gets no such turn, since an API
+such as Anthropic's refuses an assistant message without text.
 
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
@@ -177,6 +178,8 @@ class FalsePositiveCheck:
             if response.stop_reason is not StopReason.COMPLETE:
                 problem = f"the answer was cut off ({response.stop_reason.value})"
                 return _Outcome(None, problem, response.model_version)
+            if not response.text.strip():
+                return _Outcome(None, "the answer was empty", response.model_version)
             reply = read_reply(response.text)
             if reply is not None and ("tool" not in reply or "verdict" in reply):
                 answer, problem = self._answer(reply)
