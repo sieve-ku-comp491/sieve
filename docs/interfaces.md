@@ -330,6 +330,8 @@ Code goes into a prompt only inside a marked data block, and the prompt tells th
 | `cvss_v31` | the same four fields for CVSS v3.1, optional | filled only in evaluation runs, for CVEs that only have a v3.1 vector |
 | `llm_calls` | list of call IDs | the calls that chose the metrics |
 
+`SeverityScore` in `backend/app/triage/severity.py` asks for the metrics with the prompt `triage_severity`: the item's findings and code, the verdict with its reasoning, and the code of the cited lines that the item's code doesn't hold, read through the agent's tools so the masked lines stay masked. Every item is scored, a false positive or an unsure one too, because the reviewer may decide otherwise. The model answers with a value and a justification for each metric, and the vector, in the standard order of the metrics, is scored by `score_v4()` in `backend/app/cvss.py`, or `score_v31()` for v3.1. An answer that was cut off, isn't one JSON object, lacks a metric or a justification, or makes a vector that `app.cvss` refuses goes to the run's second model, if it has one. When no model gives a usable answer, the item gets no severity. A cut-off answer isn't cached, so a later run asks again, but an answer that came back complete is answered again from the cache, so only another model or a changed prompt can score that item.
+
 ### Example
 
 A triage result for a SQL injection finding. The values are illustrative.
