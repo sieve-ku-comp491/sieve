@@ -130,7 +130,8 @@ class ContextCollector:
                 if location.start_column is not None:
                     columns.setdefault(location.start_line, location.start_column)
             code = "\n".join(
-                _cut(lines[n - 1], columns.get(n)) for n in range(start, min(end, len(lines)) + 1)
+                cut_line(lines[n - 1], columns.get(n))
+                for n in range(start, min(end, len(lines)) + 1)
             )
 
         places = [Lines(file, start, end)] + [
@@ -168,8 +169,9 @@ def _span(function: FunctionSpan | None, first: int, last: int) -> tuple[int, in
     return start, min(end, start + MAX_LINES - 1)
 
 
-def _cut(line: str, column: int | None) -> str:
-    """The line, or MAX_LINE_CHARS characters of it around column, with the cut marked."""
+def cut_line(line: str, column: int | None = None) -> str:
+    """The line, or MAX_LINE_CHARS characters of it around column, or from its start without
+    one, with the cut marked."""
     if len(line) <= MAX_LINE_CHARS:
         return line
     start = 0
