@@ -177,6 +177,16 @@ def test_v31_metrics_missing_from_an_evaluation_answer_make_it_unusable(query):
     assert score.score(collector.item("f5", [query], REPO), verdict()).model == "second-fake"
 
 
+def test_an_answer_without_its_last_brace_is_used(query):
+    """As in 19 of deepseek-flash's 257 answers on a PyGoat scan."""
+    provider = Scripted(first=[answer()[:-1]])
+    score, collector, _ = scorer(provider)
+
+    severity = score.score(collector.item("f5", [query], REPO), verdict())
+
+    assert severity.model == "first-fake" and severity.cvss_v4.level == "critical"
+
+
 def test_no_usable_answer_gives_no_severity(query):
     provider = Scripted(first=[CUT_OFF], second=["no"])
     score, collector, _ = scorer(provider)

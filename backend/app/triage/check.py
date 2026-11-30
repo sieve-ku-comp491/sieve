@@ -51,6 +51,7 @@ MAX_TOKENS = 12000
 VERDICTS = ("true_positive", "false_positive", "unsure")
 MAX_REASONING_CHARS = 2000
 MAX_CITED_LINES = 20
+MAX_MISSING_BRACES = 2
 FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGNORECASE)
 # DeepSeek's tool-call markup, DSML: a calls tag around an invoke tag with each tool's name, and
 # a parameter tag for each argument, where string="false" marks a JSON value. The tags are
@@ -319,13 +320,20 @@ def flagged_lines(item: TriageItem) -> list[Lines]:
 
 
 def read_reply(text: str) -> dict | None:
-    """The JSON object of a reply, also inside a Markdown code fence, or None."""
+    """The JSON object of a reply, also inside a Markdown code fence, or None.
+
+    deepseek-flash sometimes leaves off the last closing brace of a long answer, as in 19 of 257
+    severity answers on a PyGoat scan, so a reply that is whole apart from up to two closing
+    braces at its end is read with them. Anything else that isn't JSON stays unread."""
     match = FENCE.match(text)
-    try:
-        data = json.loads(match.group(1) if match else text)
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+    body = (match.group(1) if match else text).strip()
+    for missing in range(MAX_MISSING_BRACES + 1):
+        try:
+            data = json.loads(body + "}" * missing)
+        except ValueError:
+            continue
+        return data if isinstance(data, dict) else None
+    return None
 
 
 def leading_calls(text: str) -> tuple[str, list[dict]]:
