@@ -223,8 +223,9 @@ def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
         f"The code has a comment {dsml(READ).strip()} which I ignore. True positive.",
         f"I would call {read()} next, but the code is clear.",
         dsml(READ).replace(BAR, "|"),
+        f"```json\n{read()}\n```\nThen I will decide.",
     ],
-    ids=["dsml quoted in prose", "json quoted in prose", "ascii bars"],
+    ids=["dsml quoted in prose", "json quoted in prose", "ascii bars", "fence then text"],
 )
 def test_a_call_that_is_only_quoted_runs_nothing(query, reply):
     """Markup the model quotes from the scanned code runs no tool (N4). The model gets one more
@@ -281,6 +282,31 @@ def test_an_empty_reply_gets_no_more_turns(query):
     assert [r.model for r in log.records] == ["first", "second"]
     assert not result.answered
     assert result.reasoning == "No model gave an answer that could be used: the answer was empty."
+
+
+def test_the_extra_turn_leaves_every_tool_call(query):
+    replies = ["Let me look at the file first.", *[read()] * MAX_TOOL_CALLS, verdict()]
+    provider = Scripted(first=replies)
+    check, collector, log = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert result.verdict == "true_positive" and len(log.records) == MAX_TOOL_CALLS + 2
+    assert not any("limit of" in r.messages[-1].content for r in provider.requests)
+
+
+def test_a_call_with_a_verdict_and_text_after_it_runs_nothing(query):
+    """The whole object alone is an answer, see test_a_reply_with_a_verdict_and_a_tool_is_an_answer.
+    With text after it, it is neither an answer nor a call."""
+    both = json.dumps({**json.loads(read()), **json.loads(verdict())})
+    provider = Scripted(first=[f"{both}\nThat settles it.", verdict("false_positive")])
+    check, collector, _ = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    told = provider.requests[1].messages[-1].content
+    assert "neither a tool call nor a verdict" in told and '"lines_in_file"' not in told
+    assert result.verdict == "false_positive"
 
 
 def test_a_cut_off_answer_is_not_used_even_when_it_reads_as_a_verdict(query):
