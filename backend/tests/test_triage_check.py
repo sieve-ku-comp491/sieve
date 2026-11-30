@@ -51,8 +51,10 @@ class Scripted(FakeProvider):
 
     def complete(self, request):
         reply = self.replies[request.model].pop(0)
-        self.stop_reason = StopReason.MAX_TOKENS if reply is CUT_OFF else StopReason.COMPLETE
-        self._replies = ["{" if reply is CUT_OFF else reply]
+        if reply is CUT_OFF:
+            reply = ("{", StopReason.MAX_TOKENS)
+        text, self.stop_reason = reply if isinstance(reply, tuple) else (reply, StopReason.COMPLETE)
+        self._replies = [text]
         return super().complete(request)
 
 
@@ -233,6 +235,53 @@ def test_only_a_reply_that_is_all_dsml_runs_a_tool(query, reply):
 
     assert len(log.records) == 1 and result.verdict == "unsure"
     assert "not one JSON object" in result.reasoning
+
+
+def test_a_cut_off_answer_is_not_used_even_when_it_reads_as_a_verdict(query):
+    provider = Scripted(first=[(verdict(), StopReason.MAX_TOKENS)], second=[verdict("unsure")])
+    check, collector, _ = checker(provider)
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert (result.verdict, result.model) == ("unsure", "second-fake")
+
+
+def test_effort_and_max_tokens_reach_every_call(query):
+    provider = Scripted(first=[read(), verdict()])
+    client, _ = make_client(provider)
+    tools = AgentTools(CheckoutReader(FIXTURE / "pygoat"))
+    check = FalsePositiveCheck(client, tools, ["first"], effort="low", max_tokens=9000)
+
+    check.check(ContextCollector(CheckoutReader(FIXTURE / "pygoat")).item("f5", [query], REPO))
+
+    assert [(r.effort, r.max_tokens) for r in provider.requests] == [("low", 9000)] * 2
+
+
+def test_a_verdict_in_capitals_is_read(query):
+    provider = Scripted(first=[verdict("TRUE_POSITIVE")])
+    check, collector, _ = checker(provider)
+
+    assert check.check(collector.item("f5", [query], REPO)).verdict == "true_positive"
+
+
+def test_an_unsure_first_answer_stays_when_the_second_cannot_be_used(query):
+    unsure = verdict("unsure", reasoning="The helper isn't shown.")
+    provider = Scripted(first=[unsure], second=["no"])
+    check, collector, _ = checker(provider)
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert (result.verdict, result.model) == ("unsure", "first-fake")
+    assert result.reasoning == "The helper isn't shown."
+
+
+def test_a_reply_with_a_verdict_and_a_tool_is_an_answer(query):
+    both = json.dumps({**json.loads(verdict("false_positive")), "tool": "read_file"})
+    provider = Scripted(first=[both])
+    check, collector, log = checker(provider)
+
+    assert check.check(collector.item("f5", [query], REPO)).verdict == "false_positive"
+    assert len(log.records) == 1
 
 
 def test_find_definition_looks_near_the_item_first(query):
