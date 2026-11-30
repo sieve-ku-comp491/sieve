@@ -7,6 +7,7 @@ same prompts in every scan of the fixture. Each test names its own models, so it
 its fake model, unless it asks for the cache."""
 
 import csv
+import functools
 import json
 import uuid
 from dataclasses import replace
@@ -16,6 +17,8 @@ from pathlib import Path
 import psycopg
 import pytest
 
+import app.triage.run as run_module
+from app.dedup.llm import LLMStep
 from app.eval.metrics import read_findings
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.fake import FakeProvider
@@ -284,3 +287,33 @@ def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_
             conn.execute("SELECT id::text, fingerprint FROM findings WHERE scan_id = %s", (scan,))
         )
     assert {r["finding_id"]: r["fingerprint"] for r in rows} == fingerprints
+
+
+class Down(Judge):
+    """Fails every duplicate question, as a rate limit would, and answers the rest."""
+
+    def complete(self, request):
+        if (
+            "first"
+            in json.loads(request.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0])[
+                "values"
+            ]
+        ):
+            raise ProviderError("rate limited", retryable=True)
+        return super().complete(request)
+
+
+def test_a_provider_error_while_grouping_fails_the_run_and_saves_no_group(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """With every pair unclear, so the fixture asks the LLM step. The next run groups again."""
+    monkeypatch.setattr(run_module, "LLMStep", functools.partial(LLMStep, ask_from=0.0))
+
+    failed = run(database, tmp_path, scan, models[:1], provider=Down())
+    grouped = run(database, tmp_path, scan, models[:1])
+
+    assert (failed.run.status, failed.run.error) == ("failed", "ProviderError: rate limited")
+    assert failed.groups is None and failed.verdicts == {}
+    assert row(database, failed.run.id)["grouped_at"] is None
+    assert grouped.run.status == "finished" and grouped.groups is not None
+    assert row(database, grouped.run.id)["grouped_at"] is not None

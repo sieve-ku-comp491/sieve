@@ -176,13 +176,14 @@ def test_a_budget_that_runs_out_stops_the_step_and_keeps_the_groups(unclear):
     assert step.group(unclear, [earlier]) == [earlier]
 
 
-def test_a_provider_error_stops_the_step(unclear):
+def test_a_provider_error_reaches_the_caller(unclear):
+    """So the triage run fails, grouping saves nothing, and the next run groups again."""
     provider = FakeProvider(error=ProviderError("the API is down", retryable=False))
     client, _ = make_client(provider)
     step = LLMStep(client, "first", "second")
 
-    assert step.group(unclear, []) == []
-    assert step.stopped == "ProviderError: the API is down"
+    with pytest.raises(ProviderError, match="the API is down"):
+        step.group(unclear, [])
 
 
 def test_at_most_max_questions_are_asked(unclear):
@@ -196,14 +197,14 @@ def test_at_most_max_questions_are_asked(unclear):
 
 
 def test_a_stop_holds_in_every_file(unclear):
-    """The unclear pair in a second file: after the provider fails, nothing more is asked."""
+    """The unclear pair in a second file: once the budget runs out, nothing more is asked."""
     copies = [replace(f, finding_id=f"{f.finding_id}-copy", file="copy/app.py") for f in unclear]
-    provider = FakeProvider(error=ProviderError("the API is down", retryable=False))
-    client, _ = make_client(provider)
+    provider = FakeProvider(replies=[answer("no")])
+    client, _ = make_client(provider, budget="0.000001")
     step = LLMStep(client, "first", "second")
 
     assert step.group([*unclear, *copies], []) == []
-    assert len(provider.requests) == 1
+    assert provider.requests == [] and step.stopped.startswith("BudgetExceeded")
 
 
 def test_the_highest_pair_of_the_scan_is_asked_first():

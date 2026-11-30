@@ -14,8 +14,10 @@ the same two findings are never asked about twice.
 The prompt carries what the rules saw of each finding: the analyzer, rule, CWEs, message, file
 and lines, and the flagged lines as code in the data block. The step asks at most
 max_questions pairs, and it stops asking, keeping the groups it has, when the run's budget
-can't cover the next call or the provider fails. stopped then says why. Each call of group()
-handles one scan and starts both counters again.
+can't cover the next call. stopped then says why. A provider error isn't caught: grouping then
+saves nothing, the triage run fails with the error, and the next run groups the scan again, with
+the pairs already answered coming from the cache. Each call of group() handles one scan and
+starts both counters again.
 """
 
 import json
@@ -40,7 +42,6 @@ from app.dedup.similarity import (
 )
 from app.llm.budget import BudgetExceeded
 from app.llm.client import LLMClient
-from app.llm.provider import ProviderError
 from app.llm.templates import load_template
 from app.llm.types import CodeBlock, StopReason
 
@@ -102,7 +103,7 @@ class LLMStep:
             self.questions += 1
             try:
                 answer, reason, calls = self._ask(first, second)
-            except (BudgetExceeded, ProviderError) as error:
+            except BudgetExceeded as error:
                 self.stopped = f"{type(error).__name__}: {error}"
                 break
             if answer == "yes" and calls:
