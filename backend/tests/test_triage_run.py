@@ -1,6 +1,6 @@
-"""A triage run of a scan (T3.3, requirement N1), with the saved Semgrep run of PyGoat in
-tests/adapter_fixture and a fake model. Grouping makes two groups of its nine findings, so the
-scan has five items.
+"""A triage run of a scan (T3.3 and T3.4, requirements F4, N1 and N3), with the saved Semgrep
+run of PyGoat in tests/adapter_fixture and a fake model. Grouping makes two groups of its nine
+findings, so the scan has five items.
 
 The response cache is the llm_calls table, which the tests share, and the same code gives the
 same prompts in every scan of the fixture. Each test names its own models, so its calls reach
@@ -16,19 +16,33 @@ from pathlib import Path
 
 import psycopg
 import pytest
+from psycopg.rows import dict_row
 
 import app.triage.run as run_module
 from app.adapters import Location
 from app.adapters.gitleaks import REDACTED
+from app.checkout import CheckoutReader
+from app.cvss import BASE_METRICS
 from app.dedup.llm import LLMStep
 from app.eval.metrics import read_findings
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.fake import FakeProvider
 from app.llm.provider import ProviderError
-from app.llm.types import Usage
+from app.llm.types import StopReason, Usage
 from app.store import load_sarif
+from app.store.jobs import PostgresJobQueue
 from app.triage.__main__ import main, write_verdicts
-from app.triage.run import BUDGET_PER_FINDING, scan_budget, start_run, triage_scan
+from app.triage.run import (
+    BUDGET_PER_FINDING,
+    ScanBusy,
+    load_run,
+    queue_triage,
+    run_triage,
+    save_verdict,
+    scan_budget,
+    start_run,
+    triage_scan,
+)
 
 FIXTURE = Path(__file__).parent / "adapter_fixture"
 MANIFEST = Path(__file__).resolve().parents[2] / "plugins" / "semgrep" / "plugin.toml"
@@ -41,27 +55,34 @@ PRICE = Price(
 )
 ITEMS = 5
 LAB = "dockerized_labs/sql_injection_lab/app.py"
+V4 = dict(AV="N", AC="L", AT="N", PR="N", UI="N", VC="H", VI="H", VA="H", SC="N", SI="N", SA="N")
+VERDICT_PROMPT = "You review a finding"
+
+
+def data(request) -> dict:
+    return json.loads(request.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0])["values"]
 
 
 class Judge(FakeProvider):
-    """Calls no pair one issue, and every item a true positive that cites its first finding."""
+    """Calls no pair one issue, every item a true positive that cites its first finding, and
+    its severity critical."""
 
     def complete(self, request):
-        data = request.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0]
-        values = json.loads(data)["values"]
+        values = data(request)
         if "first" in values:
-            self._replies = [json.dumps({"same_issue": "no", "reason": "Two places."})]
+            reply = {"same_issue": "no", "reason": "Two places."}
+        elif "verdict" in values:
+            reply = {"cvss_v4": {m: {"value": v, "justification": "Why."} for m, v in V4.items()}}
         else:
             first = values["findings"][0]
             start, end = (int(n) for n in first["lines"].split("-"))
             cited = [{"file": first["file"], "start_line": start, "end_line": end}]
             reply = {"verdict": "true_positive", "reasoning": "It is real.", "cited_lines": cited}
-            self._replies = [json.dumps(reply)]
+        self._replies = [json.dumps(reply)]
         return super().complete(request)
 
 
-@pytest.fixture
-def scan(database, tmp_path) -> str:
+def load(database, tmp_path) -> str:
     return load_sarif(
         database,
         tmp_path,
@@ -71,6 +92,11 @@ def scan(database, tmp_path) -> str:
         f"https://example.test/{uuid.uuid4().hex}",
         COMMIT,
     ).scan_id
+
+
+@pytest.fixture
+def scan(database, tmp_path) -> str:
+    return load(database, tmp_path)
 
 
 @pytest.fixture
@@ -98,8 +124,18 @@ def run(database, tmp_path, scan_id, models, budget="1.00", provider=None, **opt
 
 
 def row(database, run_id) -> dict:
-    with psycopg.connect(database, row_factory=psycopg.rows.dict_row) as conn:
+    with psycopg.connect(database, row_factory=dict_row) as conn:
         return conn.execute("SELECT * FROM triage_runs WHERE id = %s", (run_id,)).fetchone()
+
+
+def saved(database, run_id) -> list[dict]:
+    with psycopg.connect(database, row_factory=dict_row) as conn:
+        return conn.execute(
+            "SELECT v.*, array(SELECT l.role || ':' || l.llm_call_id FROM verdict_llm_calls l"
+            " WHERE l.verdict_id = v.id ORDER BY 1) AS links"
+            " FROM verdicts v WHERE triage_run_id = %s",
+            (run_id,),
+        ).fetchall()
 
 
 def calls(database, run_id) -> list[tuple]:
@@ -111,67 +147,150 @@ def calls(database, run_id) -> list[tuple]:
         ).fetchall()
 
 
-def test_a_run_groups_the_scan_and_checks_every_item(database, tmp_path, scan, models):
+def test_a_run_triages_every_item_and_saves_its_verdict(database, tmp_path, scan, models):
     seen = []
 
-    result = run(
-        database, tmp_path, scan, models[:1], progress=lambda item, v: seen.append(item.item_id)
-    )
+    result = run(database, tmp_path, scan, models[:1], progress=lambda i, v, s: seen.append(i))
 
     assert result.run.status == "finished" and result.run.error is None
     assert len(result.groups) == 2 and len(result.items) == ITEMS
-    assert set(result.verdicts) == {item.item_id for item in result.items} == set(seen)
-    assert {v.verdict for v in result.verdicts.values()} == {"true_positive"}
-    saved = row(database, result.run.id)
-    assert (saved["model"], saved["second_model"]) == (models[0], None)
-    assert saved["status"] == "finished"
-    assert saved["grouped_at"] is not None and saved["finished_at"] is not None
+    assert set(result.verdicts) == set(result.severities) == {i.item_id for i in result.items}
+    assert [item.item_id for item in seen] == [item.item_id for item in result.items]
+    assert result.decided_before == set()
+    saved_run = row(database, result.run.id)
+    assert (saved_run["model"], saved_run["second_model"]) == (models[0], None)
+    assert saved_run["status"] == "finished"
+    assert saved_run["grouped_at"] is not None and saved_run["finished_at"] is not None
+    rows = saved(database, result.run.id)
+    assert {str(r["group_id"] or r["finding_id"]) for r in rows} == set(result.verdicts)
+    assert {str(r["group_id"]) for r in rows if r["group_id"]} == {
+        g.group_id for g in result.groups
+    }
+
+
+def test_every_finding_gets_a_complete_verdict_with_real_cited_lines(
+    database, tmp_path, scan, models
+):
+    """Requirement F4, test 1."""
+    result = run(database, tmp_path, scan, models[:1])
+    reader = CheckoutReader(tmp_path / "scans" / scan / "src")
+
+    with psycopg.connect(database, row_factory=dict_row) as conn:
+        rows = conn.execute(
+            "SELECT f.id, v.* FROM findings f JOIN verdicts v"
+            " ON v.finding_id = f.id OR v.group_id = f.group_id"
+            " WHERE f.scan_id = %s AND v.triage_run_id = %s",
+            (scan, result.run.id),
+        ).fetchall()
+
+    assert len(rows) == 9
+    for verdict in rows:
+        assert verdict["verdict"] == "true_positive" and verdict["reasoning"]
+        assert verdict["cvss_v4_vector"].startswith("CVSS:4.0/")
+        assert (verdict["cvss_v4_score"], verdict["cvss_v4_level"]) == (Decimal("9.3"), "critical")
+        assert set(verdict["cvss_v4_justifications"]) == set(BASE_METRICS)
+        assert verdict["cited_lines"]
+        for cited in verdict["cited_lines"]:
+            lines = reader.read_lines(cited["file"])
+            assert 1 <= cited["start_line"] <= cited["end_line"] <= len(lines)
+
+
+def test_every_verdict_links_to_the_calls_behind_it(database, tmp_path, scan, models):
+    """Requirement N3, tests 1 and 2, with the query of docs/database.md."""
+    result = run(database, tmp_path, scan, models[:1])
+
+    for verdict in saved(database, result.run.id):
+        item = str(verdict["group_id"] or verdict["finding_id"])
+        expected = {f"verdict:{c}" for c in result.verdicts[item].llm_calls} | {
+            f"severity:{c}" for c in result.severities[item].llm_calls
+        }
+        assert set(verdict["links"]) == expected and len(expected) == 2
+    with psycopg.connect(database) as conn:
+        unlinked = conn.execute(
+            "select v.id from verdicts v where v.triage_run_id = %s"
+            " and not exists (select 1 from verdict_llm_calls l where l.verdict_id = v.id)",
+            (result.run.id,),
+        ).fetchall()
+    assert unlinked == []
 
 
 def test_every_call_of_the_run_is_charged_to_it(database, tmp_path, scan, models):
     result = run(database, tmp_path, scan, models[:1])
 
     made = calls(database, result.run.id)
-    assert len(made) == ITEMS
-    verdict_calls = [call for v in result.verdicts.values() for call in v.llm_calls]
-    assert set(verdict_calls) <= {call_id for call_id, _, _ in made}
+    assert len(made) == 2 * ITEMS
+    assert {template for _, template, _ in made} == {"triage_verdict", "triage_severity"}
     total = sum(cost for _, _, cost in made)
     assert row(database, result.run.id)["cost_usd"] == round(total, 4) == result.run.cost_usd
     assert 0 < result.run.cost_usd <= result.run.budget_usd
 
 
 def test_a_run_stops_at_its_budget_and_the_next_run_goes_on(database, tmp_path, scan, models):
-    """Each call costs about US$0.021 and sets aside about US$0.03 for its worst case, with a
-    max_tokens of 12,000 at US$2 per million output tokens, so US$0.10 covers four calls."""
+    """Each call costs about US$0.021 and sets aside about US$0.03 for its worst case, so
+    US$0.10 covers four calls, two items with their severity."""
     costly = Usage(input_tokens=1000, output_tokens=10000)
 
     first = run(database, tmp_path, scan, models[:1], "0.10", Judge(usage=costly))
     second = run(database, tmp_path, scan, models[:1], provider=Judge(usage=costly))
 
     assert first.run.status == "stopped_at_budget" and first.run.error is None
-    assert 0 < len(first.verdicts) < ITEMS
+    assert 0 < len(first.severities) < ITEMS
     assert 0 < first.run.cost_usd <= first.run.budget_usd
-    assert row(database, first.run.id)["status"] == "stopped_at_budget"
+    assert len(saved(database, first.run.id)) == len(first.severities)
     assert second.groups is None
-    assert second.run.status == "finished" and len(second.verdicts) == ITEMS
+    assert second.decided_before == set(first.severities)
+    assert set(second.severities) == {i.item_id for i in second.items} - set(first.severities)
+    assert second.run.status == "finished"
     out = tmp_path / "stopped.csv"
     write_verdicts(first, out)
     with out.open(encoding="utf-8", newline="") as handle:
-        assert {r["item_id"] for r in csv.DictReader(handle)} == set(first.verdicts)
+        assert {r["item_id"] for r in csv.DictReader(handle)} == set(first.severities)
 
 
-def test_a_second_run_answers_from_the_cache(database, tmp_path, scan, models):
-    """The same prompts to the same model are answered from the call log (requirement N6,
-    test 3), so they cost nothing and reach no provider."""
+def test_a_scan_that_is_all_decided_makes_no_calls(database, tmp_path, scan, models):
     first = run(database, tmp_path, scan, models[:1])
     again = Judge()
     second = run(database, tmp_path, scan, models[:1], provider=again)
 
+    assert again.requests == [] and second.run.cost_usd == 0
+    assert second.decided_before == set(first.verdicts) and second.verdicts == {}
+
+
+def test_another_scan_of_the_same_code_is_answered_from_the_cache(database, tmp_path, scan, models):
+    """The same prompts to the same model are answered from the call log (requirement N6,
+    test 3), so they cost nothing and reach no provider."""
+    first = run(database, tmp_path, scan, models[:1])
+    again = Judge()
+    second = run(database, tmp_path, load(database, tmp_path), models[:1], provider=again)
+
     assert again.requests == []
     assert second.run.cost_usd == 0 < first.run.cost_usd
-    assert {i: v.verdict for i, v in second.verdicts.items()} == {
-        i: v.verdict for i, v in first.verdicts.items()
-    }
+    assert sorted(v.verdict for v in second.verdicts.values()) == sorted(
+        v.verdict for v in first.verdicts.values()
+    )
+    assert len(saved(database, second.run.id)) == ITEMS
+
+
+def test_an_item_without_a_severity_is_left_for_the_next_run(database, tmp_path, scan, models):
+    """A cut-off answer isn't cached, so the next run asks again. An answer that came back
+    complete would be answered again from the cache."""
+
+    class NoSeverityFor(Judge):
+        """Cuts off the severity of the item on line 7, the first finding outside lab()."""
+
+        def complete(self, request):
+            response = super().complete(request)
+            values = data(request)
+            if "verdict" in values and values["findings"][0]["lines"].startswith("7-"):
+                return replace(response, text="{", stop_reason=StopReason.MAX_TOKENS)
+            return response
+
+    first = run(database, tmp_path, scan, models[:1], provider=NoSeverityFor())
+    second = run(database, tmp_path, scan, models[:1])
+
+    (left,) = set(first.verdicts) - set(first.severities)
+    assert first.run.status == "finished" and len(saved(database, first.run.id)) == ITEMS - 1
+    assert set(second.severities) == {left}
 
 
 def test_a_provider_error_fails_the_run_with_the_error(database, tmp_path, scan, models):
@@ -185,7 +304,7 @@ def test_a_provider_error_fails_the_run_with_the_error(database, tmp_path, scan,
 
 
 def test_any_other_error_fails_the_run_and_is_raised(database, tmp_path, scan, models):
-    def broken(item, verdict):
+    def broken(item, verdict, severity):
         raise RuntimeError("the screen went away")
 
     with pytest.raises(RuntimeError):
@@ -199,11 +318,11 @@ def test_any_other_error_fails_the_run_and_is_raised(database, tmp_path, scan, m
 
 
 class UnsureFirst(Judge):
-    """The first model is unsure about every item."""
+    """The first model is unsure about every item, and gives no usable severity."""
 
     def complete(self, request):
         response = super().complete(request)
-        if request.model.startswith("first") and '"findings"' in request.messages[-1].content:
+        if request.model.startswith("first") and "findings" in data(request):
             unsure = {"verdict": "unsure", "reasoning": "Not enough code.", "cited_lines": []}
             return replace(response, text=json.dumps(unsure))
         return response
@@ -218,12 +337,70 @@ def test_a_second_model_decides_what_the_first_leaves_unsure(database, tmp_path,
     assert {(v.verdict, v.model) for v in result.verdicts.values()} == {
         ("true_positive", f"{models[1]}-fake")
     }
-    verdict_requests = [r for r in provider.requests if '"findings"' in r.messages[-1].content]
-    assert [r.model for r in verdict_requests] == list(models) * ITEMS
+    assert {s.model for s in result.severities.values()} == {f"{models[1]}-fake"}
+    checks = [r for r in provider.requests if VERDICT_PROMPT in r.messages[0].content]
+    assert [r.model for r in checks] == list(models) * ITEMS
+
+
+def test_an_evaluation_run_saves_v31_metrics_too(database, tmp_path, scan, models):
+    class WithV31(Judge):
+        def complete(self, request):
+            response = super().complete(request)
+            if "cvss_v31" in data(request):
+                reply = json.loads(response.text)
+                v31 = dict(AV="N", AC="L", PR="N", UI="N", S="U", C="H", I="H", A="H")
+                reply["cvss_v31"] = {
+                    m: {"value": v, "justification": "Why."} for m, v in v31.items()
+                }
+                return replace(response, text=json.dumps(reply))
+            return response
+
+    result = run(database, tmp_path, scan, models[:1], provider=WithV31(), cvss_v31=True)
+
+    assert {r["cvss_v31_vector"] for r in saved(database, result.run.id)} == {
+        "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"
+    }
+
+
+def test_a_queued_run_is_loaded_and_run_by_its_job(database, tmp_path, scan, models):
+    run_, job_id = queue_triage(database, scan, Decimal("1.00"), models[:1])
+    job = PostgresJobQueue(database).claim(["triage"])
+
+    loaded = load_run(database, job.payload["triage_run_id"])
+    result = run_triage(
+        database,
+        loaded,
+        data_dir=tmp_path,
+        providers={"fake": Judge()},
+        catalog=catalog(*models),
+        job_id=job.id,
+    )
+
+    assert (job.id, loaded) == (job_id, run_)
+    assert result.run.status == "finished" and len(result.severities) == ITEMS
+    with psycopg.connect(database) as conn:
+        jobs = conn.execute(
+            "SELECT DISTINCT job_id::text FROM llm_calls WHERE triage_run_id = %s", (run_.id,)
+        ).fetchall()
+    assert jobs == [(job_id,)]
+
+
+def test_a_queued_run_whose_checkout_is_gone_fails(database, tmp_path, scan, models):
+    run_, _ = queue_triage(database, scan, Decimal("1.00"), models[:1])
+
+    with pytest.raises(FileNotFoundError):
+        run_triage(
+            database,
+            run_,
+            data_dir=tmp_path / "elsewhere",
+            providers={"fake": Judge()},
+            catalog=catalog(*models),
+        )
+    assert row(database, run_.id)["status"] == "failed"
 
 
 @pytest.mark.parametrize(
-    ("scan_id", "budget", "models", "error"),
+    ("scan_id", "budget", "models_", "error"),
     [
         (None, "1.00", ["first", "second", "third"], ValueError),
         (None, "1.00", ["first", "first"], ValueError),
@@ -232,9 +409,9 @@ def test_a_second_model_decides_what_the_first_leaves_unsure(database, tmp_path,
         (str(uuid.uuid4()), "1.00", ["first"], LookupError),
     ],
 )
-def test_start_run_refuses_what_it_cannot_run(database, scan, scan_id, budget, models, error):
+def test_start_run_refuses_what_it_cannot_run(database, scan, scan_id, budget, models_, error):
     with pytest.raises(error):
-        start_run(database, scan_id or scan, Decimal(budget), models)
+        start_run(database, scan_id or scan, Decimal(budget), models_)
 
 
 def test_a_scan_that_has_not_ended_is_not_triaged(database, scan):
@@ -288,6 +465,7 @@ def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_
     with out.open(encoding="utf-8", newline="") as handle:
         rows = list(csv.DictReader(handle))
     assert {r["item_id"] for r in rows} == set(result.verdicts)
+    assert {r["cvss_v4_level"] for r in rows} == {"critical"}
     assert all(r["llm_calls"] and r["cited_lines"] for r in rows)
     with psycopg.connect(database) as conn:
         fingerprints = dict(
@@ -340,7 +518,7 @@ def test_the_tools_mask_every_flagged_finding_of_the_scan(
             values = json.loads(request.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0])[
                 "values"
             ]
-            if "findings" in values:
+            if "findings" in values and "verdict" not in values:
                 reply = {"tool": "read_file", "path": LAB, "start_line": 45, "end_line": 47}
             elif "tool_result" in values:
                 cited = [{"file": LAB, "start_line": 57, "end_line": 57}]
@@ -366,7 +544,7 @@ def test_effort_reaches_every_call_and_the_cost_is_written_after_each_item(
 ):
     costs = []
 
-    def watch(item, verdict):
+    def watch(item, verdict, severity):
         with psycopg.connect(database) as conn:
             costs.append(
                 conn.execute(
@@ -395,3 +573,88 @@ def test_the_command_says_when_there_is_no_such_scan(database, monkeypatch, caps
 
     assert main([missing]) == 1
     assert f"no scan {missing}" in capsys.readouterr().err
+
+
+class CutsOffTheCheckOf(Judge):
+    """Cuts off every answer of the check for the item on line 7, as max_tokens would."""
+
+    def complete(self, request):
+        response = super().complete(request)
+        values = data(request)
+        if "verdict" not in values and values.get("findings", [{}])[0].get("lines", "").startswith(
+            "7-"
+        ):
+            return replace(response, text="{", stop_reason=StopReason.MAX_TOKENS)
+        return response
+
+
+def test_an_item_no_model_answered_is_left_for_the_next_run(database, tmp_path, scan, models):
+    """A cut-off answer isn't cached, so the next run gets a real verdict for it."""
+    first = run(database, tmp_path, scan, models[:1], provider=CutsOffTheCheckOf())
+    second = run(database, tmp_path, scan, models[:1])
+
+    (left,) = set(first.verdicts) - set(first.severities)
+    assert first.verdicts[left].answered is False
+    assert len(saved(database, first.run.id)) == ITEMS - 1
+    assert set(second.severities) == {left} and second.verdicts[left].answered
+
+
+def test_a_queued_run_and_its_job_are_recorded_together(database, scan, models, monkeypatch):
+    monkeypatch.setattr(run_module, "INSERT_JOB", "INSERT INTO jobs (nothing) VALUES (%s, %s)")
+
+    with pytest.raises(psycopg.errors.UndefinedColumn):
+        queue_triage(database, scan, Decimal("1.00"), models[:1])
+
+    with psycopg.connect(database) as conn:
+        count = conn.execute(
+            "SELECT count(*) FROM triage_runs WHERE scan_id = %s", (scan,)
+        ).fetchone()[0]
+    assert count == 0
+
+
+def test_a_scan_another_run_is_triaging_is_refused(database, tmp_path, scan, models):
+    with psycopg.connect(database, autocommit=True) as other:
+        other.execute("SELECT pg_advisory_lock(hashtextextended(%s, 491))", (scan,))
+        with pytest.raises(ScanBusy, match="another triage run"):
+            run(database, tmp_path, scan, models[:1])
+
+    with psycopg.connect(database) as conn:
+        status, error = conn.execute(
+            "SELECT status, error FROM triage_runs WHERE scan_id = %s", (scan,)
+        ).fetchone()
+    assert status == "failed" and error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_ends_the_runs_of_the_scan_whose_process_died(database, tmp_path, scan, models):
+    """A killed python -m app.triage stays running, until the next run of the scan."""
+    dead = start_run(database, scan, Decimal("1.00"), models[:1])
+    queued, _ = queue_triage(database, scan, Decimal("1.00"), models[:1])
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "INSERT INTO llm_calls (provider, model, messages, cache_key, max_tokens, cost_usd,"
+            " triage_run_id) VALUES ('fake', 'm', '[]', 'k-dead', 100, 0.0123, %s)",
+            (dead.id,),
+        )
+
+    run(database, tmp_path, scan, models[:1])
+
+    assert (row(database, dead.id)["status"], row(database, dead.id)["error"]) == (
+        "failed",
+        "interrupted",
+    )
+    assert row(database, dead.id)["cost_usd"] == Decimal("0.0123")
+    assert row(database, queued.id)["status"] == "running"
+
+
+def test_a_verdict_and_its_links_are_saved_together(database, tmp_path, scan, models):
+    """Requirement N3: a verdict is never saved without its calls."""
+    result = run(database, tmp_path, scan, models[:1])
+    item = result.items[0]
+    verdict = replace(result.verdicts[item.item_id], llm_calls=[str(uuid.uuid4())])
+    severity = result.severities[item.item_id]
+    before = len(saved(database, result.run.id))
+
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        save_verdict(database, result.run.id, item, verdict, severity)
+
+    assert len(saved(database, result.run.id)) == before

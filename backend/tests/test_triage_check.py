@@ -25,7 +25,7 @@ from app.llm.templates import is_data_block
 from app.llm.types import StopReason
 from app.runner import SarifValidator
 from app.runner.runner import PluginRun
-from app.triage.check import MAX_TOOL_CALLS, FalsePositiveCheck, dsml_calls
+from app.triage.check import MAX_TOOL_CALLS, FalsePositiveCheck, dsml_calls, read_reply
 from app.triage.tools import AgentTools
 
 FIXTURE = Path(__file__).parent / "adapter_fixture"
@@ -426,6 +426,22 @@ def test_cited_lines_that_are_not_in_the_checkout_are_dropped(query):
     result = check.check(collector.item("f5", [query], REPO))
 
     assert result.cited_lines == [Lines(LAB, 52, 57), Lines(LAB, 57, 57)]
+
+
+@pytest.mark.parametrize(
+    ("text", "read"),
+    [
+        ('{"cvss_v4": {"AV": {"value": "N", "justification": "j"}', True),
+        ('{"verdict": "unsure", "reasoning": "r", "cited_lines": [{"file": "a"}]', True),
+        ('{"verdict": "unsure", "reasoning": "r", "cited_lines": [{"file": "a"}', False),
+        ('{"verdict": "unsure", "reasoning": "r",}', False),
+        ('{"verdict": "unsure", "reasoning": "r", "cited_lines": [{"file": "a"}}', False),
+        ('{"cited_lines": [{"file": "a"', False),
+        ('The verdict is {"verdict": "unsure"}', False),
+    ],
+)
+def test_only_closing_braces_missing_at_the_end_are_added(text, read):
+    assert (read_reply(text) is not None) is read
 
 
 def test_a_json_answer_in_a_code_fence_is_read(query):

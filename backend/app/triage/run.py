@@ -1,19 +1,21 @@
-"""A triage run of one scan: grouping and the false-positive check, both charged to the run's
-budget (T3.3, docs/interfaces.md, Triage API, Entry point).
+"""A triage run of one scan: grouping, the false-positive check and the score step, all charged
+to the run's budget (T3.3 and T3.4, docs/interfaces.md, Triage API, Entry point).
 
-triage_scan() records the run in triage_runs before anything else. Every LLM call of the run
-goes through one LLMClient with the run's Budget and ID, so each of its rows in llm_calls has
-the run's triage_run_id, and the run's cost is the sum of their cost_usd (requirement N1). The
-scan is grouped first, unless it was grouped before: the rules, text similarity and the LLM
-step, with the run's models and the tree-sitter lookup on the checkout. Then the
-false-positive check decides each triage item.
+A run is recorded in triage_runs before anything else, by triage_scan() for the command line or
+by queue_triage() together with the triage job that the worker runs. Every LLM call of the run
+goes through one LLMClient with the run's Budget and ID, so each of its rows in llm_calls has the
+run's triage_run_id, and the run's cost is the sum of their cost_usd (requirement N1). The scan
+is grouped first, unless it was grouped before: the rules, text similarity and the LLM step,
+with the run's models and the tree-sitter lookup on the checkout. Then each item that no earlier
+run decided is checked and scored, and its verdict is saved with its severity and the calls
+behind both in one transaction (requirement N3). An item that no model gave an answer for, or
+that the score step gives no severity, is left for the next run.
 
-The run stops at the first call its budget can't cover, as stopped_at_budget. A provider error
-stops it as failed, with the error, also one while grouping, which then saves no groups, and
-any other error does too and is raised again. Verdicts aren't saved until the score step
-(T3.4), so a new run checks every item again, and pays only for the calls that the cache
-doesn't have. The run's cost is written after each item, so a client can follow it, and when it
-ends.
+The run stops at the first call its budget can't cover, as stopped_at_budget: the items it
+saved keep their verdicts, and the next run triages the rest. A provider error stops it as
+failed, with the error, also one while grouping, which then saves no groups, and so does any
+other error, which is raised again. Its cost is written after each item, so a client can follow
+it, and when it ends.
 """
 
 from collections.abc import Callable, Mapping, Sequence
@@ -22,6 +24,7 @@ from decimal import Decimal
 from pathlib import Path
 
 import psycopg
+from psycopg.types.json import Jsonb
 
 from app.checkout import CheckoutReader
 from app.context.functions import TreeSitterFunctionLookup
@@ -36,7 +39,9 @@ from app.llm.catalog import Catalog, load_catalog
 from app.llm.client import LLMClient, providers_from_env
 from app.llm.postgres import PostgresCallStore
 from app.llm.provider import LLMProvider, ProviderError
+from app.store.jobs import INSERT_JOB
 from app.triage.check import FalsePositiveCheck, Verdict
+from app.triage.severity import Severity, SeverityScore
 from app.triage.tools import AgentTools
 
 BUDGET_PER_FINDING = Decimal("0.02")
@@ -52,7 +57,55 @@ VALUES (%(scan_id)s, %(model)s, %(second_model)s, %(budget_usd)s)
 RETURNING id::text
 """
 
+# One run of a scan at a time: a session lock on the scan, held until the run ends, so a second
+# run doesn't pay for the same items, and a run whose process died releases it.
+LOCK_SCAN = "SELECT pg_try_advisory_lock(hashtextextended(%(scan_id)s, 491))"
+
+# With the scan's lock held, a running run of the scan with no queued or running job is one
+# whose process died, such as a python -m app.triage that was killed.
+INTERRUPTED_RUNS = """
+UPDATE triage_runs t
+SET status = 'failed', error = 'interrupted', finished_at = now(),
+    cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = t.id)
+WHERE t.scan_id = %(scan_id)s AND t.status = 'running' AND t.id <> %(run_id)s
+    AND NOT EXISTS (
+        SELECT 1 FROM jobs j
+        WHERE j.payload ->> 'triage_run_id' = t.id::text AND j.status IN ('queued', 'running')
+    )
+"""
+
 RUN_COST = "(SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)"
+
+SELECT_RUN = """
+SELECT id::text, scan_id::text, model, second_model, budget_usd, status, cost_usd, error
+FROM triage_runs WHERE id = %(id)s
+"""
+
+# The items an earlier run of the scan decided, by finding or group ID.
+DECIDED = """
+SELECT coalesce(v.group_id, v.finding_id)::text
+FROM verdicts v JOIN triage_runs t ON t.id = v.triage_run_id
+WHERE t.scan_id = %(scan_id)s
+"""
+
+INSERT_VERDICT = """
+INSERT INTO verdicts (
+    triage_run_id, finding_id, group_id, verdict, reasoning, cited_lines, injection_suspected,
+    injection_lines, model_version, cvss_v4_vector, cvss_v4_score, cvss_v4_level,
+    cvss_v4_justifications, cvss_v31_vector, cvss_v31_score, cvss_v31_level,
+    cvss_v31_justifications
+) VALUES (
+    %(run)s, %(finding)s, %(group)s, %(verdict)s, %(reasoning)s, %(cited)s, %(suspected)s,
+    %(injection)s, %(model)s, %(v4_vector)s, %(v4_score)s, %(v4_level)s, %(v4_why)s,
+    %(v31_vector)s, %(v31_score)s, %(v31_level)s, %(v31_why)s
+)
+RETURNING id::text
+"""
+
+INSERT_CALL = """
+INSERT INTO verdict_llm_calls (verdict_id, llm_call_id, role) VALUES (%s, %s, %s)
+ON CONFLICT DO NOTHING
+"""
 
 UPDATE_COST = f"UPDATE triage_runs SET cost_usd = {RUN_COST} WHERE id = %(id)s RETURNING cost_usd"
 
@@ -62,6 +115,10 @@ SET status = %(status)s, error = %(error)s, cost_usd = {RUN_COST}, finished_at =
 WHERE id = %(id)s AND status = 'running'
 RETURNING cost_usd
 """
+
+
+class ScanBusy(ValueError):
+    """Another triage run of the scan is running."""
 
 
 @dataclass(frozen=True)
@@ -85,6 +142,10 @@ class TriageResult:
     """Every item of the scan, also the ones the run didn't get to."""
     verdicts: dict[str, Verdict]
     """The verdict of each item the run checked, by item ID."""
+    severities: dict[str, Severity]
+    """The severity of each item the run scored, by item ID. An item with both was saved."""
+    decided_before: set[str]
+    """The items an earlier run had decided, which this one skipped."""
     groups: list[Group] | None
     """The groups the run made, or None when the scan was grouped before."""
 
@@ -136,6 +197,26 @@ def check_scan(conn: psycopg.Connection, scan_id: str) -> None:
         )
 
 
+def load_run(conninfo: str, run_id: str) -> TriageRun:
+    with psycopg.connect(conninfo) as conn:
+        row = conn.execute(SELECT_RUN, {"id": run_id}).fetchone()
+    if row is None:
+        raise LookupError(f"no triage run {run_id}")
+    return TriageRun(*row)
+
+
+def queue_triage(
+    conninfo: str, scan_id: str, budget_usd: Decimal, models: Sequence[str]
+) -> tuple[TriageRun, str]:
+    """Records a running triage run of the scan and the triage job that runs it in one
+    transaction, so a run never waits for a job that isn't there, and returns both. The checks
+    are those of insert_run()."""
+    with psycopg.connect(conninfo) as conn:
+        run = insert_run(conn, scan_id, budget_usd, models)
+        job = conn.execute(INSERT_JOB, ("triage", Jsonb({"triage_run_id": run.id}))).fetchone()
+    return run, str(job[0])
+
+
 def triage_scan(
     conninfo: str,
     scan_id: str,
@@ -146,20 +227,156 @@ def triage_scan(
     providers: Mapping[str, LLMProvider] | None = None,
     catalog: Catalog | None = None,
     effort: str | None = None,
-    job_id: str | None = None,
-    progress: Callable[[TriageItem, Verdict], None] | None = None,
+    cvss_v31: bool = False,
+    progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
 ) -> TriageResult:
-    """Groups the scan, unless it was grouped before, and checks each of its items, within
-    budget_usd. The scan's checkout is in data_dir/scans/<scan ID>/src, where the worker keeps
-    it. Without providers, the ones whose API keys are set are used. progress, if given, gets
-    each item with its verdict as soon as it is decided.
-
-    Raises before it records a run as check_scan() does, and when the checkout is gone or a
+    """Records a triage run of the scan within budget_usd and runs it with run_triage().
+    Raises before it records the run as check_scan() does, and when the checkout is gone or a
     model is unknown or has no provider."""
     with psycopg.connect(conninfo) as conn:
         check_scan(conn, scan_id)
     catalog = catalog if catalog is not None else load_catalog()
     providers = providers if providers is not None else providers_from_env(catalog)
+    _check_setup(scan_id, models, data_dir, providers, catalog)
+    run = start_run(conninfo, scan_id, budget_usd, models)
+    return run_triage(
+        conninfo,
+        run,
+        data_dir=data_dir,
+        providers=providers,
+        catalog=catalog,
+        effort=effort,
+        cvss_v31=cvss_v31,
+        progress=progress,
+    )
+
+
+def run_triage(
+    conninfo: str,
+    run: TriageRun,
+    *,
+    data_dir: Path,
+    providers: Mapping[str, LLMProvider] | None = None,
+    catalog: Catalog | None = None,
+    effort: str | None = None,
+    job_id: str | None = None,
+    cvss_v31: bool = False,
+    progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
+) -> TriageResult:
+    """Groups the run's scan, unless it was grouped before, and checks and scores each item
+    that no earlier run decided, saving each verdict with its severity. The scan's checkout is
+    in data_dir/scans/<scan ID>/src, where the worker keeps it. Without providers, the ones
+    whose API keys are set are used. cvss_v31 asks for v3.1 metrics too, for evaluation runs.
+    progress, if given, gets each item with its verdict and severity as soon as it is done."""
+    models = [model for model in (run.model, run.second_model) if model]
+    scan_id = run.scan_id
+    items: list[TriageItem] = []
+    verdicts: dict[str, Verdict] = {}
+    severities: dict[str, Severity] = {}
+    decided: set[str] = set()
+    groups: list[Group] | None = None
+    status, error = "finished", None
+    lock = psycopg.connect(conninfo, autocommit=True)
+    try:
+        try:
+            if not lock.execute(LOCK_SCAN, {"scan_id": scan_id}).fetchone()[0]:
+                raise ScanBusy(f"another triage run of scan {scan_id} is running")
+            lock.execute(INTERRUPTED_RUNS, {"scan_id": scan_id, "run_id": run.id})
+            catalog = catalog if catalog is not None else load_catalog()
+            providers = providers if providers is not None else providers_from_env(catalog)
+            _check_setup(scan_id, models, data_dir, providers, catalog)
+            store = PostgresCallStore(conninfo)
+            client = LLMClient(
+                providers,
+                catalog,
+                Budget(run.budget_usd),
+                store,
+                store,
+                job_id=job_id,
+                triage_run_id=run.id,
+            )
+            reader = CheckoutReader(Path(data_dir) / "scans" / scan_id / "src")
+            lookup = TreeSitterFunctionLookup(reader)
+            with psycopg.connect(conninfo) as conn:
+                grouped = conn.execute(ALREADY_GROUPED, {"scan_id": scan_id}).fetchone()[0]
+                decided = {row[0] for row in conn.execute(DECIDED, {"scan_id": scan_id})}
+            if not grouped:
+                ask = LLMStep(client, run.model, run.second_model, lookup, effort=effort)
+                steps = [SimilarityStep(lookup), ask]
+                groups = group_scan(conninfo, scan_id, lookup, steps, triage_run_id=run.id)
+            items = scan_items(conninfo, scan_id, ContextCollector(reader, lookup=lookup))
+            tools = AgentTools(reader, scan_flagged(conninfo, scan_id))
+            check = FalsePositiveCheck(client, tools, models, effort=effort)
+            score = SeverityScore(client, tools, models, effort=effort, cvss_v31=cvss_v31)
+            for item in items:
+                if item.item_id in decided:
+                    continue
+                verdict = verdicts[item.item_id] = check.check(item)
+                # An item no model answered is left for the next run, unscored, since its unsure is
+                # the check's own and a cut-off answer, unlike a whole one, isn't cached.
+                severity = score.score(item, verdict) if verdict.answered else None
+                if severity is not None:
+                    severities[item.item_id] = severity
+                    save_verdict(conninfo, run.id, item, verdict, severity)
+                _update_cost(conninfo, run.id)
+                if progress is not None:
+                    progress(item, verdict, severity)
+        except BudgetExceeded:
+            status = "stopped_at_budget"
+        except ProviderError as stopped:
+            status, error = "failed", f"{type(stopped).__name__}: {stopped}"
+        except BaseException as failed:
+            _finish(conninfo, run, "failed", f"{type(failed).__name__}: {failed}")
+            raise
+        run = _finish(conninfo, run, status, error)
+    finally:
+        lock.close()
+    return TriageResult(
+        run, items, verdicts, severities, decided & {i.item_id for i in items}, groups
+    )
+
+
+def save_verdict(
+    conninfo: str, run_id: str, item: TriageItem, verdict: Verdict, severity: Severity
+) -> str:
+    """Saves the item's verdict with its severity, and links it to every call behind both, in
+    one transaction. Returns the verdict's ID."""
+    single = len(item.findings) == 1 and item.item_id == item.findings[0].finding_id
+    v31 = severity.cvss_v31
+    params = {
+        "run": run_id,
+        "finding": item.item_id if single else None,
+        "group": None if single else item.item_id,
+        "verdict": verdict.verdict,
+        "reasoning": verdict.reasoning,
+        "cited": Jsonb([_lines(c) for c in verdict.cited_lines]),
+        "suspected": verdict.injection_suspected,
+        "injection": Jsonb([_lines(c) for c in verdict.injection_lines]),
+        "model": verdict.model,
+        "v4_vector": severity.cvss_v4.vector,
+        "v4_score": severity.cvss_v4.score,
+        "v4_level": severity.cvss_v4.level,
+        "v4_why": Jsonb(severity.cvss_v4.justifications),
+        "v31_vector": v31.vector if v31 else None,
+        "v31_score": v31.score if v31 else None,
+        "v31_level": v31.level if v31 else None,
+        "v31_why": Jsonb(v31.justifications) if v31 else None,
+    }
+    with psycopg.connect(conninfo) as conn:
+        verdict_id = conn.execute(INSERT_VERDICT, params).fetchone()[0]
+        for role, calls in (("verdict", verdict.llm_calls), ("severity", severity.llm_calls)):
+            for call_id in calls:
+                conn.execute(INSERT_CALL, (verdict_id, call_id, role))
+    return verdict_id
+
+
+def _check_setup(
+    scan_id: str,
+    models: Sequence[str],
+    data_dir: Path,
+    providers: Mapping[str, LLMProvider],
+    catalog: Catalog,
+) -> None:
     for model in models:
         provider = catalog.get(model).provider
         if provider not in providers:
@@ -168,46 +385,9 @@ def triage_scan(
     if not checkout.is_dir():
         raise FileNotFoundError(f"the checkout of scan {scan_id} is gone, no {checkout}")
 
-    run = start_run(conninfo, scan_id, budget_usd, models)
-    store = PostgresCallStore(conninfo)
-    client = LLMClient(
-        providers,
-        catalog,
-        Budget(budget_usd),
-        store,
-        store,
-        job_id=job_id,
-        triage_run_id=run.id,
-    )
-    reader = CheckoutReader(checkout)
-    lookup = TreeSitterFunctionLookup(reader)
-    items: list[TriageItem] = []
-    verdicts: dict[str, Verdict] = {}
-    groups: list[Group] | None = None
-    status, error = "finished", None
-    try:
-        with psycopg.connect(conninfo) as conn:
-            grouped = conn.execute(ALREADY_GROUPED, {"scan_id": scan_id}).fetchone()[0]
-        if not grouped:
-            ask = LLMStep(client, run.model, run.second_model, lookup, effort=effort)
-            steps = [SimilarityStep(lookup), ask]
-            groups = group_scan(conninfo, scan_id, lookup, steps, triage_run_id=run.id)
-        items = scan_items(conninfo, scan_id, ContextCollector(reader, lookup=lookup))
-        tools = AgentTools(reader, scan_flagged(conninfo, scan_id))
-        check = FalsePositiveCheck(client, tools, models, effort=effort)
-        for item in items:
-            verdicts[item.item_id] = check.check(item)
-            _update_cost(conninfo, run.id)
-            if progress is not None:
-                progress(item, verdicts[item.item_id])
-    except BudgetExceeded:
-        status = "stopped_at_budget"
-    except ProviderError as stopped:
-        status, error = "failed", f"{type(stopped).__name__}: {stopped}"
-    except BaseException as failed:
-        _finish(conninfo, run, "failed", f"{type(failed).__name__}: {failed}")
-        raise
-    return TriageResult(_finish(conninfo, run, status, error), items, verdicts, groups)
+
+def _lines(lines) -> dict:
+    return {"file": lines.file, "start_line": lines.start_line, "end_line": lines.end_line}
 
 
 def _update_cost(conninfo: str, run_id: str) -> None:

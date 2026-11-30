@@ -43,6 +43,13 @@ UPDATE scans SET status = 'failed', error = 'interrupted', finished_at = now()
 WHERE id = %(id)s AND status IN ('queued', 'running')
 """
 
+# A triage run's cost is the sum of its calls, as when it ends (app.triage.run).
+INTERRUPTED_TRIAGE_RUN = """
+UPDATE triage_runs SET status = 'failed', error = 'interrupted', finished_at = now(),
+    cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)
+WHERE id = %(id)s AND status = 'running'
+"""
+
 INTERRUPTED_RUNS = """
 UPDATE analyzer_runs SET status = 'failed', reason = 'interrupted', finished_at = now()
 WHERE scan_id = %(id)s AND status IN ('pending', 'building', 'running')
@@ -87,13 +94,15 @@ class PostgresJobQueue:
 
     def recover_interrupted(self) -> list[str]:
         """For a worker that is starting: every job still running was interrupted. Marks it
-        failed, with its scan and the scan's unfinished plug-in runs, and returns the IDs of
-        those scans so their leftover containers can be removed."""
+        failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
+        and returns the IDs of those scans so their leftover containers can be removed."""
         scan_ids = []
         with psycopg.connect(self._conninfo) as conn:
             for kind, payload in conn.execute(INTERRUPTED_JOBS).fetchall():
                 if kind == "scan" and payload.get("scan_id"):
                     scan_ids.append(payload["scan_id"])
+                elif kind == "triage" and payload.get("triage_run_id"):
+                    conn.execute(INTERRUPTED_TRIAGE_RUN, {"id": payload["triage_run_id"]})
             for scan_id in scan_ids:
                 conn.execute(INTERRUPTED_SCAN, {"id": scan_id})
                 conn.execute(INTERRUPTED_RUNS, {"id": scan_id})
