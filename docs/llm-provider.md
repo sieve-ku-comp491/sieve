@@ -39,6 +39,7 @@ client = LLMClient(
     call_log=store,
     cache=store,
     job_id=job_id,
+    triage_run_id=triage_run_id,
 )
 response = client.ask(
     load_template("fp_check"),  # app/llm/prompts/fp_check.md, which T3.3 adds
@@ -113,12 +114,13 @@ Only complete answers with text are cached. A refusal, a cut-off or empty answer
 
 ## Call log
 
-Every call is a row in `llm_calls`, including cache hits and failed calls (N3). If the row can't be written, for example because the database is down, `ask` still returns the answer or raises the call's own `ProviderError`, and the whole record goes to the error log, so a paid answer is never lost. The findings store's migrations create the table (`app/store/migrations/0002_llm_calls.sql`), and `PostgresCallStore.create_table()` runs them. `job_id` references `jobs`, so a call can only name a job that exists.
+Every call is a row in `llm_calls`, including cache hits and failed calls (N3). If the row can't be written, for example because the database is down, `ask` still returns the answer or raises the call's own `ProviderError`, and the whole record goes to the error log, so a paid answer is never lost. The findings store's migrations create the table (`app/store/migrations/0002_llm_calls.sql`), and `PostgresCallStore.create_table()` runs them. `job_id` references `jobs` and `triage_run_id` references `triage_runs`, so a call can only name a job and a run that exist.
 
 | Column | Contents |
 |---|---|
 | `id` | the call's id, returned as `response.call_id` |
 | `job_id` | the job the call was made for |
+| `triage_run_id` | the triage run the call was charged to, so the run's cost is the sum of its calls |
 | `provider`, `model` | the provider and the model that was asked |
 | `model_version` | the exact model that answered, as the API reports it, such as a dated snapshot or a fallback model |
 | `template_name`, `template_version` | the prompt template and the hash of its file |

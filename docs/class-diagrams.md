@@ -313,6 +313,7 @@ classDiagram
   class LLMClient {
     +providers: dict
     +job_id: str
+    +triage_run_id: str
     +build_request(template: PromptTemplate, values: dict, code: list~CodeBlock~, model: str, max_tokens: int, effort: str, history: list~Message~) LLMRequest
     +ask(template: PromptTemplate, values: dict, code: list~CodeBlock~, model: str, max_tokens: int, effort: str, history: list~Message~) LLMResponse
   }
@@ -398,6 +399,7 @@ classDiagram
   class CallRecord {
     +id: str
     +job_id: str
+    +triage_run_id: str
     +provider: str
     +model: str
     +model_version: str
