@@ -45,6 +45,14 @@ export function postJson(path, body) {
   })
 }
 
+export function patchJson(path, body) {
+  return request(path, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify(body),
+  })
+}
+
 // Reads path, and reads it again after reload(). While a new path loads, data
 // is null; while the same path reloads, the old data stays on screen, and it
 // also stays when that reload fails, next to the error, so a page that reads
