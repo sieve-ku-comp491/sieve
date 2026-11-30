@@ -12,11 +12,12 @@ markup instead, DSML, because the request declares no tools: 144 of its 265 repl
 scan were DSML calls. Those are read too, with the fullwidth bars DeepSeek writes. A reply runs
 the calls it starts with, and whatever it says after them is dropped: on the Python Benchmark,
 deepseek-flash often went on with a tool result it made up. A call that the model only quotes
-after other text, such as markup from the scanned code, runs nothing. Every call is run, within
-the limit. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a
-data block the model made up, gets one more turn that says so, since the same prompt would
-only bring the same reply back from the cache. An empty reply gets no such turn, since an API
-such as Anthropic's refuses an assistant message without text.
+after other text, such as markup from the scanned code, runs nothing, and so does a call in a
+Markdown code fence with text after the fence. Every call is run, within the limit. An answer,
+unlike a call, has to be the whole reply. A reply that is neither, such as a data block the
+model made up, gets one more turn that says so, since the same prompt would only bring the same
+reply back from the cache. That turn doesn't count against the limit. An empty reply gets no
+such turn, since an API such as Anthropic's refuses an assistant message without text.
 
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
