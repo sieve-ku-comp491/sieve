@@ -29,8 +29,9 @@ From `backend/`, with the virtual environment from the README:
     python -m app.eval findings --help             # analyzer SARIF files as a findings CSV
     python -m app.eval metrics --help              # the metric scripts
     python -m app.eval pilot --help                # the pilot triage, see below
+    python -m app.eval duplicates --help           # the sample for the duplicate labels, see below
 
-Everything the commands write goes to `eval-data/` in the repository root, which is in .gitignore, except `cves`, which rewrites the committed `backend/app/eval/cves.csv` unless `--out` names another file. Set `SIEVE_EVAL_DIR` to use another folder. `fetch` checks out each source without history, about 350 MB in all, most of it the Java Benchmark, and doesn't download a source that is already at its commit. It always leaves the folder exactly as the commit has it: after a pin changes, the files that only the old version had are removed, and files changed or added by hand are restored or removed. `expected`, `neutral` and `cves` stop and say to run `fetch` when a source isn't checked out at its pinned commit, so their output never records a commit that the files don't match. `cves` waits 6.5 seconds between NVD requests, as the NVD allows without an API key, so it takes about 13 minutes. With `NVD_API_KEY` set, it waits 0.7 seconds.
+Everything the commands write goes to `eval-data/` in the repository root, which is in .gitignore, except `cves`, which rewrites the committed `backend/app/eval/cves.csv` unless `--out` names another file, and `duplicates`, which writes to the committed `backend/app/eval/data/dedup/` unless `--out` names another folder. Set `SIEVE_EVAL_DIR` to use another folder. `fetch` checks out each source without history, about 350 MB in all, most of it the Java Benchmark, and doesn't download a source that is already at its commit. It always leaves the folder exactly as the commit has it: after a pin changes, the files that only the old version had are removed, and files changed or added by hand are restored or removed. `expected`, `neutral` and `cves` stop and say to run `fetch` when a source isn't checked out at its pinned commit, so their output never records a commit that the files don't match. `cves` waits 6.5 seconds between NVD requests, as the NVD allows without an API key, so it takes about 13 minutes. With `NVD_API_KEY` set, it waits 0.7 seconds.
 
 ## Expected results
 
@@ -146,7 +147,9 @@ Related CWEs are in `RELATED_CWES` in `backend/app/cwe.py`, for example CWE-77 a
 
     python -m app.eval metrics dedup --labeled <groups.csv> --predicted <groups.csv>
 
-Both files have `finding_id` and `group`, with an empty group for a finding on its own. `python -m app.dedup csv <scan ID> --out groups.csv` writes Sieve's groups of a scan in this form. Merges are counted over pairs of findings: precision is the share of the pairs Sieve merged that the labels also merge, and recall the share of labeled pairs that Sieve merged. Target precision at least 0.9. The labeled groups come from T6.3, and DefectDojo's rule-based deduplication is the baseline.
+Both files have `finding_id` and `group`, with an empty group for a finding on its own. `python -m app.dedup csv <scan ID> --out groups.csv` writes Sieve's groups of a scan in this form. Merges are counted over pairs of findings: precision is the share of the pairs Sieve merged that the labels also merge, and recall the share of labeled pairs that Sieve merged. Target precision at least 0.9. The labeled groups come from T6.3, see Duplicate labels below, and DefectDojo's rule-based deduplication is the baseline.
+
+The labels of T6.3 cover a sample of each scan, while Sieve's file has every finding. With `--sample`, the metric keeps only the predicted groups of labeled findings, so only pairs of two labeled findings count, and `unlabeled_findings` says how many predicted findings it left out. `--stratum multi` or `--stratum single` scores one stratum of the labels on its own.
 
 ### Severity (requirement F4, test 4)
 
@@ -358,10 +361,102 @@ The US$0.01 for the check is four times deepseek-flash's mean cost at peak price
 
 `pilot sample` prints each tool's number of findings and each Benchmark's number of findings that flag a case. For T6.4, 4,766 Java findings and 586 Python findings flag a case, 5,352 of the 13,389 in all, so the whole triage of both Benchmarks has a limit of US$107.04, and the false-positive check of those findings stays within US$53.52 of it. At the pilot's cost without tools the check would spend about US$12.60 on deepseek-flash at peak price and US$3.20 on gpt-6-luna. All 13,389 findings of the two Benchmarks would have a limit of US$267.78.
 
+## Duplicate labels
+
+T6.3 labels by hand which findings of a scan describe the same issue, so that T6.4 can measure Sieve's merges and DefectDojo's against them (requirement F3, test 4). The labels are in `backend/app/eval/data/dedup/<app>.csv`, one file per target app, and next to each is `<app>.json`, the record of the scan it was drawn from: scan ID, commit, and the tool version, rules version, image and image digest of each plug-in (N6, test 5).
+
+The groups were labeled from the code and the tools' messages only, without looking at Sieve's groups of these scans: the labeling never ran `python -m app.dedup` on them or read their groups from the database.
+
+### The scans
+
+Each app was scanned through Sieve's command line at its commit in `sources.toml`, with all plug-ins. The labels use the two code analyzers and Gitleaks of #96. The other plug-ins' findings are left out: ESLint's 3,468 on WebGoat and 1 on PyGoat. Bandit ran on Juice Shop and found nothing.
+
+| App | Scan ID | Commit | Tools | Findings of these tools |
+|---|---|---|---|---|
+| PyGoat | `2dca02d7-9844-48a9-bddf-ed4a6f6a81f1` | `2aa4cc1` | Semgrep 1.183.0, Bandit 1.9.4, Gitleaks 8.30.1 | 293 |
+| WebGoat | `a758e8bc-6c51-444f-90e7-d23decb936c9` | `7e198f3` | Semgrep 1.183.0, SpotBugs 4.10.5 with Find Security Bugs 1.14.0, Gitleaks 8.30.1 | 702 |
+| Juice Shop | `22f67373-b54c-4939-913c-ca7b9345ca4e` | `f189f52` | Semgrep 1.183.0, ESLint 10.14.0 with eslint-plugin-security 4.2.1, Gitleaks 8.30.1 | 1,681 |
+
+Semgrep ran with semgrep-rules at `16b9e6d`. The findings were exported from the findings store without their groups, as a `findings.json` with one object per finding (`finding_id`, `fingerprint`, `fingerprint_ambiguous`, `tool`, `rule_id`, `cwe`, `file`, `start_line`, `end_line` and more) and a `manifest.json` with the scan and its plug-in runs. The export is not committed, since WebGoat's alone is 46 MB, mostly ESLint snippets of minified files. Its SHA-256 is in the record.
+
+### The sample
+
+2,676 findings are too many to label carefully, so the labels cover a sample, drawn by file. Every finding of a sampled file is labeled. The files of each app fall in two strata:
+
+- multi: files where two or more of the app's three tools report. All of them are in the sample. Only these files can hold a duplicate from two tools, which is what Sieve's grouping is mostly for.
+- single: files where one tool reports. A random quarter of them is in the sample, rounded up, drawn with seed 20261130 from the sorted file names. They hold the duplicates within one tool, and they are where a merge of two findings that only look alike would show up.
+
+| App | Multi files (findings) | Single files sampled (findings) | Findings labeled |
+|---|---|---|---|
+| PyGoat | 25 of 25 (229) | 10 of 39 (15) | 244 of 293 |
+| WebGoat | 32 of 32 (142) | 42 of 166 (118) | 260 of 702 |
+| Juice Shop | 18 of 18 (1,389) | 21 of 82 (95) | 1,484 of 1,681 |
+
+From `backend/`, with an export folder per app:
+
+    python -m app.eval duplicates pygoat --scan <folder with findings.json and manifest.json>
+
+writes `pygoat.csv` with an empty group and reason for every sampled finding, and `pygoat.json`. It refuses to overwrite a CSV, which may hold labels. To check a sample, write it to another folder with `--out` and compare the `finding_id` column: we did this for all three apps and got the committed rows and records.
+
+Because the multi stratum is complete and the single stratum is a quarter, the pooled numbers count multi files more than a random sample of the scan would. T6.4 should report each stratum with `--stratum`. For an estimate of the whole scan, weight the pair counts of the single stratum by its files over its sampled files (3.9 for PyGoat, 3.95 for WebGoat, 3.9 for Juice Shop): precision is (correct pairs in multi + weight times correct pairs in single) / (merged pairs in multi + weight times merged pairs in single), and recall the same with labeled pairs below.
+
+None of the five tools writes code flows (docs/finding-format.md), so each finding points at one place. A pair across two files could still be one issue, a source in one file and the sink in the other, but we found none in the sampled files: every labeled pair is within one file. Copies of code in two files are two issues, see below, so they are no such pair. A pair with one finding outside the sample is in neither the labels nor, with `--sample`, the predicted pairs, so it counts for neither precision nor recall.
+
+`frontend/src/assets/private/three.js`, a vendored copy of three.js, holds 1,265 of Juice Shop's 1,681 findings, 1,246 of them ESLint's `detect-object-injection`. Semgrep reports in it too, so it is a multi file and in the sample. It has 116 of Juice Shop's 172 multi pairs, all ESLint pairs within one statement and none across tools. T6.4 should report Juice Shop with and without it. To leave it out, drop its rows from the labels, for example with `grep -v ',frontend/src/assets/private/three.js,'`, and keep `--sample`.
+
+### What counts as the same issue
+
+Two findings are the same issue when they report the same weakness at the same code, so that a reviewer would file one report and one fix at that place closes both. The CWEs the tools give don't decide it: Bandit B105 (CWE-259) and Semgrep `avoid_hardcoded_config_SECRET_KEY` (CWE-489) on one `app.config["SECRET_KEY"] = "..."` are one hard-coded key. #72 tuned Sieve's rule step so that one tool's separate places stay two issues, but the labels come from the code, not from Sieve's rules.
+
+The same issue:
+
+- The same weakness at the same code, from different tools or rules. WebGoat's `SqlInjectionLesson10.java:56` has Semgrep `formatted-sql-string` and `jdbc-sqli` and SpotBugs `SQL_INJECTION_JDBC` and `SQL_NONCONSTANT_STRING_PASSED_TO_EXECUTE` on one `statement.executeQuery(query)`. Juice Shop's `routes/search.ts:23` has three Semgrep rules on one `models.sequelize.query`. Semgrep's `unrestricted-request-mapping` at a `@RequestMapping` and SpotBugs' `SPRING_CSRF_UNRESTRICTED_REQUEST_MAPPING` in the body of the same method report one weakness of one method.
+- The same rule on different lines of one statement. In PyGoat's `sql_injection_lab/app.py`, Semgrep `sql-injection-db-cursor-execute` reports 46-69 and 47-69, once for each form field in the query. In Juice Shop's `about.component.ts`, ESLint reports `feedbacks[i]` at 117, 118 and 119 of one template-string assignment.
+- The same expression reported twice in one statement, or a chain reported once per bracket. ESLint's `detect-object-injection` reports every `x[key]` with a variable key, so `products[i].name = req.__(products[i].name)` has two reports of `products[i]`, and `grid[ i ][ j ]` in three.js has one for `grid[ i ]` and one for the whole chain. Both pairs are one issue. The test of an `if` and a body of one statement without braces count as one statement, as in three.js's `if ( ! animations[ label ] ) animations[ label ] = {...}`.
+- A source and a sink of one flow, when the first finding's value reaches the second finding's call in the same function. In WebGoat's `ProfileUploadRetrieval.java`, SpotBugs `SERVLET_PARAMETER` at `request.getParameter("id")` (99) and the path traversal findings of Semgrep and SpotBugs at `new File(catPicturesDirectory, id + ".jpg")` (100-101) are one issue. So are a cookie created without HttpOnly (SpotBugs, `JWTVotesEndpoint.java:120`) and the `addCookie` of the same object (Semgrep, 121), and PyGoat's `secret = "secret123"` (Bandit B105, `sec_misconfig/app.py:98`) with the `jwt.encode` that uses it (Semgrep, 100-108).
+
+Not the same issue:
+
+- One rule matching two places. The two `set_cookie` calls in the two branches of an `if` in PyGoat's `broken_auth_lab/app.py` (64 and 66), the three `new Random()` in WebGoat's `CSRFGetFlag.java`, the SQL line of `routes/search.ts` copied into Juice Shop's `data/static/codefixes/` files, and the same password literal on three lines of `test/api/login.test.ts` and in `routes/login.ts` are all separate issues. So are the second copy of PyGoat's `secret = "secret123"` (line 115) and the first.
+- Two weaknesses at the same code. `app.run(host='0.0.0.0', debug=True)` in PyGoat has Bandit B104 with Semgrep `avoid_app_run_with_bad_host` (binding to all interfaces) and Bandit B201 with Semgrep `debug-enabled` (debug mode): two issues of two findings each. Missing HttpOnly and missing Secure on one cookie, Bandit B113 (no timeout) and the SSRF findings on one `requests.get(url)`, and SpotBugs `CRLF_INJECTION_LOGS` and the path traversal on one log call in `FileServer.java:95` are two issues each.
+- A warning on an import and the use of the module. Bandit B403 on `import pickle` and B404 on `import subprocess` are their own issues, not the same as the `pickle.loads` or `Popen` they allow. Bandit B406 or B409 and Semgrep `use-defused-xml` on the same import line are one issue.
+- Different keys or objects in one statement, such as `contour[ p ]` and `contour[ q ]` in three.js:28936, or `fileContent[key]` and `enContent[key]` in `routes/languages.ts:84`.
+
+The export has no columns, and ESLint often reports one line several times, so for Juice Shop we ran the ESLint plug-in image again, with the digest in the record, on the exported commit. All 1,540 results had the fingerprints of the scan's ESLint findings, so each could be matched to its finding with its columns. We then parsed each file with the plug-in's own TypeScript parser to find the flagged expression and the statement around it, and applied the rules above. That is how the 53 findings of the minified `dat.gui.min.js` could be told apart at all.
+
+Every row has a reason that names the file and lines it depends on. Ten findings in four groups are judgement calls, and their reasons say "Unclear" and why: the XXE parser and its use in PyGoat's `xxe_lab/app.py:57-61`, the XXE settings and the parse in WebGoat's `ChainedXmlService.java`, the redirect that SpotBugs calls a file disclosure in `OpenRedirectRealRedirect.java`, and Juice Shop's hard-coded `privateKey` with its two uses in `lib/insecurity.ts`.
+
+### The labels
+
+| App | Findings labeled | Groups | Findings in groups | Pairs, multi | Pairs, single | Pairs across tools | Pairs across files |
+|---|---|---|---|---|---|---|---|
+| PyGoat | 244 | 73 | 160 | 115 | 0 | 84 | 0 |
+| WebGoat | 260 | 56 | 133 | 93 | 13 | 71 | 0 |
+| Juice Shop | 1,484 | 134 | 297 | 172 | 21 | 11 | 0 |
+
+PyGoat's single stratum has no pair, so there it can only show wrong merges. Juice Shop has few pairs across tools: ESLint and Semgrep seldom flag the same code, and 116 of its 172 multi pairs are in three.js.
+
+`tests/test_eval_duplicates.py` checks that every row has a reason and every group two members or more, that the counts match the records, and that the dedup metric reads each file as it is: the labels scored against themselves give precision and recall 1.0. By hand, from `backend/`:
+
+    python -m app.eval metrics dedup --labeled app/eval/data/dedup/pygoat.csv --predicted app/eval/data/dedup/pygoat.csv
+
+gives 115 labeled pairs with precision and recall 1.0, WebGoat 106 and Juice Shop 193.
+
+### Joining Sieve's groups to the labels
+
+T6.4 groups these same scans, the scan IDs in the records, so `python -m app.dedup csv <scan ID>` writes the same finding IDs as the labels and nothing needs joining:
+
+    python -m app.dedup csv 2dca02d7-9844-48a9-bddf-ed4a6f6a81f1 --out sieve-pygoat.csv
+    python -m app.eval metrics dedup --labeled app/eval/data/dedup/pygoat.csv --predicted sieve-pygoat.csv --sample --stratum multi
+
+Sieve groups every finding of the scan, the left-out plug-ins' too. A group that joins two labeled findings through an unlabeled one still counts as a merge of the two.
+
+A new scan gets new finding IDs, so its groups must be joined to the labels by fingerprint. A scan of the same commit with the same plug-in versions gives the same fingerprints (N6, test 2), as the ESLint rerun above showed again. A fingerprint is unique within a scan, also when it is ambiguous. Ambiguous means that another finding of the run has the same tool, rule, file and flagged lines, and only the occurrence number, the order by line and column, tells the twins apart. In the samples, 12 of PyGoat's findings, 28 of WebGoat's and 729 of Juice Shop's are ambiguous. Twins can be in different groups: the four Gitleaks findings on the password hashes of PyGoat's `auth_failure_lab/app.py` are twins, because Gitleaks lines are masked, and each is in a group with the Bandit finding on its own line. If the commit or a plug-in version changes, a fingerprint can move to its twin. So T6.4 should join on the fingerprint, check for every row marked ambiguous that `file` and `start_line` match too, leave out the rows that don't, and report how many it left out.
+
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
-- The labeled duplicate groups and the labeled Juice Shop sample, made by hand in T6.3. The dedup metric reads the groups as they are. The Juice Shop sample is labeled per finding, with many findings in one file, while the false-positive check judges whole files, so it needs a per-finding mode, added with T6.3.
+- The labeled Juice Shop sample of #97, made by hand in T6.3. It is labeled per finding, with many findings in one file, while the false-positive check judges whole files, so it needs a per-finding mode, added with #97.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The false-positive check with the tools of #61, and the changes the pilot suggests for it: more room for deepseek-flash's thinking, a timeout per call, and a prompt that fits weak hashing, weak random and insecure cookie findings. Its cost per finding has to stay within its US$0.01 share of the budget, and the Triage API changes to one model on every finding, see The two models.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
