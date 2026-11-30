@@ -622,17 +622,78 @@ def test_a_queued_run_and_its_job_are_recorded_together(database, scan, models, 
     assert count == 0
 
 
+def queued_run(database, tmp_path, scan, models):
+    """Records a run with its job and runs it, as the worker does."""
+    queued, _ = queue_triage(database, scan, Decimal("1.00"), models[:1])
+    providers, models_catalog = {"fake": Judge()}, catalog(*models)
+    run_triage(database, queued, data_dir=tmp_path, providers=providers, catalog=models_catalog)
+    return queued
+
+
 def test_a_scan_another_run_is_triaging_is_refused(database, tmp_path, scan, models):
+    """triage_scan() records nothing then, and a queued run fails with the error."""
     with psycopg.connect(database, autocommit=True) as other:
         other.execute("SELECT pg_advisory_lock(hashtextextended(%s, 491))", (scan,))
         with pytest.raises(ScanBusy, match="another triage run"):
             run(database, tmp_path, scan, models[:1])
+        with pytest.raises(ScanBusy, match="another triage run"):
+            queued_run(database, tmp_path, scan, models)
 
     with psycopg.connect(database) as conn:
-        status, error = conn.execute(
+        ((status, error),) = conn.execute(
             "SELECT status, error FROM triage_runs WHERE scan_id = %s", (scan,)
-        ).fetchone()
+        ).fetchall()
     assert status == "failed" and error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_started_during_another_is_refused_and_the_first_goes_on(
+    database, tmp_path, scan, models
+):
+    """The second run, a queued one, finds the lock taken and ends nothing. The first run has
+    no job, so a second run that ended interrupted runs before it took the lock would end it."""
+    refused = []
+
+    def start_another(item, verdict, severity):
+        if not refused:
+            with pytest.raises(ScanBusy):
+                queued_run(database, tmp_path, scan, models)
+            refused.append(item)
+
+    first = run(database, tmp_path, scan, models[:1], progress=start_another)
+
+    assert len(refused) == 1
+    assert first.run.status == row(database, first.run.id)["status"] == "finished"
+    assert len(saved(database, first.run.id)) == ITEMS
+    with psycopg.connect(database) as conn:
+        ((error,),) = conn.execute(
+            "SELECT error FROM triage_runs WHERE scan_id = %s AND id <> %s", (scan, first.run.id)
+        ).fetchall()
+    assert error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_takes_the_scan_lock_before_it_is_recorded(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """Otherwise a run that started in between would take the lock, end the recorded run as
+    interrupted, since it has no job, and leave it ended."""
+    record, refused, started = run_module.start_run, [], []
+
+    def record_then_start_another(*args):
+        recorded = record(*args)
+        if not started:
+            started.append(recorded)
+            try:
+                run(database, tmp_path, scan, models[:1])
+            except ScanBusy as busy:
+                refused.append(busy)
+        return recorded
+
+    monkeypatch.setattr(run_module, "start_run", record_then_start_another)
+    first = run(database, tmp_path, scan, models[:1])
+
+    assert len(refused) == 1
+    assert row(database, first.run.id)["status"] == "finished"
+    assert len(saved(database, first.run.id)) == ITEMS
 
 
 def test_a_run_ends_the_runs_of_the_scan_whose_process_died(database, tmp_path, scan, models):
