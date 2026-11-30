@@ -18,6 +18,8 @@ import psycopg
 import pytest
 
 import app.triage.run as run_module
+from app.adapters import Location
+from app.adapters.gitleaks import REDACTED
 from app.dedup.llm import LLMStep
 from app.eval.metrics import read_findings
 from app.llm.catalog import Catalog, ModelInfo, Price
@@ -38,6 +40,7 @@ PRICE = Price(
     cache_write=Decimal("1.25"),
 )
 ITEMS = 5
+LAB = "dockerized_labs/sql_injection_lab/app.py"
 
 
 class Judge(FakeProvider):
@@ -151,6 +154,10 @@ def test_a_run_stops_at_its_budget_and_the_next_run_goes_on(database, tmp_path, 
     assert row(database, first.run.id)["status"] == "stopped_at_budget"
     assert second.groups is None
     assert second.run.status == "finished" and len(second.verdicts) == ITEMS
+    out = tmp_path / "stopped.csv"
+    write_verdicts(first, out)
+    with out.open(encoding="utf-8", newline="") as handle:
+        assert {r["item_id"] for r in csv.DictReader(handle)} == set(first.verdicts)
 
 
 def test_a_second_run_answers_from_the_cache(database, tmp_path, scan, models):
@@ -317,6 +324,62 @@ def test_a_provider_error_while_grouping_fails_the_run_and_saves_no_group(
     assert row(database, failed.run.id)["grouped_at"] is None
     assert grouped.run.status == "finished" and grouped.groups is not None
     assert row(database, grouped.run.id)["grouped_at"] is not None
+
+
+def test_the_tools_mask_every_flagged_finding_of_the_scan(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """The run gives the tools the scan's findings, so what they mask stays masked."""
+    secret = ("gitleaks", Location(LAB, 46, 46))
+    monkeypatch.setattr(run_module, "scan_flagged", lambda conninfo, scan_id: [secret])
+
+    class Reads(Judge):
+        """Reads lines 45 to 47 of the lab first, then calls the item a true positive."""
+
+        def complete(self, request):
+            values = json.loads(request.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0])[
+                "values"
+            ]
+            if "findings" in values:
+                reply = {"tool": "read_file", "path": LAB, "start_line": 45, "end_line": 47}
+            elif "tool_result" in values:
+                cited = [{"file": LAB, "start_line": 57, "end_line": 57}]
+                reply = {"verdict": "true_positive", "reasoning": "Real.", "cited_lines": cited}
+            else:
+                return super().complete(request)
+            self._replies = [json.dumps(reply)]
+            return FakeProvider.complete(self, request)
+
+    provider = Reads()
+    run(database, tmp_path, scan, models[:1], provider=provider)
+
+    results = [
+        r.messages[-1].content
+        for r in provider.requests
+        if "lines_in_file" in r.messages[-1].content
+    ]
+    assert results and all(REDACTED in result for result in results)
+
+
+def test_effort_reaches_every_call_and_the_cost_is_written_after_each_item(
+    database, tmp_path, scan, models
+):
+    costs = []
+
+    def watch(item, verdict):
+        with psycopg.connect(database) as conn:
+            costs.append(
+                conn.execute(
+                    "SELECT cost_usd FROM triage_runs WHERE scan_id = %s AND status = 'running'",
+                    (scan,),
+                ).fetchone()[0]
+            )
+
+    provider = Judge()
+    run(database, tmp_path, scan, models[:1], provider=provider, effort="low", progress=watch)
+
+    assert {request.effort for request in provider.requests} == {"low"}
+    assert len(costs) == ITEMS and costs[0] > 0 and costs == sorted(costs)
 
 
 def test_the_command_refuses_a_scan_id_that_is_not_one(capsys):
