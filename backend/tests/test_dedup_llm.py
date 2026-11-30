@@ -72,7 +72,7 @@ def named(findings, rule):
 
 
 def make_client(provider: FakeProvider, budget: str = "1.00") -> tuple[LLMClient, InMemoryCallLog]:
-    models = {name: ModelInfo(name, "fake", PRICE) for name in ("cheap", "strong")}
+    models = {name: ModelInfo(name, "fake", PRICE) for name in ("first", "second")}
     log = InMemoryCallLog()
     client = LLMClient(
         providers={"fake": provider},
@@ -102,13 +102,13 @@ def test_the_pair_is_unclear(unclear):
     assert group_findings(unclear, [RuleStep(), SimilarityStep()]) == []
 
 
-def test_a_yes_from_the_cheaper_model_groups_the_pair(unclear):
+def test_a_yes_from_the_first_model_groups_the_pair(unclear):
     provider = FakeProvider(replies=[answer("yes")])
     client, log = make_client(provider)
 
-    (group,) = group_findings(unclear, [RuleStep(), SimilarityStep(), LLMStep(client, "cheap")])
+    (group,) = group_findings(unclear, [RuleStep(), SimilarityStep(), LLMStep(client, "first")])
 
-    assert [request.model for request in provider.requests] == ["cheap"]
+    assert [request.model for request in provider.requests] == ["first"]
     assert group.method == "llm"
     assert group.llm_call_ids == [record.id for record in log.records]
     assert group.reason == (
@@ -122,13 +122,13 @@ def test_a_yes_from_the_cheaper_model_groups_the_pair(unclear):
     assert "tainted-sql-string" in user.content and "sql_query" in user.content
 
 
-def test_unsure_goes_to_the_stronger_model(unclear):
+def test_unsure_goes_to_the_second_model(unclear):
     provider = FakeProvider(replies=[answer("unsure"), answer("yes")])
     client, log = make_client(provider)
 
-    (group,) = LLMStep(client, "cheap", "strong").group(unclear, [])
+    (group,) = LLMStep(client, "first", "second").group(unclear, [])
 
-    assert [request.model for request in provider.requests] == ["cheap", "strong"]
+    assert [request.model for request in provider.requests] == ["first", "second"]
     assert group.llm_call_ids == [record.id for record in log.records]
     assert len(group.llm_call_ids) == 2
 
@@ -136,10 +136,10 @@ def test_unsure_goes_to_the_stronger_model(unclear):
 def test_a_no_keeps_the_pair_apart(unclear):
     provider = FakeProvider(replies=[answer("no", "One builds the query, the other runs it.")])
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", "strong")
+    step = LLMStep(client, "first", "second")
 
     assert step.group(unclear, []) == []
-    assert [request.model for request in provider.requests] == ["cheap"]
+    assert [request.model for request in provider.requests] == ["first"]
     # The pair is kept apart, so it isn't asked again, from the cache or otherwise.
     assert step.questions == 1
 
@@ -148,14 +148,14 @@ def test_an_answer_that_cannot_be_read_counts_as_unsure(unclear):
     provider = FakeProvider(replies=["Sure, they look the same.", "```json\n{}\n```"])
     client, _ = make_client(provider)
 
-    assert LLMStep(client, "cheap", "strong").group(unclear, []) == []
-    assert [request.model for request in provider.requests] == ["cheap", "strong"]
+    assert LLMStep(client, "first", "second").group(unclear, []) == []
+    assert [request.model for request in provider.requests] == ["first", "second"]
 
 
 def test_clear_pairs_are_not_asked(pygoat_findings):
     provider = FakeProvider()
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", "strong")
+    step = LLMStep(client, "first", "second")
 
     groups = group_findings(pygoat_findings, [RuleStep(), SimilarityStep(), step])
 
@@ -168,7 +168,7 @@ def test_a_budget_that_runs_out_stops_the_step_and_keeps_the_groups(unclear):
     earlier = Group(unclear, "rule", "Same file, lines 46 to 69", rule="nearby_lines_related_cwe")
     provider = FakeProvider(replies=[answer("yes")])
     client, _ = make_client(provider, budget="0.000001")
-    step = LLMStep(client, "cheap", "strong")
+    step = LLMStep(client, "first", "second")
 
     assert step.group(unclear, []) == []
     assert step.stopped.startswith("BudgetExceeded")
@@ -179,7 +179,7 @@ def test_a_budget_that_runs_out_stops_the_step_and_keeps_the_groups(unclear):
 def test_a_provider_error_stops_the_step(unclear):
     provider = FakeProvider(error=ProviderError("the API is down", retryable=False))
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", "strong")
+    step = LLMStep(client, "first", "second")
 
     assert step.group(unclear, []) == []
     assert step.stopped == "ProviderError: the API is down"
@@ -188,7 +188,7 @@ def test_a_provider_error_stops_the_step(unclear):
 def test_at_most_max_questions_are_asked(unclear):
     provider = FakeProvider(replies=[answer("no")])
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", max_questions=0)
+    step = LLMStep(client, "first", max_questions=0)
 
     assert step.group(unclear, []) == []
     assert provider.requests == []
@@ -200,7 +200,7 @@ def test_a_stop_holds_in_every_file(unclear):
     copies = [replace(f, finding_id=f"{f.finding_id}-copy", file="copy/app.py") for f in unclear]
     provider = FakeProvider(error=ProviderError("the API is down", retryable=False))
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", "strong")
+    step = LLMStep(client, "first", "second")
 
     assert step.group([*unclear, *copies], []) == []
     assert len(provider.requests) == 1
@@ -217,7 +217,7 @@ def test_the_highest_pair_of_the_scan_is_asked_first():
     ]
     provider = FakeProvider(replies=[answer("yes")])
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", max_questions=1, **EVERY)
+    step = LLMStep(client, "first", max_questions=1, **EVERY)
 
     (group,) = step.group(findings, [])
 
@@ -231,7 +231,7 @@ def test_a_third_finding_cannot_join_what_the_model_kept_apart():
     sql = "SQL query built from the request"
     findings = [made(t[0], "a.py", t, sql) for t in ("bandit", "eslint", "semgrep")]
     client, _ = make_client(Judge())
-    step = LLMStep(client, "cheap", **EVERY)
+    step = LLMStep(client, "first", **EVERY)
 
     (group,) = step.group(findings, [])
 
@@ -252,7 +252,7 @@ def test_an_llm_group_that_joins_another_keeps_every_call():
     provider = FakeProvider(replies=[answer("yes")] * 3)
     client, log = make_client(provider)
 
-    (group,) = LLMStep(client, "cheap", **EVERY).group(findings, [])
+    (group,) = LLMStep(client, "first", **EVERY).group(findings, [])
 
     assert sorted(m.finding_id for m in group.members) == ["c1", "c2", "q1", "q2"]
     assert group.method == "llm"
@@ -266,15 +266,15 @@ def test_an_answer_that_was_cut_off_counts_as_unsure(unclear):
     )
     client, _ = make_client(provider)
 
-    assert LLMStep(client, "cheap", "strong").group(unclear, []) == []
-    assert [request.model for request in provider.requests] == ["cheap", "strong"]
+    assert LLMStep(client, "first", "second").group(unclear, []) == []
+    assert [request.model for request in provider.requests] == ["first", "second"]
 
 
 def test_the_effort_and_the_token_limit_reach_every_call(unclear):
     provider = FakeProvider(replies=[answer("unsure"), answer("no")])
     client, _ = make_client(provider)
 
-    LLMStep(client, "cheap", "strong", effort="low", max_tokens=1234).group(unclear, [])
+    LLMStep(client, "first", "second", effort="low", max_tokens=1234).group(unclear, [])
 
     assert [(r.effort, r.max_tokens) for r in provider.requests] == [("low", 1234)] * 2
 
@@ -282,7 +282,7 @@ def test_the_effort_and_the_token_limit_reach_every_call(unclear):
 def test_each_scan_starts_the_counters_again(unclear):
     provider = FakeProvider(replies=[answer("no")])
     client, _ = make_client(provider)
-    step = LLMStep(client, "cheap", max_questions=1)
+    step = LLMStep(client, "first", max_questions=1)
 
     for _ in range(2):
         assert step.group(unclear, []) == []
