@@ -47,14 +47,16 @@ def refuse_sdk_variables(sdk: str, variables: Sequence[str]) -> None:
         )
 
 
-# What the APIs say when an account has no credit left. Some of them answer with HTTP 429, as for
-# a rate limit, but waiting doesn't help.
-# How long one attempt of a call may take before the SDK stops it. The SDKs wait 10 minutes by
-# default. The longest call of the pilot triage took 229 s (docs/evaluation.md, Pilot triage), so
-# a call that takes longer has most likely hung. The SDK then retries it, as after any network
-# error, and a call that times out every time is a retryable ProviderError.
+# How long an attempt of a call may wait for data from the API before the SDK stops it. It is
+# httpx's read timeout, the time between two reads, so it ends an attempt that hangs, but not
+# one whose server keeps sending blank lines while it works. The SDKs wait 10 minutes by default,
+# and the longest call of the pilot triage took 229 s (docs/evaluation.md, Pilot triage). The SDK
+# retries a timed-out attempt twice, as after any network error, so a call that hangs every time
+# takes up to three times this before it is a retryable ProviderError.
 TIMEOUT_SECONDS = 300
 
+# What the APIs say when an account has no credit left. Some of them answer with HTTP 429, as for
+# a rate limit, but waiting doesn't help.
 OUT_OF_CREDIT_PHRASES = (
     "insufficient balance",
     "insufficient_quota",
