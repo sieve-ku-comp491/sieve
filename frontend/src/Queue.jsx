@@ -4,6 +4,7 @@ import {
   LEVELS,
   QUEUE_KEY,
   STATES,
+  UNDECIDED,
   VERDICTS,
   levelLabel,
   money,
@@ -311,18 +312,18 @@ function triageItems(items) {
   return rows
 }
 
-const UNDECIDED = ['new', 'grouped', 'triaged', 'edited']
-
 // The status of a group as a whole: undecided until every member has a
 // decision, since its report can't be exported before that.
-function GroupStatus({ states }) {
-  const count = (state) => states.filter((s) => s === state).length
+function GroupStatus({ counts }) {
+  const count = (state) => counts[state] ?? 0
+  const size = Object.values(counts).reduce((sum, n) => sum + n, 0)
   const decided = ['approved', 'rejected', 'reported']
     .filter((state) => count(state) > 0)
-    .map((state) => `${count(state)} of ${states.length} ${state}`)
+    .map((state) => `${count(state)} of ${size} ${state}`)
   const waiting = UNDECIDED.find((state) => count(state) > 0)
-  if (!waiting && decided.length === 1 && count(states[0]) === states.length) {
-    return <span className={`pill state-${states[0]}`}>{states[0]}</span>
+  const only = STATES.find((state) => count(state) === size)
+  if (!waiting && only) {
+    return <span className={`pill state-${only}`}>{only}</span>
   }
   return (
     <>
@@ -379,14 +380,13 @@ function FindingTable({ page, loading }) {
   )
 }
 
-// A finding of a duplicate group. The group's size and every member's state
-// come from the finding detail, so the row is right even when other members
-// are on other pages or don't match the filters.
+// A finding of a duplicate group. The queue row carries the group's size and
+// its members' states for the whole group (group_size and group_states), so
+// the row is right even when other members are on other pages or don't match
+// the filters, without a request per group.
 function GroupRow({ item, members, expanded, onToggle }) {
-  const detail = useApi(`/findings/${item.id}`)
-  const all = detail.data?.group?.members
-  const size = all?.length ?? members.length
-  const elsewhere = size - members.length
+  const size = item.group_size ?? members.length
+  const elsewhere = Math.max(0, size - members.length)
   const note = (
     <button
       type="button"
@@ -400,7 +400,7 @@ function GroupRow({ item, members, expanded, onToggle }) {
       {elsewhere > 0 && `, ${members.length} shown here`}
     </button>
   )
-  const status = all ? <GroupStatus states={all.map((member) => member.state)} /> : null
+  const status = item.group_states ? <GroupStatus counts={item.group_states} /> : null
   return (
     <>
       <FindingRow item={item} note={note} status={status} />

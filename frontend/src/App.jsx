@@ -2,6 +2,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { useApi } from './api.js'
 import FindingDetail from './FindingDetail.jsx'
 import Queue from './Queue.jsx'
+import ReportPreview from './ReportPreview.jsx'
 import './index.css'
 
 // The review web app of T5.1 (issue #22), built from the mockups in
@@ -9,6 +10,7 @@ import './index.css'
 //   #/                         the review queue of the latest scan
 //   #/scans/<id>?status=...    the review queue of one scan, with its filters
 //   #/findings/<id>            one finding
+//   #/findings/<id>/report     the report preview of a finding
 
 function subscribe(callback) {
   window.addEventListener('hashchange', callback)
@@ -47,7 +49,7 @@ export default function App() {
   }
 
   const api = health.loading ? 'checking' : health.data?.status === 'ok' ? 'up' : 'down'
-  const [page, id] = route.parts
+  const [page, id, sub] = route.parts
 
   return (
     <div className="app">
@@ -75,7 +77,9 @@ export default function App() {
       </header>
 
       <main>
-        {page === 'findings' && id ? (
+        {page === 'findings' && id && sub === 'report' ? (
+          <ReportPreview key={id} findingId={id} />
+        ) : page === 'findings' && id ? (
           <FindingDetail key={id} findingId={id} reviewer={reviewer.trim()} />
         ) : (
           <Queue scanId={page === 'scans' ? id : null} query={route.query} />

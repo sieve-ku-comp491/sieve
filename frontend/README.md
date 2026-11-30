@@ -14,9 +14,10 @@ The app is at http://localhost:8080. The header shows "API up" when the back end
 
 The screens follow the mockups in docs/ui-mockups.md:
 
-- Review queue (`#/`, or `#/scans/<scan ID>` for another scan): the scan with its plug-in runs and triage run, the findings per state, the filters for status, tool, severity and verdict, a search on file or rule, and one row per triage item. Members of a duplicate group on the same page are shown under one row. The filters are kept in the address, so a filtered queue can be bookmarked.
+- Review queue (`#/`, or `#/scans/<scan ID>` for another scan): the scan with its plug-in runs and triage run, the findings per state, the filters for status, tool, severity and verdict, a search on file or rule, and one row per triage item. Members of a duplicate group on the same page are shown under one row, and the row takes the group's size and its members' states from the queue row itself (`group_size` and `group_states`), so a group split across pages still reads "group of 2, 1 shown here" and stays undecided, with "1 of 2 approved", until every member has a decision. The filters are kept in the address, so a filtered queue can be bookmarked.
 - Finding detail (`#/findings/<finding ID>`): the code around the finding with the analyzer's lines in red, the lines the AI cited in yellow and lines that look like instructions to an AI in orange, the analyzer's message, the AI's verdict and reasoning, the CVSS v4.0 score with the reason for each metric, the group's members and the history. Before triage, the verdict and the severity show a placeholder.
 - Approve, Reject and Edit save through the API (docs/finding-states.md, "Saving decisions and edits through the API"). They stay disabled until the finding has a verdict, and after it is reported. Type your name next to "researcher" in the header first: it is saved with each decision and edit, and kept in this browser.
+- Report preview (`#/findings/<finding ID>/report`, the Report button of the finding detail): the export check of the report. Export is not offered for a finding that isn't approved: it stays disabled with the reason above the report, and a group's report waits until every member has a decision, leaving its rejected members out. The report's text and its approval connect to the report endpoints in T5.2 (#95).
 
 ## For development
 
