@@ -514,10 +514,37 @@ With 28 true positives, 15 of them findings of bjoern's password or wurstbrot's 
 
 The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of the same commit with the same plug-in versions, and other columns are ignored. As in the per-case mode, triage removes a finding only when its verdict is `false_positive`. The output has the true and false positives before and after triage with their precision, `false_positives_removed`, `true_positives_kept`, the same for each tool under `by_tool`, and `weighted`, the two shares for the whole scan, where each finding counts for its tool's findings in the scan divided by the tool's scored findings in the sample: about 45 for ESLint and 2 for Gitleaks and Semgrep. It also counts `unclear`, `unsure` (labeled findings whose verdict is unsure), `without_verdict` (labeled findings missing from the verdicts, which means another commit or other plug-in versions) and `findings_without_label`, the rest of the scan.
 
+## Triage of a PyGoat scan
+
+On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in three runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
+
+| Run | What ran | Items | Time | Cost |
+|---|---|---|---|---|
+| 1 | grouping and the check, before the check read DSML | 257 checked | 20 min | US$0.22 |
+| 2 | the check and the score step | 224 saved | 106 min | US$0.95 |
+| 3 | the score step on the 33 items that run 2 couldn't score | 33 saved | 16 min | US$0.09 |
+
+Each run changed the code:
+
+- In run 1, 144 of deepseek-flash's 265 replies were tool calls in DeepSeek's own DSML markup, and their 163 items ended unsure. The check reads such calls since (docs/interfaces.md, Triage API).
+- In run 2, 14 severity answers were cut off at 8,000 tokens and 19 lacked their last closing brace, so 33 items got no severity, and 26 findings of a bind to all interfaces scored critical, with the debugger that the same `app.run` call turns on. The score step now has 16,000 tokens, reads an answer without its last braces and scores only the weakness of the finding's rule.
+- Run 3 scored the four bind findings among its 33 items as medium. The 224 items of run 2 keep their scores.
+
+Run 2 took run 1's 265 first answers of the check from the cache, and run 3 every answer of the check, so a run that starts again pays only for the calls it hasn't made.
+
+| Verdict | Items |
+|---|---|
+| true_positive | 166 |
+| false_positive | 72 |
+| unsure | 19 |
+
+The severity levels are 126 critical, 40 high, 77 medium, 9 low and 5 none. Whether the levels are right is measured in T6.4, on CVEs with a published vector.
+
+The check cost US$0.40 in all, US$0.0014 per finding, the score step US$0.84, US$0.0029 per finding, and the 31 grouping questions US$0.012. Each stays within its US$0.01 share of the budget per finding, and the whole triage, US$1.25 or US$0.0043 per finding, within US$0.02. Most calls ran in DeepSeek's peak hours, at full price. A run takes about 25 seconds per item, so a scan of PyGoat takes close to two hours to triage.
+
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
 - A command that writes a triage run's verdicts with each finding's fingerprint, for the per-finding mode of the false-positive check. The finding detail of the API has both.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
-- The false-positive check's cost per finding on a real scan, which has to stay within its US$0.01 share of the budget. The check itself, with the tools of #61, more room for deepseek-flash's thinking, a prompt that fits weak hashing, weak random and insecure cookie findings, and one model on every finding, is in docs/interfaces.md, Triage API.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
