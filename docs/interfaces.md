@@ -258,7 +258,9 @@ The triage agent takes the findings of one scan from the findings store, groups 
 
 `models` names the model that checks every item and, if the run has one, a second model. The second model decides only the items whose first answer is unsure, was cut off or can't be used. The pilot triage chose this order: the cheaper of its two models was sure about real cases that it called false positives, so those would never reach a stronger model asked second (docs/evaluation.md, The two models).
 
-A TriageRun records the scan, the models, the budget, the cost so far and a status: `running`, `finished` or `stopped_at_budget`. When the budget runs out, the run stops. Findings that were already triaged keep their results, and the rest stay untriaged, so a new run picks them up.
+A TriageRun records the scan, the models, the budget, the cost so far and a status: `running`, `finished`, `stopped_at_budget`, or `failed` with the error, such as a provider error, that stopped it. When the budget runs out, the run stops. Findings that were already triaged keep their results, and the rest stay untriaged, so a new run picks them up.
+
+`triage_scan()` in `backend/app/triage/run.py` records the run before it makes any call, and every call goes through one `LLMClient` with the run's budget and ID, so each of its rows in `llm_calls` has the run's `triage_run_id`, and the run's cost is the sum of their costs. It groups the scan first, unless the scan was grouped before, and then checks each item. It needs the scan's checkout and a provider for each model, and checks both before it records the run. `python -m app.triage <scan ID>` starts a run from the command line, with a budget of US$0.02 for each finding that isn't hidden (docs/evaluation.md, Budget per finding) unless `--budget` gives another one. `--out` writes the verdicts as the CSV that `python -m app.eval metrics false-positives` reads. A verdict is saved together with its severity, so until the score step (T3.4) a run returns its verdicts without saving them.
 
 ### Steps
 

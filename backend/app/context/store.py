@@ -63,9 +63,8 @@ def scan_items(conninfo: str, scan_id: str, collector: ContextCollector) -> list
             for row in conn.execute(GROUPS, params).fetchall()
         }
         flagged: dict[str, list[Flagged]] = defaultdict(list)
-        for row in conn.execute(FLAGGED, params).fetchall():
-            location = Location(row["file"], row["start_line"], row["end_line"])
-            flagged[row["file"]].append((row["tool"], location))
+        for tool, location in _flagged(conn, scan_id):
+            flagged[location.file].append((tool, location))
 
     related: dict[str, list[Location]] = defaultdict(list)
     flows: dict[str, list[FlowStep]] = defaultdict(list)
@@ -90,6 +89,20 @@ def scan_items(conninfo: str, scan_id: str, collector: ContextCollector) -> list
         others = flagged[findings[0].location.file]
         items.append(collector.item(item_id, findings, repo, others))
     return items
+
+
+def scan_flagged(conninfo: str, scan_id: str) -> list[Flagged]:
+    """Every finding of the scan, hidden ones too, as its tool and lines, so the triage agent's
+    tools mask what their adapters mask (app.triage.tools)."""
+    with psycopg.connect(conninfo, row_factory=dict_row) as conn:
+        return _flagged(conn, scan_id)
+
+
+def _flagged(conn: psycopg.Connection, scan_id: str) -> list[Flagged]:
+    return [
+        (row["tool"], Location(row["file"], row["start_line"], row["end_line"]))
+        for row in conn.execute(FLAGGED, {"scan_id": scan_id}).fetchall()
+    ]
 
 
 def _finding(row: dict, related: list[Location], data_flow: list[FlowStep]) -> Finding:
