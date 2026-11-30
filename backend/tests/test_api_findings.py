@@ -219,7 +219,7 @@ def test_without_the_checkout_the_code_is_empty(database, scan_id, tmp_path):
 def insert_triage_run(conn, scan_id):
     """A triage run of the scan whose group step has finished."""
     return conn.execute(
-        "INSERT INTO triage_runs (scan_id, cheap_model, strong_model, budget_usd, grouped_at)"
+        "INSERT INTO triage_runs (scan_id, model, second_model, budget_usd, grouped_at)"
         " VALUES (%s, 'cheap', 'strong', 5, now()) RETURNING id",
         (scan_id,),
     ).fetchone()[0]

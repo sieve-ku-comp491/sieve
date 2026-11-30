@@ -43,11 +43,14 @@ class AnalyzerRun(BaseModel):
 
 class TriageRun(BaseModel):
     id: UUID
-    cheap_model: str
-    strong_model: str
+    model: str = Field(description="the model that checks every item")
+    second_model: str | None = Field(
+        description="the model that decides the items the first leaves unsure, if any"
+    )
     budget_usd: float
     cost_usd: float
     status: str
+    error: str | None = Field(description="why a failed run stopped")
     grouped_at: datetime | None
     created_at: datetime
     finished_at: datetime | None

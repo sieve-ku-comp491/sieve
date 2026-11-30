@@ -38,7 +38,7 @@ FROM analyzer_runs WHERE scan_id = %(id)s ORDER BY plugin
 """
 
 LATEST_TRIAGE_RUN = """
-SELECT id, cheap_model, strong_model, budget_usd, cost_usd, status, grouped_at, created_at,
+SELECT id, model, second_model, budget_usd, cost_usd, status, error, grouped_at, created_at,
     finished_at
 FROM triage_runs WHERE scan_id = %(id)s ORDER BY created_at DESC LIMIT 1
 """

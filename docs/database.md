@@ -133,11 +133,12 @@ erDiagram
   triage_runs {
     uuid id PK
     uuid scan_id FK
-    text cheap_model
-    text strong_model
+    text model
+    text second_model
     numeric budget_usd
     numeric cost_usd
     text status
+    text error
     timestamptz grouped_at
     timestamptz created_at
     timestamptz finished_at
@@ -433,7 +434,7 @@ Hidden findings are not grouped. An earlier review decides them, so they are not
 
 ### duplicate_group_llm_calls
 
-The LLM calls that decided a group with `method = 'llm'`. A decision can take more than one call, for example when the cheaper model is unsure and the stronger one is asked (requirement N3, test 1).
+The LLM calls that decided a group with `method = 'llm'`. A decision can take more than one call, for example when the run's model is unsure and its second model is asked (requirement N3, test 1).
 
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
@@ -477,16 +478,17 @@ One row per triage run of a scan: the `TriageRun` of docs/interfaces.md. It hold
 |---|---|---|---|
 | `id` | uuid | no | primary key |
 | `scan_id` | uuid | no | the scan, references `scans` |
-| `cheap_model` | text | no | the model asked first |
-| `strong_model` | text | no | the model asked when the cheaper one is unsure |
+| `model` | text | no | the model that checks every item |
+| `second_model` | text | yes | the model that decides the items the first leaves unsure, or that it answers in a way that can't be used. Empty for a run with one model. |
 | `budget_usd` | numeric(10,4) | no | the most the run may spend. Greater than 0. |
 | `cost_usd` | numeric(10,4) | no | the cost so far, the sum of its calls' `cost_usd`. Default 0. A check constraint keeps it at 0 or more, with no upper check: a call can cost more than the worst case the budget reserved for it, so the run can end up over its limit by the difference, and the budget then refuses every further call. When the run ends, this is its total cost (requirement N1, test 1). |
-| `status` | text | no | `running`, `finished` or `stopped_at_budget` |
+| `status` | text | no | `running`, `finished`, `stopped_at_budget`, or `failed` for a run that an error other than its budget stopped, such as a provider error |
+| `error` | text | yes | why a `failed` run stopped. A check constraint keeps it set for a failed run and empty for any other. |
 | `grouped_at` | timestamptz | yes | when the group step finished. From then on, the scan's findings are past `new`. |
 | `created_at` | timestamptz | no | |
 | `finished_at` | timestamptz | yes | |
 
-A run that stops at its budget keeps the results it saved. The next run of the same scan picks up the items without a verdict.
+A run that stops at its budget or fails keeps the results it saved. The next run of the same scan picks up the items without a verdict. Migration 0005 renamed `cheap_model` and `strong_model`, which were named for a cheaper model asked first, after the pilot triage chose one model for every item (docs/evaluation.md, The two models).
 
 Report drafts are charged to the latest triage run of the finding's scan, so the same budget limits them: when it has run out, no draft is created and the approval stays saved (docs/sequences.md, approval and export).
 
@@ -551,13 +553,13 @@ A new triage of the same item adds a new row, and the latest one counts. The rev
 
 ### verdict_llm_calls
 
-The LLM calls behind each verdict: the false-positive check, any tool calls and the stronger model's second opinion, and the severity call that chose the metrics. Requirement N3 needs every verdict and every metric choice to link to its calls.
+The LLM calls behind each verdict: the false-positive check, any tool calls and the second model's answer, and the severity call that chose the metrics. Requirement N3 needs every verdict and every metric choice to link to its calls.
 
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
 | `verdict_id` | uuid | no | references `verdicts` |
 | `llm_call_id` | uuid | no | references `llm_calls` |
-| `role` | text | no | `verdict` for the false-positive check, its tool calls and the stronger model's second opinion, or `severity` for the call that chose the CVSS metrics. Like `duplicate_group_llm_calls`, so N3, test 1 can list the calls of each part. |
+| `role` | text | no | `verdict` for the false-positive check, its tool calls and the second model's answer, or `severity` for the call that chose the CVSS metrics. Like `duplicate_group_llm_calls`, so N3, test 1 can list the calls of each part. |
 
 `(verdict_id, llm_call_id)` is the primary key. "Every verdict has at least one call" can't be a constraint, because a verdict and its links are written in one transaction. The triage agent enforces it, and this query is the check of requirement N3, test 2. It must return no rows:
 

@@ -88,7 +88,7 @@ def triage(database, scan, finding_id=None, group_id=None, vector=VECTOR, score=
     """A finished triage run with a true-positive verdict on one finding or one group."""
     with psycopg.connect(database) as conn:
         run = conn.execute(
-            """INSERT INTO triage_runs (scan_id, cheap_model, strong_model, budget_usd, status,
+            """INSERT INTO triage_runs (scan_id, model, second_model, budget_usd, status,
                    grouped_at) VALUES (%s, 'cheap', 'strong', 1, 'finished', now())
                RETURNING id""",
             (scan,),
