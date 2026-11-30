@@ -4,7 +4,7 @@ The test of T6.4 (#102) for requirement N7, test 2: does a person decide on a fi
 
 ## The findings
 
-The 20 findings come from the labeled Juice Shop sample of T6.3 (docs/evaluation.md, "Labeled Juice Shop sample"), so each one has a known answer and a reason. They are drawn in two sets, A and B, of 10 findings each, and each set has 5 true and 5 false positives. Within each label, the findings are spread over the tools and dealt out to the two sets in turn, so each tool is within one finding of even between the sets. Findings labeled unclear are left out. The draw uses the seed 20261218, so the same command always gives the same 20 tasks.
+The 20 findings come from the labeled Juice Shop sample of T6.3 (docs/evaluation.md, "Labeled Juice Shop sample"), so each one has a known answer and a reason. They are drawn in two sets, A and B, of 10 findings each, and each set has 5 true and 5 false positives. Within each label, the findings are spread over the tools and dealt out to the two sets in turn, so each tool is within one finding of even between the sets. Findings labeled unclear are left out, and so are findings in the library copies Juice Shop ships, `frontend/src/assets/private/` and any `.min.js` file: a finding there is one long line of someone else's minified code, slow to read in either condition for reasons that have nothing to do with the review screen. The draw uses the seed 20261218, so the same command always gives the same 20 tasks.
 
 The Benchmarks' answers are not used here. They are answers per test case, not per analyzer finding, so a Benchmark case can't be shown as one finding on the review screen and as one result in the raw output.
 
@@ -36,8 +36,22 @@ Each volunteer reviews one set on Sieve and the other in the raw output. The set
 
 2. Scan Juice Shop v20.3.0 at `f189f521266f42c6bd05884468292000cee852ed` through Sieve with the Semgrep, ESLint and Gitleaks plug-in versions of the T6.3 scan. The worker triages the scan when it ends. The same commit and plug-in versions give the same fingerprints (N6, test 2), so every task is in the scan.
 3. For the raw output, export the scan's three SARIF files and open the checkout at the same commit in an editor (VS Code) with a SARIF viewer extension. This is what a researcher triages without Sieve: the analyzers' own results and the code.
-4. Check each task once in both conditions: find it on the review screen by searching its file, and in the SARIF viewer by its file and line.
-5. Book a 45-minute slot with each volunteer, on the demo laptop or the same laptop for everyone.
+4. Check each task once in both conditions: find it on the review screen by searching its file, and in the SARIF viewer by its file and line. Don't approve or reject anything while checking.
+5. Once the triage run has finished, back up the database from the repo root, so every session can start from the same state:
+
+        docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > eval-data/usability/after-triage.dump
+
+6. Book a 45-minute slot with each volunteer, on the demo laptop or the same laptop for everyone.
+
+## Before each session
+
+Every volunteer works on the same scan, and Sieve saves each Approve and Reject and shows it in the finding's History. Without a reset, a later volunteer could see an earlier one's decision on the same task. So before each session, restore the database to its state after triage:
+
+    docker compose stop backend worker
+    docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < eval-data/usability/after-triage.dump
+    docker compose start backend worker
+
+Then open the review queue and check that the scan's findings are all `triaged` again, with no History on the first task of the volunteer's Sieve set. In the web app's researcher field, enter the volunteer's number, such as `V3`, never their name: Sieve asks for a name before it saves a decision, and this keeps the session anonymous.
 
 ## A session
 

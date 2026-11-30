@@ -521,7 +521,7 @@ T6.4 (#102) measures whether a person decides on a finding faster on the review 
     python -m app.eval usability draw --volunteers 5
     python -m app.eval usability score
 
-`draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
+`draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
 
 ## Triage of a PyGoat scan
 
