@@ -16,6 +16,7 @@ from app.eval import (
     nvd,
     pilot,
     sources,
+    usability,
 )
 
 DATASETS = {
@@ -123,6 +124,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     for step in (sample, triage):
         step.add_argument("--dir", type=Path, help="the pilot's folder, default eval-data/pilot")
+
+    study = commands.add_parser("usability", help="the review-time and usability test of T6.4")
+    parts = study.add_subparsers(dest="step", required=True)
+    prepare = parts.add_parser("draw", help="draw the 20 tasks and write the test's sheets")
+    prepare.add_argument("--labels", type=Path, default=labeled_sample.LABELS_FILE)
+    prepare.add_argument("--volunteers", type=int, default=5)
+    prepare.add_argument("--seed", type=int, default=usability.SEED)
+    tally = parts.add_parser("score", help="time, wrong decisions and SUS from the sheets")
+    for part in (prepare, tally):
+        part.add_argument("--dir", type=Path, help="the test's folder, default eval-data/usability")
 
     args = parser.parse_args(argv)
     return COMMANDS[args.command](args)
@@ -349,6 +360,46 @@ def _sources(names: list[str]) -> list[sources.Source]:
     return [every[name] for name in names] if names else list(every.values())
 
 
+def run_usability(args: argparse.Namespace) -> int:
+    folder = args.dir or sources.data_dir() / "usability"
+    if args.step == "draw":
+        if not 1 <= args.volunteers <= 20:
+            print("--volunteers is 1 to 20", file=sys.stderr)
+            return 2
+        tasks, answers = usability.draw(labeled_sample.read_rows(args.labels), args.seed)
+        sessions = usability.schedule(args.volunteers)
+        for path in usability.write_materials(tasks, answers, sessions, folder):
+            print(path)
+        return 0
+    try:
+        results = usability.filled(
+            usability.read_csv(folder / "results.csv"), ["seconds", "decision"]
+        )
+    except ValueError as error:
+        print(f"results.csv: {error}", file=sys.stderr)
+        return 1
+    try:
+        sus = usability.filled(
+            usability.read_csv(folder / "sus.csv"), [f"q{n}" for n in range(1, 11)]
+        )
+    except ValueError as error:
+        print(f"sus.csv: {error}", file=sys.stderr)
+        return 1
+    try:
+        summary = usability.score(
+            results,
+            sus,
+            usability.read_tasks(folder / "tasks.csv"),
+            usability.read_answers(folder / "answers.csv"),
+            usability.read_schedule(folder / "schedule.csv"),
+        )
+    except ValueError as error:
+        print(error, file=sys.stderr)
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
 COMMANDS = {
     "fetch": run_fetch,
     "expected": run_expected,
@@ -359,6 +410,7 @@ COMMANDS = {
     "cves": run_cves,
     "metrics": run_metrics,
     "pilot": run_pilot,
+    "usability": run_usability,
 }
 
 if __name__ == "__main__":

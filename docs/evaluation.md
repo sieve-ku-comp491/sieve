@@ -514,6 +514,15 @@ With 28 true positives, 15 of them findings of bjoern's password or wurstbrot's 
 
 The verdicts CSV has `fingerprint` and `verdict` for each finding of a scan of the same commit with the same plug-in versions, and other columns are ignored. `python -m app.triage --out` writes it (docs/interfaces.md, Triage API). As in the per-case mode, triage removes a finding only when its verdict is `false_positive`. The output has the true and false positives before and after triage with their precision, `false_positives_removed`, `true_positives_kept`, the same for each tool under `by_tool`, and `weighted`, the two shares for the whole scan, where each finding counts for its tool's findings in the scan divided by the tool's scored findings in the sample: about 45 for ESLint and 2 for Gitleaks and Semgrep. It also counts `unclear`, `unsure` (labeled findings whose verdict is unsure), `without_verdict` (labeled findings missing from the verdicts, which means another commit or other plug-in versions) and `findings_without_label`, the rest of the scan.
 
+## Review time and usability
+
+T6.4 (#102) measures whether a person decides on a finding faster on the review screen than in the raw output, and how usable the screen is (N2, and N7, test 2). The protocol, the consent text and the SUS form are in docs/usability-test.md.
+
+    python -m app.eval usability draw --volunteers 5
+    python -m app.eval usability score
+
+`draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
+
 ## Triage of a PyGoat scan
 
 On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in four runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.

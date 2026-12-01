@@ -18,6 +18,7 @@ These documents turn the design in the proposal (Section 2.1, Tables 1 to 3) int
 | [ui-mockups.md](ui-mockups.md) | the review queue, the finding detail and the report preview | #11 |
 | [ci.md](ci.md) | the CI workflow that runs on every pull request | #16 |
 | [evaluation.md](evaluation.md) | the datasets and target applications with their pinned commits, the expected results, the neutral copies of the Benchmarks and the metric scripts | #23 |
+| [usability-test.md](usability-test.md) | the review-time and usability test with volunteers: the 20 tasks, the schedule, the consent text, the SUS form and the scoring | #102 |
 
 The REST API specification is not written by hand: FastAPI generates it from the code, and [openapi.json](openapi.json) is a copy of it. After changing an endpoint, run `python -m app.api.openapi` in `backend/` and commit the new file. A test fails while the copy differs from the code. The API also serves the specification at http://localhost:8000/docs, but like every other request, that needs the API token.
 
