@@ -552,7 +552,7 @@ On 30 Nov 2026 the neutral copy of the Python Benchmark at `24e7bb65bdf5`, the c
 | 1 | 1,708 | 141 min | US$6.05 |
 | 2, on the 43 items run 1 left | 18 | 3 min | US$0.07 |
 
-The 25 items still left got an answer that came back whole but couldn't be used, which the next run would get again from the cache (docs/interfaces.md, Triage API). Their 26 findings have no verdict and count as kept. In all, the triage saved 942 true positives and 784 false positives for US$6.12, which is US$0.0030 per finding, within the US$0.02 of N1.
+The 25 items still left got an answer that came back whole but couldn't be used, which the next run would get again from the cache (docs/interfaces.md, Triage API). Their 26 findings have no verdict and count as kept. In all, the two runs saved a verdict for 1,726 items: 942 items called true positives, 784 called false positives and none unsure. The check cost US$2.42 in all, US$0.0012 per finding, the score step US$3.69, US$0.0018 per finding, and the 50 grouping questions US$0.007. Each stays within its US$0.01 share of the budget per finding (Budget per finding, above), and the two runs, US$6.12 or US$0.0030 per finding, within the US$0.02 of N1.
 
 Scored per case, with the verdicts of both runs and an empty verdict for the 26 findings:
 

@@ -56,7 +56,7 @@ Notes on the steps:
 
 ## Triage of one finding
 
-Grouping runs once per scan before this, so the item can be a single finding or a duplicate group. The triage agent checks the item with the run's model, and asks the run's second model, if it has one, only when the first answer is unsure, was cut off or can't be used (docs/interfaces.md, Triage API). It then has the LLM choose the CVSS v4.0 metrics and computes the score itself.
+Grouping runs once per scan before this, so the item can be a single finding or a duplicate group. The triage agent checks the item with the run's model, and asks the run's second model, if it has one, only when the first answer is unsure, was cut off or can't be used (docs/interfaces.md, Triage API). It then has the LLM choose the CVSS v4.0 metrics and computes the score itself. An item that no model gives a usable verdict or usable metrics for is left for the next run, with nothing saved.
 
 ```mermaid
 sequenceDiagram
@@ -94,20 +94,34 @@ sequenceDiagram
     TA->>LC: ask again with the tool result as marked data
     LC-->>TA: response
   end
-  opt the answer is unsure or can't be used, and the run has a second model
+  opt the answer is unsure, was cut off or can't be used, and the run has a second model
     TA->>LC: ask triage_verdict template, second model, with tool calls of its own
     LC-->>TA: verdict, reasoning, cited lines
   end
-  TA->>LC: ask severity template
+  break no model gave a verdict that can be used
+    TA->>TA: leave the item for the next run, with nothing saved
+  end
+  TA->>LC: ask triage_severity template, the run's model
   LC-->>TA: CVSS v4.0 metrics, each with a justification
   TA->>CV: compute the score from the vector
-  CV-->>TA: score and level
-  TA->>DB: save the verdict, the severity and the IDs of the logged calls
+  CV-->>TA: score and level, or the vector is refused
+  opt the answer was cut off or can't be used, and the run has a second model
+    TA->>LC: ask triage_severity template, second model
+    LC-->>TA: CVSS v4.0 metrics, each with a justification
+    TA->>CV: compute the score from the vector
+    CV-->>TA: score and level
+  end
+  break no model gave metrics that can be used
+    TA->>TA: leave the item for the next run, with nothing saved
+  end
+  TA->>DB: save the verdict, the severity and the IDs of the calls behind both, in one transaction
 ```
 
 Notes on the steps:
 
 - Every `ask` goes through the same cache and budget steps shown for the first one. If the budget runs out at any call, the run stops there. Items that were already saved keep their results, and the next run picks up the rest.
+- A run triages several items at once, each in a thread of its own: 32 by default for `python -m app.triage` and the worker's triage jobs, set with `--workers` or `SIEVE_TRIAGE_WORKERS`, and one for `run_triage()` unless it is given more. After the first error or a Ctrl+C no item starts, and the run ends once the items already started have ended. It holds a lock on its scan until it ends, so a second run of the same scan can't start meanwhile (docs/interfaces.md, Triage API).
+- An item left for the next run gets a new answer there only where the old one was cut off or empty. An answer that came back whole but couldn't be used comes back again from the cache, so then only another model or a changed prompt decides the item.
 - The context collector extracts the enclosing function with tree-sitter, which has grammars for Python, Java and JavaScript/TypeScript, so the same steps work for all three languages. It also flags comments and strings that look like instructions to an AI. The flag is saved with the verdict, and the review screen shows it.
 - The agent's tools read only from the scanned checkout, and the lines an adapter masks stay masked in what they return.
 - The model chooses the metrics, and the calculator computes the score with FIRST's CVSS v4.0 algorithm. In evaluation runs on CVEs that only have a v3.1 vector, the agent also asks for v3.1 metrics.
