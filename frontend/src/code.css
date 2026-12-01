@@ -1,0 +1,581 @@
+/* The code view. The gutter is bar 3, lanes 32, number --gut-num, seam 2
+   (--gut-w in all), then 8px of its own fill so scrolled text never touches
+   the seam. The text starts 16px after the seam (--tx-x). Lines are a whole
+   number of pixels high (--lh-code) at every step, so bands and lanes meet. */
+
+.cv {
+  --cv-mask: 12px;
+  --cv-mask-y: -1px;
+  position: relative;
+  background: var(--well);
+}
+
+@media (min-width: 1680px) {
+  .cv {
+    --cv-mask: 16px;
+    --cv-mask-y: -2px;
+  }
+}
+
+/* ---------- head, legend, more context ---------- */
+
+.cv-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--pad);
+  min-width: 0;
+  min-height: var(--h-ph);
+  padding: 0 var(--sp-1) 0 var(--pad);
+  background: var(--tile);
+  box-shadow: inset 0 -1px 0 var(--hair);
+}
+
+/* A long path is cut at its start, so the file name and the lines stay. */
+.cv-path {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  direction: rtl;
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  color: var(--t4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-path b {
+  font-weight: 500;
+  color: var(--t1);
+}
+
+.cv-path em {
+  color: var(--accent-ink);
+}
+
+/* The path gives way first: it is cut at its start, and the head's title
+   has it in full. */
+.cv-meta {
+  flex: none;
+  margin-left: auto;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  color: var(--t4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cv-btns {
+  display: flex;
+  flex: none;
+  gap: var(--seam);
+}
+
+.cv-leg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-6);
+  min-height: var(--h-ph);
+  padding: var(--sp-1) var(--pad);
+  background: var(--tile);
+  box-shadow: inset 0 -1px 0 var(--hair);
+  font-size: var(--fs-small);
+  color: var(--t3);
+}
+
+.cv-leg > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  line-height: var(--lh-small);
+  white-space: nowrap;
+}
+
+.cv-leg i {
+  display: inline-block;
+  flex: none;
+}
+
+.lg-flag {
+  width: 16px;
+  height: 12px;
+  background: var(--band);
+  border-left: var(--bar) solid var(--accent-edge);
+  box-shadow: inset 0 0 0 1px var(--accent-edge);
+}
+
+.lg-lane {
+  width: 2px;
+  height: 12px;
+  background: var(--lane-in);
+}
+
+.lg-lane.out {
+  background: var(--lane-out);
+}
+
+.lg-cite {
+  width: 3px;
+  height: 12px;
+  background: var(--cite);
+}
+
+.lg-rose {
+  width: 16px;
+  height: 12px;
+  background: var(--rose-band);
+  border-left: var(--bar) solid var(--rose);
+}
+
+.lg-mask {
+  width: 20px;
+  height: 8px;
+  background: var(--mask);
+}
+
+.cv-more {
+  display: block;
+  width: 100%;
+  height: var(--h-rail);
+  padding: 0 var(--pad) 0 var(--tx-x);
+  background: var(--well);
+  font-size: var(--fs-small);
+  line-height: var(--h-rail);
+  color: var(--t4);
+  text-align: left;
+}
+
+.cv-more:hover {
+  background: var(--band-hover);
+  color: var(--t1);
+}
+
+.cv-more:focus-visible,
+.cv-scroll:focus-visible {
+  outline-offset: -2px;
+}
+
+.cv-err,
+.cv-out-err {
+  padding: var(--sp-3) var(--pad) var(--sp-3) calc(var(--pad) - var(--bar));
+  border-left: var(--bar) solid var(--torch);
+  background: var(--err-band);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.cv-none {
+  padding: var(--sp-6) var(--pad);
+  background: var(--tile);
+  color: var(--t3);
+}
+
+/* ---------- lines ---------- */
+
+.cv-scroll {
+  overflow-x: auto;
+  overflow-y: hidden;
+  background: var(--well);
+}
+
+/* As wide as the longest line, so a band runs under all of it when the
+   code is scrolled sideways. */
+.cv-lines {
+  width: max-content;
+  min-width: 100%;
+  padding: var(--sp-3) 0;
+  font-family: var(--mono);
+  font-size: var(--code);
+  line-height: var(--lh-code);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  tab-size: 4;
+  color: var(--s-text);
+}
+
+.ln {
+  display: flex;
+  height: var(--lh-code);
+  background: var(--well);
+}
+
+/* The gutter stays in place while the text scrolls under it, so it takes
+   the line's own fill. */
+.gut {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  flex: none;
+  align-self: stretch;
+  background: inherit;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.gut[data-has] {
+  cursor: pointer;
+}
+
+.gut:focus-visible {
+  outline-offset: -2px;
+}
+
+.gut::after {
+  content: '';
+  flex: none;
+  width: var(--sp-2);
+  background: inherit;
+}
+
+.gut .bar {
+  width: var(--bar);
+}
+
+.gut .lanes {
+  position: relative;
+  width: 32px;
+}
+
+.gut .num {
+  width: var(--gut-num);
+  padding-right: var(--sp-2);
+  font-size: var(--code);
+  color: var(--t4);
+  text-align: right;
+}
+
+.gut .num::before {
+  content: attr(data-n);
+}
+
+.gut .seam {
+  width: 2px;
+  background: var(--hair);
+}
+
+.tx {
+  flex: 1;
+  padding: 0 var(--sp-4) 0 var(--sp-2);
+  white-space: pre;
+}
+
+.lane {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--lane-in);
+}
+
+.lane.out {
+  background: var(--lane-out);
+}
+
+.lane.s {
+  top: 2px;
+}
+
+.lane.e {
+  bottom: 2px;
+}
+
+.lane.lit {
+  background: var(--lane-lit);
+}
+
+.ln.hl {
+  background: var(--band-hover);
+}
+
+.ln.cite .seam {
+  background: var(--cite);
+}
+
+.ln.flag {
+  background: var(--band);
+}
+
+.ln.flag .bar {
+  background: var(--accent-edge);
+}
+
+.ln.flag .num {
+  color: var(--accent-ink);
+}
+
+.ln.inj {
+  background: var(--rose-band);
+}
+
+.ln.inj .bar {
+  background: var(--rose);
+}
+
+.ln.inj .num {
+  color: var(--rose);
+}
+
+.ln.inj .tx {
+  color: var(--t1);
+}
+
+.ln.jump .num {
+  background: var(--t1);
+  color: var(--page);
+}
+
+/* The note under a rose line is a line of its own, so the gutter runs on. */
+.ln.note .tx {
+  color: var(--rose);
+  font: 500 var(--fs-small) / var(--lh-code) var(--ui);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ln.note .tx::before,
+.mask-l::before {
+  content: attr(data-t);
+}
+
+/* What a cited line means, for a screen reader. Not part of a copied
+   selection. */
+.cv-say {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* The selection colour is too close to the bands. */
+.ln.flag ::selection,
+.ln.inj ::selection,
+.ln.flag .tk-c::selection,
+.ln.inj .tk-c::selection {
+  background: var(--sel-band);
+  color: var(--t1);
+}
+
+.ln.flag .tk-c,
+.ln.flag .mask-l {
+  color: var(--t3);
+}
+
+.mask {
+  display: inline-block;
+  width: 240px;
+  max-width: 50vw;
+  height: var(--cv-mask);
+  vertical-align: var(--cv-mask-y);
+  background: var(--mask);
+}
+
+.ln.flag .mask {
+  background: var(--mask-band);
+}
+
+.mask-l {
+  margin-left: var(--sp-3);
+  font: 400 var(--fs-small) / var(--lh-code) var(--ui);
+  color: var(--t4);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Wrapped lines hang four columns in from the line's own indent. */
+.cv.wrap .cv-lines {
+  width: auto;
+}
+
+.cv.wrap .ln {
+  height: auto;
+  min-height: var(--lh-code);
+}
+
+.cv.wrap .tx {
+  min-width: 0;
+  padding-left: calc(var(--sp-2) + (var(--ind, 0) + 4) * 1ch);
+  text-indent: calc((var(--ind, 0) + 4) * -1ch);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cv.wrap .ln.note .tx {
+  padding-left: var(--sp-2);
+  text-indent: 0;
+}
+
+/* ---------- syntax: two hues, and weight for keywords ---------- */
+
+.tk-k,
+.tk-fn {
+  font-weight: 500;
+  color: var(--s-kw);
+}
+
+.tk-c {
+  color: var(--s-com);
+}
+
+.tk-s {
+  color: var(--s-str);
+}
+
+.tk-n {
+  color: var(--s-const);
+}
+
+.tk-d {
+  color: var(--s-dec);
+}
+
+/* ---------- the other findings on a line ---------- */
+
+.cv .cv-tip {
+  left: var(--gut-w);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  gap: 0 var(--sp-3);
+  box-sizing: border-box;
+  max-width: calc(100% - var(--gut-w) - var(--sp-2));
+}
+
+.cv-tip > div {
+  display: contents;
+}
+
+.cv-tip > div > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cv-tip > .cv-tip-h {
+  display: block;
+  grid-column: 1 / -1;
+}
+
+/* ---------- cited and instruction-like lines outside the window ---------- */
+
+/* A section of the code tile, cut from the lines by a seam. Its rows start
+   under its label. */
+.cv-out {
+  border-top: var(--seam) solid var(--page);
+}
+
+.cv-out-row {
+  box-shadow: inset 0 -1px 0 var(--hair);
+}
+
+.cv-out-row:last-child {
+  box-shadow: none;
+}
+
+.cv-out-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-4);
+  min-height: var(--h-cell);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) calc(var(--pad) + 24px);
+}
+
+.cv-out-line .mono {
+  min-width: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.cv-out-why {
+  font-size: var(--fs-small);
+  color: var(--t3);
+}
+
+.cv-out-line .tbtn {
+  margin-left: auto;
+}
+
+.cv-out-row.inj .cv-out-line {
+  box-shadow: inset var(--bar) 0 0 var(--rose);
+}
+
+.cv-out-row.inj .cv-out-why {
+  color: var(--rose);
+}
+
+.lg-short {
+  display: none;
+}
+
+@media (max-width: 1679px) {
+  .cv-hd {
+    gap: var(--sp-4);
+  }
+
+  .cv-leg {
+    gap: 0 var(--sp-4);
+    min-height: var(--h-rail);
+  }
+}
+
+@media (max-width: 1399px) {
+  .lg-long {
+    display: none;
+  }
+
+  .lg-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 719px) {
+  .cv-hd {
+    flex-wrap: wrap;
+    gap: 0 var(--sp-3);
+    padding: var(--sp-2) var(--sp-1) var(--sp-1) var(--pad);
+  }
+
+  .cv-path {
+    flex: 1 1 100%;
+    text-align: left;
+  }
+
+  .cv-meta {
+    flex: 1 1 auto;
+    min-width: 0;
+    margin-left: 0;
+    line-height: var(--h-rail);
+  }
+
+  /* Four buttons fit a phone without their key caps. */
+  .cv-btns {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .cv-btns .kc {
+    display: none;
+  }
+
+  .cv-out-line {
+    padding-left: var(--pad);
+  }
+
+  /* A phone has no room for the hanging indent of the line's own depth. */
+  .cv.wrap .tx {
+    padding-left: calc(var(--sp-2) + 2ch);
+    text-indent: -2ch;
+  }
+
+  .cv.wrap .ln.note .tx {
+    padding-left: var(--sp-2);
+    text-indent: 0;
+  }
+}

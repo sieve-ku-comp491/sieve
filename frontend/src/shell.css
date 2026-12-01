@@ -1,0 +1,1355 @@
+/* The frame of every screen and the parts the screens share. A screen's own
+   style sheet lays these out through its prefix and never recolours them. */
+
+/* ---------- frame ---------- */
+
+.app {
+  min-height: 100vh;
+}
+
+.top {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  gap: var(--seam);
+  max-width: 2720px;
+  margin-inline: auto;
+  padding: var(--seam) var(--gutter);
+  background: var(--page);
+}
+
+.top > * {
+  display: flex;
+  align-items: center;
+  height: var(--h-cell);
+  padding: 0 var(--pad);
+  background: var(--tile);
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.top a {
+  text-decoration: none;
+}
+
+.top a:focus-visible {
+  outline-offset: -2px;
+}
+
+.brand {
+  flex: none;
+  width: var(--brand-w);
+  font-size: var(--fs-read);
+  font-weight: 500;
+  color: var(--t1);
+}
+
+.top > .top-scan {
+  display: block;
+  flex: 1;
+  color: var(--t3);
+  line-height: var(--h-cell);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-scan b {
+  color: var(--t1);
+}
+
+a.top-scan:hover {
+  background: var(--raised);
+}
+
+.who {
+  flex: none;
+  width: var(--who-w);
+  gap: var(--sp-3);
+  color: var(--t1);
+  cursor: text;
+}
+
+.who input {
+  flex: 1;
+  min-width: 0;
+  height: var(--h-cell);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t1);
+}
+
+/* The label shows while the name is missing or being typed. */
+.who:not(.is-empty):not(:focus-within) .eyebrow {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.who input:focus-visible {
+  outline: none;
+}
+
+.who:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.who.is-empty {
+  box-shadow: inset var(--bar) 0 0 var(--accent);
+}
+
+.who.is-empty:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.api {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  color: var(--t3);
+  font-size: var(--fs-small);
+}
+
+.api i {
+  width: var(--st);
+  height: var(--st);
+  flex: none;
+  background: var(--t2);
+}
+
+.api.checking i {
+  background: var(--t4);
+}
+
+.api.down {
+  color: var(--t1);
+}
+
+.api.down i {
+  background: var(--torch);
+}
+
+/* A column as tall as the screen, so a dock sits on the bottom edge of a
+   short page. */
+.page {
+  display: flex;
+  flex-direction: column;
+  max-width: 2720px;
+  min-width: 0;
+  min-height: calc(100vh - var(--h-cell) - var(--seam) * 2);
+  margin-inline: auto;
+  padding: 0 var(--gutter) var(--sp-6);
+}
+
+.page:has(> .dock) {
+  padding-bottom: 0;
+}
+
+.page > :has(+ .dock) {
+  margin-bottom: calc(var(--gap) - var(--seam));
+}
+
+.tile {
+  background: var(--tile);
+}
+
+@media (max-width: 999px) {
+  .brand {
+    width: auto;
+  }
+}
+
+@media (max-width: 719px) {
+  .top {
+    position: static;
+    flex-wrap: wrap;
+  }
+
+  .top > .top-scan {
+    order: 1;
+    flex: 1 1 100%;
+  }
+
+  .top > .top-scan:empty {
+    display: none;
+  }
+
+  .who {
+    flex: 1;
+    width: auto;
+  }
+
+  .page {
+    min-height: 0;
+  }
+}
+
+/* ---------- labels and small marks ---------- */
+
+.eyebrow {
+  font: 400 var(--fs-small) / var(--lh-small) var(--ui);
+  color: var(--t4);
+  white-space: nowrap;
+}
+
+.label,
+.ph .eyebrow,
+.q-blk .eyebrow,
+.who .eyebrow,
+.field .eyebrow {
+  font: 500 var(--fs-small) / var(--lh-small) var(--ui);
+  color: var(--t4);
+  white-space: nowrap;
+}
+
+.ph .eyebrow:not(.ai) {
+  color: var(--t2);
+}
+
+.ai,
+.eyebrow.ai,
+.label.ai {
+  color: var(--cite-ink);
+}
+
+.kc {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: var(--kc);
+  height: var(--kc);
+  padding: 0 4px;
+  border: 1px solid var(--edge);
+  font: 400 var(--fs-micro) / 1 var(--mono);
+  font-variant-ligatures: none;
+  color: var(--t3);
+}
+
+/* Severity has a color on the meter only, and only when critical or high.
+   The bars already say the level; the score next to them is plain. */
+.meter {
+  display: inline-flex;
+  gap: 2px;
+  flex: none;
+  vertical-align: middle;
+  color: var(--t2);
+}
+
+.meter i {
+  width: var(--meter-w);
+  height: var(--meter-h);
+  background: var(--track);
+}
+
+.meter.big i {
+  width: var(--meter-big-w);
+  height: var(--meter-big-h);
+}
+
+.meter i.on {
+  background: currentColor;
+}
+
+.meter.sev-critical {
+  color: var(--sev-crit);
+}
+
+.meter.sev-high {
+  color: var(--sev-high);
+}
+
+.meter.sev-low {
+  color: var(--t3);
+}
+
+.meter.sev-none {
+  color: var(--t4);
+}
+
+.sevc {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.score {
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-weight: 500;
+  font-feature-settings: 'zero' 1;
+  color: var(--t1);
+}
+
+/* A verdict is a shape in one neutral ink: filled, half or hollow. */
+.sq {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+}
+
+.sq.tp {
+  background: var(--state-mark);
+}
+
+.sq.fp {
+  box-shadow: inset 0 0 0 1px var(--t4);
+}
+
+.sq.unsure {
+  box-shadow:
+    inset 4px 0 0 var(--state-mark),
+    inset 0 0 0 1px var(--state-mark);
+}
+
+/* The one verdict square with a color, in the assessment tile. */
+.sq.big {
+  width: 12px;
+  height: 12px;
+}
+
+.sq.big.tp {
+  background: var(--v-tp);
+}
+
+.sq.big.unsure {
+  box-shadow:
+    inset 6px 0 0 var(--v-unsure),
+    inset 0 0 0 1px var(--v-unsure);
+}
+
+.st {
+  display: inline-block;
+  flex: none;
+  width: var(--st);
+  height: var(--st);
+}
+
+.st.triaged {
+  background: var(--state-mark);
+}
+
+.st.edited {
+  box-shadow: inset 0 0 0 1px var(--state-mark);
+}
+
+.mk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+/* An analyzer: a two-letter code on a faint tint of the tool's ink, then its
+   name. The code carries the identity, the color only helps. */
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tm {
+  --ink: var(--tool-other);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--tm-w);
+  height: var(--tm-h);
+  background: color-mix(in srgb, var(--ink) var(--tool-tint), var(--tile));
+  color: var(--ink);
+  font: 500 var(--fs-micro) / 1 var(--mono);
+  letter-spacing: 0.04em;
+  font-variant-ligatures: none;
+}
+
+.tm-semgrep {
+  --ink: var(--tool-semgrep);
+}
+
+.tm-bandit {
+  --ink: var(--tool-bandit);
+}
+
+.tm-eslint {
+  --ink: var(--tool-eslint);
+}
+
+.tm-gitleaks {
+  --ink: var(--tool-gitleaks);
+}
+
+.tm-spotbugs {
+  --ink: var(--tool-spotbugs);
+}
+
+/* ---------- buttons ---------- */
+
+.btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  flex: none;
+  width: var(--btn-w);
+  height: var(--h-cell);
+  padding: 0 var(--sp-4);
+  background: var(--btn);
+  color: var(--t1);
+  font-weight: 500;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.btn:hover {
+  background: var(--btn-h);
+}
+
+.btn.pri {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.pri:hover {
+  background: var(--accent-h);
+}
+
+.btn.pri:active {
+  background: var(--accent-press);
+}
+
+.btn.pri .kc {
+  border-color: var(--kc-on-accent);
+  color: var(--kc-on-accent);
+}
+
+.btn.pri:focus-visible {
+  outline-color: var(--t1);
+  outline-offset: 2px;
+}
+
+.btn.xl {
+  width: var(--btn-xl);
+  height: var(--h-dock);
+  padding: 0 var(--sp-4);
+}
+
+.btn[disabled],
+.btn[disabled]:hover,
+.btn[disabled]:active {
+  background: transparent;
+  color: var(--t4);
+  cursor: default;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.btn[disabled] .kc {
+  display: none;
+}
+
+.tbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  height: var(--h-rail);
+  padding: 0 var(--sp-3);
+  background: var(--btn);
+  color: var(--t3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.tbtn:hover {
+  background: var(--btn-h);
+  color: var(--t1);
+}
+
+.tbtn[aria-pressed='true'],
+.tbtn[aria-expanded='true'] {
+  color: var(--t1);
+  box-shadow: inset 0 -2px 0 var(--accent-edge);
+}
+
+.tbtn[disabled],
+.tbtn[disabled]:hover {
+  background: transparent;
+  color: var(--t4);
+  cursor: default;
+  box-shadow: inset 0 0 0 1px var(--hair);
+}
+
+.tbtn[disabled] .kc {
+  display: none;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  max-width: 100%;
+  height: var(--h-chip);
+  padding: 0 var(--sp-1) 0 var(--sp-2);
+  background: var(--raised);
+  color: var(--t1);
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chip svg {
+  color: var(--t3);
+}
+
+.chip:hover {
+  background: var(--btn-h);
+}
+
+.chip:hover svg {
+  color: var(--t1);
+}
+
+.loc-b {
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  line-height: var(--lh-read);
+  color: var(--cite-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--cite);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.loc-b:hover {
+  color: var(--t1);
+}
+
+/* ---------- page head ---------- */
+
+.hd {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--pad);
+  padding: var(--sp-4) var(--pad) var(--sp-6);
+  background: var(--tile);
+  border-top: var(--bar) solid var(--edge);
+}
+
+.hd.is-wait {
+  border-top-color: var(--accent);
+}
+
+.hd.is-done {
+  border-top-color: var(--t1);
+}
+
+.hd-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.hd .crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  margin-bottom: var(--sp-3);
+  min-height: var(--lh-small);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+}
+
+.hd .crumb a {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--t3);
+  text-decoration: none;
+}
+
+.hd .crumb a:hover {
+  color: var(--t1);
+}
+
+/* The title and the place after it: a gap on one line, and no mark left
+   hanging when the place falls to the next line. */
+.hd h1 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--sp-3);
+  font: 400 var(--fs-h1) / var(--lh-h1) var(--disp);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.hd h1 .loc {
+  font: 400 var(--code) / var(--lh-code) var(--mono);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  color: var(--t3);
+}
+
+.hd h1 .hd-loc {
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.hd-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.hd .meta {
+  margin-top: var(--sp-2);
+  color: var(--t3);
+  overflow-wrap: anywhere;
+}
+
+/* One fact of the meta line: the line breaks between facts, not inside one. */
+.hd .meta .fact {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+/* The title takes the focus when its page opens, so the next Tab starts there. */
+.hd h1:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hd {
+    transition: border-top-color var(--slow) var(--ease);
+  }
+}
+
+@media (max-width: 719px) {
+  .hd {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-2);
+  }
+
+  .hd h1 .hd-loc {
+    flex: 1 1 100%;
+    margin-top: var(--sp-1);
+    white-space: normal;
+  }
+}
+
+/* ---------- banners ---------- */
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-3);
+  min-height: var(--h-cell);
+  margin-top: var(--gap);
+  padding: var(--sp-3) var(--pad) var(--sp-3) calc(var(--pad) - var(--bar));
+  border-left: var(--bar) solid var(--cite);
+  background: var(--info-band);
+  color: var(--t1);
+}
+
+.banner > b {
+  color: var(--cite-ink);
+  white-space: nowrap;
+}
+
+.banner-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.banner-act {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  margin-left: auto;
+}
+
+.banner.warn {
+  border-left-color: var(--rose);
+  background: var(--rose-band);
+}
+
+.banner.warn > b {
+  color: var(--rose);
+}
+
+.banner.err {
+  border-left-color: var(--torch);
+  background: var(--err-band);
+}
+
+.banner.err > b {
+  color: var(--torch-ink);
+}
+
+@media (max-width: 999px) {
+  .banner {
+    flex-wrap: wrap;
+  }
+
+  .banner-text {
+    flex-basis: 100%;
+  }
+
+  .banner-act {
+    margin-left: 0;
+  }
+}
+
+@media (max-width: 719px) {
+  .banner > b {
+    white-space: normal;
+  }
+}
+
+/* ---------- panels ---------- */
+
+.panel {
+  min-width: 0;
+  background: var(--tile);
+}
+
+.panel > .ph {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--h-ph);
+  padding: 0 var(--pad);
+  box-shadow: inset 0 -1px 0 var(--hair);
+  min-width: 0;
+}
+
+.panel > .ph .r {
+  margin-left: auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-small);
+  color: var(--t4);
+}
+
+@media (max-width: 719px) {
+  .panel > .ph {
+    flex-wrap: wrap;
+    gap: 0 var(--sp-3);
+    height: auto;
+    min-height: var(--h-ph);
+    padding-block: var(--sp-2);
+  }
+
+  .panel > .ph .r {
+    white-space: normal;
+  }
+}
+
+.panel > .pb {
+  padding: var(--sp-6) var(--pad);
+}
+
+.panel > .pb.flush {
+  padding: 0;
+}
+
+.read {
+  max-width: 48ch;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.read p + p {
+  margin-top: var(--sp-3);
+}
+
+@media (min-width: 1680px) {
+  .read p + p {
+    margin-top: var(--sp-4);
+  }
+}
+
+/* Label and value pairs. The list stops at 880px, so a label and its value
+   read as one line on a wide screen. */
+.facts {
+  max-width: 880px;
+  margin-top: var(--sp-6);
+}
+
+.facts > div {
+  display: grid;
+  grid-template-columns: calc(var(--fs-ui) * 9) minmax(0, 1fr);
+  align-items: baseline;
+  min-height: var(--h-row);
+  padding: var(--sp-3) 0;
+  box-shadow: inset 0 1px 0 var(--tb-sep);
+}
+
+.facts > div > :first-child {
+  font-size: var(--fs-small);
+  color: var(--t4);
+}
+
+.facts > div > :last-child {
+  font-size: var(--fs-ui);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 719px) {
+  .facts > div {
+    grid-template-columns: 112px minmax(0, 1fr);
+  }
+}
+
+.rule-y {
+  border-bottom: 1px solid var(--hair);
+}
+
+.empty {
+  padding: var(--sp-6) var(--pad);
+  background: var(--tile);
+  color: var(--t3);
+}
+
+.empty code {
+  color: var(--t1);
+}
+
+.tip {
+  position: absolute;
+  z-index: 5;
+  padding: var(--sp-1) var(--sp-2);
+  background: var(--tip-bg);
+  box-shadow: 0 0 0 2px var(--page);
+  color: var(--tip-fg);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tip[hidden] {
+  display: none;
+}
+
+/* ---------- sections ---------- */
+
+/* A part that opens and closes. Closed sections of one stack sit on a seam
+   and read as quiet lines, not as panels. */
+.sections {
+  display: grid;
+  gap: var(--seam);
+  min-width: 0;
+}
+
+.sec {
+  min-width: 0;
+  background: var(--tile);
+}
+
+.sec-hd {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.sec.is-open > .sec-hd {
+  box-shadow: inset 0 -1px 0 var(--hair);
+}
+
+.sec-h {
+  flex: 1;
+  min-width: 0;
+}
+
+.sec-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  min-width: 0;
+  height: var(--h-cell);
+  padding: 0 var(--pad);
+  color: var(--t3);
+  white-space: nowrap;
+}
+
+.sec-btn:hover {
+  background: var(--raised);
+}
+
+.sec-btn:focus-visible {
+  outline-offset: -2px;
+}
+
+.sec-btn > svg {
+  color: var(--t4);
+}
+
+.sec-l {
+  font-weight: 500;
+  color: var(--t1);
+}
+
+.sec-n {
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-feature-settings: 'zero' 1;
+}
+
+.sec-s {
+  flex: 1;
+  min-width: 0;
+  margin-left: var(--sp-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--fs-small);
+}
+
+.sec-s .tool {
+  margin-right: var(--sp-2);
+  vertical-align: middle;
+}
+
+.sec-r {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+  padding-right: var(--sp-1);
+}
+
+.sec-b {
+  min-width: 0;
+}
+
+.sec-pad {
+  padding: var(--sp-6) var(--pad);
+}
+
+/* ---------- key list ---------- */
+
+.keys {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+}
+
+.keys-pop {
+  position: absolute;
+  bottom: calc(100% + var(--sp-2));
+  left: 0;
+  z-index: 25;
+  display: grid;
+  grid-template-columns: max-content max-content;
+  column-gap: var(--sp-4);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--raised);
+  box-shadow: 0 0 0 2px var(--page);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.keys-right .keys-pop {
+  left: auto;
+  right: 0;
+}
+
+/* On a phone the button is near the left edge: the list opens from there. */
+@media (max-width: 719px) {
+  .keys-right .keys-pop {
+    left: 0;
+    right: auto;
+  }
+}
+
+.keys-pop > div {
+  display: contents;
+}
+
+.keys-pop dt,
+.keys-pop dd {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-height: var(--h-rail);
+}
+
+/* ---------- tables ---------- */
+
+/* One pattern for every table. A screen sets --tb-cols and its own column
+   widths. Columns fit their content and the grid ends in one empty
+   minmax(0, 1fr) track, so spare width stays on the right. One cell of a
+   row is strong (.tb-k), rows are told apart by height and a hairline, and
+   only a row that opens something has a hover. */
+.tb {
+  --tb-cols: none;
+  min-width: 0;
+  font-size: var(--tb-fs);
+  line-height: var(--tb-lh);
+  color: var(--tb-text);
+}
+
+.tb-r {
+  display: grid;
+  grid-template-columns: var(--tb-cols);
+  align-items: center;
+  min-height: var(--tb-h-row);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+}
+
+.tb-r:last-child {
+  box-shadow: none;
+}
+
+.tb-r > * {
+  min-width: 0;
+  padding: 0 var(--tb-pad);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The 3px cursor track and the empty last track have no padding. */
+.tb-r > .tb-cur,
+.tb-r > .tb-fill {
+  align-self: stretch;
+  padding: 0;
+}
+
+/* The head is quieter than the rows under it. */
+.tb-h {
+  min-height: var(--tb-h-head);
+  font: 400 var(--tb-head-fs) / var(--lh-small) var(--ui);
+  color: var(--tb-faint);
+}
+
+/* The head of a column of state marks starts over the words: the mark's
+   12px slot and 8px gap are empty in most rows. */
+.tb-h > .tb-h-st {
+  padding-left: calc(var(--tb-pad) + 20px);
+}
+
+/* A row that names the group of rows under it. */
+.tb-g {
+  min-height: var(--tb-h-group);
+  background: var(--tb-band);
+  box-shadow:
+    inset 0 2px 0 var(--page),
+    inset 0 -1px 0 var(--tb-sep);
+  font: 500 var(--tb-head-fs) / var(--lh-small) var(--ui);
+  color: var(--tb-quiet);
+}
+
+.tb-g:first-child {
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+}
+
+/* Its one label spans the row and starts where the first text column does. */
+.tb-g > :only-child {
+  grid-column: 1 / -1;
+  padding-left: calc(var(--bar) + var(--tb-pad));
+}
+
+.tb-open {
+  cursor: pointer;
+}
+
+.tb-open:hover {
+  background: var(--tb-hover);
+}
+
+.tb-on {
+  background: var(--tb-cur);
+}
+
+.tb-on > .tb-cur {
+  background: var(--accent);
+}
+
+/* Cell kinds: strong, quiet, number, mono */
+.tb-k {
+  font-weight: 500;
+  color: var(--tb-strong);
+}
+
+.tb-q {
+  color: var(--tb-quiet);
+}
+
+.tb-n {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-feature-settings: 'zero' 1;
+}
+
+.tb-m {
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+}
+
+/* A cell with a first and a second line */
+.tb-2 {
+  display: grid;
+  padding-block: var(--sp-3);
+  white-space: normal;
+}
+
+.tb-2 > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tb-s {
+  font: 400 var(--tb-fs-2) / var(--lh-small) var(--ui);
+  color: var(--tb-text);
+}
+
+.tb-s:empty {
+  display: none;
+}
+
+/* ---------- dock ---------- */
+
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 20;
+  display: flex;
+  gap: var(--seam);
+  margin-top: auto;
+  border-top: var(--seam) solid var(--page);
+  background: var(--page);
+}
+
+.dock-cell,
+.dock-say {
+  height: var(--h-dock);
+  padding: 0 var(--pad);
+  background: var(--tile);
+  white-space: nowrap;
+}
+
+.dock-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  flex: none;
+}
+
+.dock-say {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: var(--h-dock);
+  color: var(--t3);
+}
+
+.dock-acts {
+  display: flex;
+  gap: var(--seam);
+  flex: none;
+  padding: var(--sp-1);
+  background: var(--tile);
+}
+
+@media (max-width: 1199px) {
+  .dock {
+    flex-wrap: wrap;
+  }
+
+  .dock-say {
+    flex: 1 1 320px;
+  }
+
+  .dock-acts {
+    flex: 1 1 100%;
+  }
+
+  .dock-acts .btn {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 719px) {
+  .dock {
+    position: static;
+  }
+
+  .dock-cell {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    height: auto;
+    min-height: var(--h-dock);
+    padding-block: var(--sp-2);
+  }
+
+  .dock-say {
+    flex-basis: 100%;
+    height: auto;
+    min-height: var(--h-dock);
+    padding: var(--sp-3) var(--pad);
+    line-height: var(--lh-ui);
+    white-space: normal;
+  }
+
+  .dock-acts {
+    flex-wrap: wrap;
+  }
+
+  .dock-acts .btn {
+    flex: 1 1 40%;
+  }
+}
+
+/* ---------- form controls ---------- */
+
+.field,
+.field-main {
+  display: grid;
+  align-content: start;
+  gap: var(--sp-2);
+  min-width: 0;
+}
+
+.field-label {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.field-hint,
+.field-ai,
+.field-err {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+  overflow-wrap: anywhere;
+}
+
+.field-ai {
+  color: var(--cite-ink);
+}
+
+.field-err {
+  padding: var(--sp-1) var(--sp-2) var(--sp-1) calc(var(--sp-2) - var(--bar));
+  border-left: var(--bar) solid var(--torch);
+  background: var(--err-band);
+  color: var(--t1);
+}
+
+.input,
+.select,
+.textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: var(--h-row);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--ctl-border);
+  background-color: var(--raised);
+  color: var(--t1);
+  line-height: var(--lh-ui);
+}
+
+.textarea {
+  height: auto;
+  min-height: 96px;
+  padding: var(--sp-2) var(--sp-3);
+  resize: vertical;
+}
+
+.select {
+  padding-right: var(--sp-8);
+  background-image: var(--chev);
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.select option {
+  background: var(--raised);
+  color: var(--t1);
+}
+
+.input:hover,
+.select:hover,
+.textarea:hover {
+  border-color: var(--t4);
+}
+
+.input:disabled,
+.select:disabled,
+.textarea:disabled {
+  border-color: var(--hair);
+  background-color: transparent;
+  color: var(--t4);
+  cursor: default;
+}
+
+.input.mono,
+.textarea.mono {
+  font-size: var(--mono-s);
+}

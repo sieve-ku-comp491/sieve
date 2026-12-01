@@ -10,6 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource/afacad-flux": "5.3.0",
+    "@fontsource/jetbrains-mono": "5.3.0",
+    "@fontsource/onest": "5.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
