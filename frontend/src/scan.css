@@ -116,6 +116,44 @@
   outline: none;
 }
 
+/* An analyzer: its well takes the export check's check mark while it is
+   ticked, and an unticked one steps back. Every analyzer starts ticked, so
+   a ticked row isn't pressed like a picked repository. */
+.s-tool:has(input:checked) {
+  background: none;
+  box-shadow: none;
+}
+
+.s-tool:has(input:checked):hover {
+  background: var(--band-hover);
+}
+
+.s-tool input:checked::before {
+  width: 12px;
+  height: 12px;
+  background: var(--t1);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='square'%3E%3Cpath d='M2.5 8.5L6 12l7.5-8'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.s-tool:not(:has(input:checked)) .s-opt-t,
+.s-tool:not(:has(input:checked)) .s-opt-why {
+  color: var(--t4);
+}
+
+.s-tool .s-opt-t {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  font-size: var(--fs-ui);
+}
+
+.s-ver {
+  font-size: var(--mono-s);
+  font-weight: 400;
+  color: var(--t3);
+}
+
 .s-opt-t {
   display: block;
   font: 500 var(--fs-read) / var(--s-well) var(--ui);

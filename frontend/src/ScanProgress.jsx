@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import './scan.css'
-import { UNDECIDED, classes, money, plural, repoName, when } from './format.js'
+import { UNDECIDED, classes, money, plural, repoName, toolName, when } from './format.js'
 import { Banner, Button, Empty, Icon, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
 
 // A scan's progress page (issue #123): where the worker is with the scan, from
@@ -34,6 +34,14 @@ function duration(ms) {
 function span(start, end, now) {
   if (!start) return ''
   return duration((end ? Date.parse(end) : now) - Date.parse(start))
+}
+
+// The analyzers the scan asked for, or every one when it asked for none
+// (issue #125).
+function analyzers(scan) {
+  if (!scan.plugins) return 'every analyzer'
+  const names = scan.plugins.map(toolName)
+  return names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`
 }
 
 // The languages found in the checkout, without the * of a plug-in that reads
@@ -242,12 +250,12 @@ function QueuedStep({ data, now }) {
   return <Step state="done" title="Queued" note={`The worker picked the scan up${after}.`} />
 }
 
-function CheckoutStep({ data, runs, failed, checkedOut }) {
+function CheckoutStep({ data, failed, checkedOut }) {
   const ref = asked(data)
   if (data.status === 'queued') {
     return <Step state="wait" title="Checkout" note={`Clones the repository at ${ref}.`} />
   }
-  if (failed && runs.length === 0) return <Step state="bad" title="Checkout" note={data.error} />
+  if (failed && !checkedOut) return <Step state="bad" title="Checkout" note={data.error} />
   if (!checkedOut) {
     return <Step state="now" title="Checkout" note={`Cloning the repository at ${ref}.`} />
   }
@@ -266,7 +274,7 @@ function AnalyzersStep({ data, runs, ended, failed, checkedOut, now }) {
     state = failed ? 'skip' : 'wait'
     note = failed
       ? 'Did not run.'
-      : 'Runs every analyzer for the languages of the checkout, two at a time.'
+      : `Runs ${analyzers(data)} for the languages of the checkout, two at a time.`
   } else if (!ended) {
     state = 'now'
     note =
@@ -478,6 +486,10 @@ function Facts({ data, triage, total, ended, now }) {
           <dd>{languagesOf(data).join(', ')}</dd>
         </>
       )}
+      <dt>Analyzers</dt>
+      <dd>
+        {data.plugins ? data.plugins.map(toolName).join(', ') : 'every one for its languages'}
+      </dd>
       <dt>Queued</dt>
       <dd>{when(data.created_at)}</dd>
       {data.started_at && (
