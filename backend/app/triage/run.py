@@ -59,6 +59,12 @@ log = logging.getLogger(__name__)
 BUDGET_PER_FINDING = Decimal("0.02")
 """The budget of N1 for the whole triage of one finding (docs/evaluation.md, Budget per
 finding)."""
+DEFAULT_WORKERS = 32
+"""How many items python -m app.triage and the worker's triage jobs triage at a time, unless
+told otherwise. run_triage() itself triages one item at a time unless it is given workers."""
+MAX_WORKERS = 32
+"""The most items a run triages at a time. Each item in flight uses one database connection at a
+time, and PostgreSQL allows 100 by default, which the API and the worker share."""
 MIN_BUDGET = Decimal("0.0001")
 """The smallest budget that triage_runs.budget_usd, a numeric(10, 4), holds as it is. A budget
 below US$0.00005 would be rounded to 0 there."""
@@ -254,7 +260,8 @@ def triage_scan(
     It takes the scan's lock before it records the run, so no other run of the scan can end
     the new one as interrupted before it starts. Raises before it records the run as
     check_scan() does, ScanBusy when another run of the scan holds the lock, and when the
-    checkout is gone, a model is unknown or has no provider, or workers is below 1."""
+    checkout is gone, a model is unknown or has no provider, or workers isn't from 1 to
+    MAX_WORKERS."""
     with psycopg.connect(conninfo) as conn:
         check_scan(conn, scan_id)
     catalog = catalog if catalog is not None else load_catalog()
@@ -484,8 +491,8 @@ def _check_setup(
     catalog: Catalog,
     workers: int,
 ) -> None:
-    if workers < 1:
-        raise ValueError(f"a triage run has at least one worker, not {workers}")
+    if not 1 <= workers <= MAX_WORKERS:
+        raise ValueError(f"a triage run has 1 to {MAX_WORKERS} workers, not {workers}")
     for model in models:
         provider = catalog.get(model).provider
         if provider not in providers:

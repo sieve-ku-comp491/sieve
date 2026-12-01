@@ -13,7 +13,8 @@ Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DI
 SIEVE_DATA_DIR, SIEVE_DATA_VOLUME, SIEVE_BUILD_NETWORK and DOCKER_SOCKET (plugins/README.md),
 the LLM API keys (docs/llm-provider.md), and SIEVE_TRIAGE_MODELS, the triage run's model and
 second model separated by a comma, deepseek-flash,gpt-6-luna by default (docs/evaluation.md,
-"The two models"). SIEVE_TRIAGE_MODELS=off queues no triage after a scan.
+"The two models"). SIEVE_TRIAGE_MODELS=off queues no triage after a scan. SIEVE_TRIAGE_WORKERS
+is how many items a triage job triages at a time, 32 by default and at most 32.
 """
 
 import logging
@@ -22,6 +23,7 @@ import sys
 import time
 from collections.abc import Callable
 from contextlib import suppress
+from functools import partial
 from pathlib import Path
 
 from app.adapters import AdapterRegistry
@@ -32,7 +34,14 @@ from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import Job, PostgresJobQueue
 from app.store.runs import PostgresRunStore
-from app.triage.run import load_run, queue_triage, run_triage, scan_budget
+from app.triage.run import (
+    DEFAULT_WORKERS,
+    MAX_WORKERS,
+    load_run,
+    queue_triage,
+    run_triage,
+    scan_budget,
+)
 
 log = logging.getLogger("app.worker")
 
@@ -60,6 +69,26 @@ def triage_models(value: str | None) -> tuple[str, ...]:
             f"not {value!r}"
         )
     return models
+
+
+def triage_workers(value: str | None) -> int:
+    """The number of SIEVE_TRIAGE_WORKERS, from 1 to MAX_WORKERS. An empty or unset value gives
+    DEFAULT_WORKERS."""
+    if value is None or not value.strip():
+        return DEFAULT_WORKERS
+    try:
+        workers = int(value.strip())
+    except ValueError:
+        workers = 0
+    if not 1 <= workers <= MAX_WORKERS:
+        raise ValueError(f"SIEVE_TRIAGE_WORKERS is a number from 1 to {MAX_WORKERS}, not {value!r}")
+    return workers
+
+
+def triage_job(conninfo: str, job: Job, *, data_dir: Path, workers: int) -> str:
+    """Runs the triage run of a triage job with that many workers and returns its status."""
+    run = load_run(conninfo, str(job.payload["triage_run_id"]))
+    return run_triage(conninfo, run, data_dir=data_dir, job_id=job.id, workers=workers).run.status
 
 
 class Worker:
@@ -180,6 +209,7 @@ def main() -> int:
 
     try:
         models = triage_models(os.environ.get("SIEVE_TRIAGE_MODELS"))
+        workers = triage_workers(os.environ.get("SIEVE_TRIAGE_WORKERS"))
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -188,11 +218,8 @@ def main() -> int:
     if unknown:
         print(f"SIEVE_TRIAGE_MODELS: not in models.json: {', '.join(unknown)}", file=sys.stderr)
         return 2
-    log.info("triage after each scan: %s", ", ".join(models) or "off")
-
-    def triage(job: Job) -> str:
-        run = load_run(conninfo, str(job.payload["triage_run_id"]))
-        return run_triage(conninfo, run, data_dir=settings.data_dir, job_id=job.id).run.status
+    log.info("triage after each scan: %s, %d items at a time", ", ".join(models) or "off", workers)
+    triage = partial(triage_job, conninfo, data_dir=settings.data_dir, workers=workers)
 
     def draft(job: Job) -> str:
         # The worker writes no export, so the service gets no folder it could write one to.

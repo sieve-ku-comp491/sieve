@@ -4,8 +4,11 @@ It connects to DATABASE_URL and reads the scan's checkout from SIEVE_DATA_DIR/sc
 (/data by default), where the worker keeps it. The API keys come from the environment, as in
 docs/llm-provider.md. The budget is US$0.02 for each finding of the scan that isn't hidden,
 unless --budget gives another one. Each verdict is printed as it is decided, with its
-severity, and saved with it. --workers triages that many items at a time, which takes less
-time for the same calls, since an item mostly waits for the API. --out writes one row per
+severity, and saved with it. --workers triages that many items at a time, 32 by default and
+at most 32, which takes less time for the same calls, since an item mostly waits for the API.
+Each item in flight sets aside the worst case of its call in the budget, so a small --budget
+fits fewer of them. On Ctrl+C the run waits for the items in flight, and says how many there
+are, so their verdicts are saved. --out writes one row per
 finding of the items this run decided, with the columns that python -m app.eval metrics
 false-positives reads, and the fingerprint, which stays the same in a new scan of the same
 commit (N6, test 2).
@@ -22,7 +25,14 @@ from pathlib import Path
 from app.context.items import TriageItem
 from app.llm.catalog import UnknownModel, load_catalog
 from app.triage.check import Verdict
-from app.triage.run import MIN_BUDGET, TriageResult, scan_budget, triage_scan
+from app.triage.run import (
+    DEFAULT_WORKERS,
+    MAX_WORKERS,
+    MIN_BUDGET,
+    TriageResult,
+    scan_budget,
+    triage_scan,
+)
 from app.triage.severity import Severity
 
 COLUMNS = [
@@ -57,7 +67,11 @@ def main(argv: list[str] | None = None) -> int:
         "--cvss-v31", action="store_true", help="also choose CVSS v3.1 metrics, for evaluation"
     )
     parser.add_argument(
-        "--workers", type=int, default=1, help="how many items are triaged at a time, 1 by default"
+        "--workers",
+        type=int,
+        default=DEFAULT_WORKERS,
+        help=f"how many items are triaged at a time, {DEFAULT_WORKERS} by default and at most "
+        f"{MAX_WORKERS}",
     )
     parser.add_argument("--out", type=Path, help="a CSV file for the verdicts")
     args = parser.parse_args(argv)

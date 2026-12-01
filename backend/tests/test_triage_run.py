@@ -38,6 +38,8 @@ from app.store.jobs import PostgresJobQueue
 from app.triage.__main__ import main, write_verdicts
 from app.triage.run import (
     BUDGET_PER_FINDING,
+    DEFAULT_WORKERS,
+    MAX_WORKERS,
     ScanBusy,
     load_run,
     queue_triage,
@@ -437,8 +439,9 @@ def test_nothing_is_recorded_without_a_checkout_a_provider_or_a_worker(
 ):
     with pytest.raises(FileNotFoundError):
         run(database, tmp_path / "elsewhere", scan, models[:1])
-    with pytest.raises(ValueError, match="at least one worker, not 0"):
-        run(database, tmp_path, scan, models[:1], workers=0)
+    for workers in (0, MAX_WORKERS + 1):
+        with pytest.raises(ValueError, match=f"1 to {MAX_WORKERS} workers, not {workers}"):
+            run(database, tmp_path, scan, models[:1], workers=workers)
     with pytest.raises(ValueError, match="needs the fake provider"):
         triage_scan(
             database,
@@ -854,7 +857,7 @@ def test_the_command_passes_the_workers_on(database, tmp_path, scan, monkeypatch
     monkeypatch.setattr(run_module, "providers_from_env", lambda catalog: {})
 
     assert main([scan, "--workers", "0"]) == 1
-    assert "at least one worker, not 0" in capsys.readouterr().err
+    assert "1 to 32 workers, not 0" in capsys.readouterr().err
 
 
 def command(database, tmp_path, monkeypatch, model, provider, *args) -> int:
@@ -957,6 +960,22 @@ def test_a_verdict_is_saved_with_the_model_that_gave_it(database, tmp_path, scan
 
     assert {r["model_version"] for r in saved(database, result.run.id)} == {f"{models[1]}-fake"}
     assert {s.model for s in result.severities.values()} == {f"{models[0]}-fake"}
+
+
+def test_the_command_triages_32_items_at_a_time_by_default(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    used = []
+    as_done = run_module._as_done
+
+    def recorded(work, items, workers):
+        used.append(workers)
+        return as_done(work, items, workers)
+
+    monkeypatch.setattr(run_module, "_as_done", recorded)
+
+    assert command(database, tmp_path, monkeypatch, models[0], Judge(), scan) == 0
+    assert used == [DEFAULT_WORKERS] == [32]
 
 
 def test_ctrl_c_waits_for_the_items_running_also_through_a_second_one(caplog):
