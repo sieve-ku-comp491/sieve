@@ -1,0 +1,504 @@
+/* The report preview: the sheet that holds the report text, and the export
+   check beside it. The sheet turns to paper once there is text to read, and
+   reads like the exported document: a title, its facts, then one ruled
+   section per part. */
+
+.r-cols {
+  --r-pad: var(--sp-12);
+  --r-well: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  gap: var(--gap);
+  margin-top: var(--gap);
+}
+
+/* On a wide screen the sheet stops at the width of a page. The head, the
+   banner and the two columns share that width and sit in the middle. */
+@media (min-width: 1680px) {
+  .r-page {
+    width: 100%;
+    max-width: calc(1120px + var(--gap) + var(--side));
+    margin-inline: auto;
+  }
+
+  .r-cols {
+    --r-pad: 64px;
+    --r-well: 24px;
+  }
+}
+
+@media (min-width: 2240px) {
+  .r-cols {
+    --r-pad: 80px;
+  }
+}
+
+.r-main {
+  display: grid;
+  align-content: start;
+  gap: var(--seam);
+  min-width: 0;
+}
+
+/* The bar over the sheet: the two views on the left, the version in the
+   middle and the tools that change the text on the right. */
+.r-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-4);
+  min-width: 0;
+  min-height: var(--h-ph);
+  padding: var(--sp-1);
+  background: var(--tile);
+}
+
+.r-tabs,
+.r-tools {
+  display: flex;
+  flex: none;
+  gap: var(--seam);
+}
+
+.r-bar-ver {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--fs-small);
+  color: var(--t4);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.r-sheet {
+  min-width: 0;
+  min-height: 480px;
+  padding: var(--r-pad);
+  background: var(--paper);
+  color: var(--paper-t2);
+}
+
+.r-sheet :focus-visible {
+  outline-color: var(--paper-t1);
+}
+
+/* Without report text the sheet is a tile like the others. */
+.r-sheet.r-none {
+  min-height: 0;
+  background: var(--tile);
+  color: var(--t3);
+}
+
+.r-none :focus-visible {
+  outline-color: var(--focus);
+}
+
+.r-none .r-text h2,
+.r-none .r-text a {
+  color: var(--t1);
+}
+
+.r-text {
+  max-width: 48ch;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+  overflow-wrap: anywhere;
+}
+
+.r-text h2 {
+  font: 400 var(--fs-h1) / var(--lh-h1) var(--disp);
+  color: var(--paper-t1);
+}
+
+/* The page title already has the large size, so the heading of an empty
+   sheet is one step under it. */
+.r-none .r-text h2 {
+  font-size: var(--fs-title);
+  line-height: var(--lh-title);
+}
+
+.r-text p {
+  margin-top: var(--sp-4);
+}
+
+.r-draft {
+  margin-top: var(--sp-6);
+}
+
+.r-draft .btn {
+  width: auto;
+  min-width: var(--btn-w);
+}
+
+/* The report itself. A line break inside a paragraph or a step is kept, as
+   the exported file keeps it. */
+.r-text.r-doc {
+  max-width: 72ch;
+}
+
+.r-doc p,
+.r-steps li {
+  white-space: pre-wrap;
+}
+
+.r-doc .r-sec p {
+  margin-top: var(--sp-3);
+}
+
+.r-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-6);
+  margin-top: var(--sp-6);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.r-facts > div {
+  display: contents;
+}
+
+.r-facts dt {
+  color: var(--paper-t3);
+}
+
+.r-facts dd {
+  min-width: 0;
+  color: var(--paper-t1);
+}
+
+.r-facts code {
+  color: var(--paper-t1);
+}
+
+.r-loc {
+  display: block;
+}
+
+.r-num {
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.r-text a {
+  color: var(--paper-t1);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.r-text a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* A section of the report text: a label over a ruled body. */
+.r-sec {
+  margin-top: var(--sp-8);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--paper-hair);
+}
+
+.r-sec-label {
+  font: 500 var(--fs-small) / var(--lh-small) var(--ui);
+  color: var(--paper-t3);
+}
+
+.r-sec pre,
+.r-sec code {
+  background: var(--paper-inset);
+  color: var(--paper-t1);
+}
+
+.r-sec code {
+  padding: 0 var(--sp-1);
+}
+
+.r-sec pre {
+  margin-top: var(--sp-3);
+  padding: var(--sp-3) var(--sp-4);
+  line-height: var(--lh-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.r-steps {
+  margin: var(--sp-3) 0 0;
+  padding-left: var(--sp-6);
+  list-style: decimal;
+}
+
+.r-steps li {
+  padding-left: var(--sp-1);
+}
+
+.r-steps li + li {
+  margin-top: var(--sp-2);
+}
+
+.r-steps li::marker {
+  color: var(--paper-t3);
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+.r-line {
+  display: block;
+}
+
+.r-line + .r-line,
+.r-line + pre,
+pre + .r-line {
+  margin-top: var(--sp-2);
+}
+
+.r-refs {
+  margin-top: var(--sp-3);
+}
+
+.r-refs li {
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  line-height: var(--lh-code);
+  overflow-wrap: anywhere;
+}
+
+.r-refs li + li {
+  margin-top: var(--sp-1);
+}
+
+/* The Markdown file as it is exported, character for character. */
+.r-md {
+  max-width: 96ch;
+  font-size: var(--mono-s);
+  line-height: var(--lh-code);
+  color: var(--paper-t1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.r-rail {
+  position: sticky;
+  top: calc(var(--h-cell) + var(--seam) * 2);
+  align-self: start;
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+/* The export check: a mark, what is checked, and the word for its state in
+   a column of its own. The missing check is the strong row. */
+.r-checks li {
+  display: grid;
+  grid-template-columns: var(--r-well) minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 0 var(--sp-4);
+  padding: var(--sp-4) var(--pad);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+  font-size: var(--tb-fs);
+  line-height: var(--r-well);
+  color: var(--tb-strong);
+}
+
+.r-checks li.r-ok {
+  color: var(--tb-quiet);
+}
+
+.r-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--r-well);
+  height: var(--r-well);
+  background: var(--well);
+}
+
+.r-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.r-note {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--tb-fs-2);
+  line-height: var(--lh-small);
+  color: var(--tb-quiet);
+}
+
+.r-act {
+  display: flex;
+  margin-top: var(--sp-3);
+}
+
+.r-state {
+  font-size: var(--tb-fs-2);
+}
+
+.r-ok .r-state {
+  color: var(--tb-faint);
+}
+
+.r-export {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--pad);
+}
+
+.r-export .field {
+  width: var(--btn-xl);
+  max-width: 100%;
+}
+
+.r-go {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-3);
+  max-width: 100%;
+}
+
+.r-reason {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.r-go .btn {
+  max-width: 100%;
+}
+
+.r-hint {
+  max-width: 48ch;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+}
+
+/* The versions of the text, newest first: a mark for an approved one, who
+   made it and when, and its approval under it. */
+.r-vers li {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  align-items: baseline;
+  padding: var(--sp-3) var(--pad);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+}
+
+.r-vers li:last-child {
+  box-shadow: none;
+}
+
+.r-v-mk {
+  align-self: center;
+  color: var(--t1);
+}
+
+.r-v {
+  min-width: 0;
+  color: var(--t1);
+}
+
+.r-v-by {
+  color: var(--t3);
+}
+
+.r-v-at {
+  padding-left: var(--sp-3);
+  color: var(--t4);
+}
+
+.r-v-under {
+  grid-column: 2 / -1;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+  overflow-wrap: anywhere;
+}
+
+.r-vers .r-ok .r-v-under {
+  color: var(--t2);
+}
+
+/* The edit form takes the sheet's place, with one field per part and one
+   per step. */
+.r-edit form {
+  display: grid;
+  gap: var(--sp-6);
+  max-width: 720px;
+}
+
+.r-steps-f {
+  display: grid;
+  gap: var(--sp-4);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.r-steps-f > legend {
+  margin-bottom: var(--sp-3);
+  padding: 0;
+}
+
+.r-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: end;
+  gap: var(--sp-2);
+}
+
+.r-step .textarea {
+  min-height: 0;
+}
+
+.r-steps-f > .tbtn {
+  justify-self: start;
+}
+
+.r-form-btns {
+  display: flex;
+  gap: var(--seam);
+}
+
+.r-form-btns .btn {
+  width: auto;
+  min-width: var(--btn-w);
+}
+
+@media (max-width: 999px) {
+  .r-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .r-sheet {
+    min-height: 0;
+  }
+
+  .r-rail {
+    position: static;
+  }
+}
+
+@media (max-width: 719px) {
+  .r-cols {
+    --r-pad: var(--sp-6);
+  }
+
+  .r-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .r-facts dd + dt {
+    margin-top: var(--sp-2);
+  }
+
+  .r-vers li {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .r-v-at {
+    grid-column: 2;
+    padding-left: 0;
+  }
+}

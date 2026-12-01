@@ -6,8 +6,21 @@ export const LEVELS = ['critical', 'high', 'medium', 'low', 'none']
 export const VERDICTS = ['true_positive', 'false_positive', 'unsure']
 // Where the queue keeps its address, so the finding detail can link back to it.
 export const QUEUE_KEY = 'sieve.queue'
+// The ids of the queue page last shown, in order, and the row the cursor was
+// on, so the finding detail can step through that page.
+export const QUEUE_IDS_KEY = 'sieve.queue.ids'
+export const QUEUE_CURSOR_KEY = 'sieve.queue.cursor'
+
+export const VERDICT_KEY = { true_positive: 'tp', false_positive: 'fp', unsure: 'unsure' }
+export const LEVEL_RANK = { critical: 4, high: 3, medium: 2, low: 1, none: 0 }
 
 export const V4_METRICS = ['AV', 'AC', 'AT', 'PR', 'UI', 'VC', 'VI', 'VA', 'SC', 'SI', 'SA']
+// The metric groups of the CVSS v4.0 specification, in the order of V4_METRICS.
+export const V4_GROUPS = [
+  ['Exploitability', ['AV', 'AC', 'AT', 'PR', 'UI']],
+  ['Vulnerable system', ['VC', 'VI', 'VA']],
+  ['Subsequent system', ['SC', 'SI', 'SA']],
+]
 
 const TOOLS = {
   semgrep: 'Semgrep',
@@ -21,6 +34,23 @@ export function toolName(tool) {
   return TOOLS[tool] ?? tool
 }
 
+const TOOL_CODES = { semgrep: 'SG', bandit: 'BN', eslint: 'ES', gitleaks: 'GL', spotbugs: 'SB' }
+
+// A tool with a code and a color of its own.
+export function knownTool(tool) {
+  return Object.hasOwn(TOOL_CODES, tool ?? '')
+}
+
+// The two letters of a tool's mark. A tool the screen has no code for gets
+// the first two letters of its id.
+export function toolCode(tool) {
+  if (knownTool(tool)) return TOOL_CODES[tool]
+  return String(tool ?? '')
+    .replace(/[^a-z0-9]/gi, '')
+    .slice(0, 2)
+    .toUpperCase()
+}
+
 export function verdictLabel(verdict) {
   return verdict ? verdict.replace('_', ' ') : ''
 }
@@ -29,8 +59,144 @@ export function levelLabel(level) {
   return level ? level[0].toUpperCase() + level.slice(1) : ''
 }
 
-export function lines(start, end) {
-  return start === end ? `${start}` : `${start} to ${end}`
+const VERDICT_NAMES = {
+  true_positive: 'True positive',
+  false_positive: 'False positive',
+  unsure: 'Unsure',
+}
+
+export function verdictName(verdict) {
+  return VERDICT_NAMES[verdict] ?? ''
+}
+
+// The class names that are set, joined for a className.
+export function classes(...names) {
+  return names.filter(Boolean).join(' ')
+}
+
+export function plural(n, one, many) {
+  return n === 1 ? one : many
+}
+
+// The address of the queue as it was last shown, filters included.
+export function queueHref() {
+  try {
+    return window.sessionStorage.getItem(QUEUE_KEY) ?? '#/'
+  } catch {
+    return '#/'
+  }
+}
+
+export function range(start, end) {
+  return end == null || start === end ? `${start}` : `${start}-${end}`
+}
+
+// A rule id split before its last segment: ns + id is the whole id. Ids with
+// fewer than three segments, such as B602, have no namespace.
+export function ruleParts(ruleId) {
+  const parts = ruleId.split('.')
+  if (parts.length < 3) return { ns: '', id: ruleId }
+  const id = parts.pop()
+  return { ns: `${parts.join('.')}.`, id }
+}
+
+export function fileParts(file) {
+  const cut = file.lastIndexOf('/') + 1
+  return { dir: file.slice(0, cut), name: file.slice(cut) }
+}
+
+export function shortPath(file) {
+  return file.split('/').slice(-2).join('/')
+}
+
+// A directory cut to `room` characters by dropping whole leading segments.
+export function tailDir(dir, room) {
+  if (dir.length <= room) return dir
+  const parts = dir.split('/').filter(Boolean)
+  while (parts.length > 0 && parts.join('/').length + 3 > room) parts.shift()
+  return parts.length > 0 ? `…/${parts.join('/')}/` : '…/'
+}
+
+function firstSentence(text, max) {
+  const sentence = (text ?? '').trim().split(/\.\s|\.$|\n/)[0].trim()
+  if (sentence.length <= max) return sentence
+  const cut = sentence.slice(0, max - 1).replace(/\s+\S*$/, '')
+  return `${cut.replace(/[\s:;,.-]+$/, '')}…`
+}
+
+// The heading of a finding. `secret` leaves the analyzer's message out.
+export function findingTitle(finding, secret = false) {
+  const title =
+    firstSentence(finding.rule_description, 120) ||
+    (!secret && firstSentence(finding.message, 120)) ||
+    finding.rule_id
+  return title[0].toUpperCase() + title.slice(1)
+}
+
+const IMPACT_WEIGHT = { H: 'hi', L: 'mid', N: 'lo' }
+const EXPLOIT_WEIGHT = {
+  AV: { N: 'hi', A: 'mid' },
+  AC: { L: 'hi' },
+  AT: { N: 'hi' },
+  PR: { N: 'hi', L: 'mid' },
+  UI: { N: 'hi', P: 'mid' },
+}
+
+// How much a metric's value adds to the score: 'hi', 'mid' or 'lo'.
+export function metricWeight(metric, value) {
+  if (metric in EXPLOIT_WEIGHT) return EXPLOIT_WEIGHT[metric][value] ?? 'lo'
+  return IMPACT_WEIGHT[value] ?? 'lo'
+}
+
+// The API sends a line that held a secret as this word.
+export function isMasked(text) {
+  return text === 'REDACTED'
+}
+
+// The numbers of the masked lines in a code window of the API.
+export function maskedLines(code) {
+  const numbers = new Set()
+  code?.lines.forEach((text, index) => {
+    if (isMasked(text)) numbers.add(code.start_line + index)
+  })
+  return numbers
+}
+
+// The rules whose message quotes the secret they found.
+export const SECRET_RULES = /^B10[567]$/
+
+// Whether `code`, a code window of the API, holds every line from start to end.
+export function linesLoaded(code, start, end) {
+  if (!code) return false
+  return start >= code.start_line && (end ?? start) < code.start_line + code.lines.length
+}
+
+// Gitleaks redacts its own output. Another analyzer's message about a masked
+// line can quote the secret, so the screens leave that message out. `seen`
+// is false when the lines are not in the loaded code and can't be checked:
+// then a message of one of the SECRET_RULES is left out too.
+export function quotesMasked(tool, start, end, masked, rule, seen = true) {
+  if (tool === 'gitleaks') return false
+  if (!seen) return SECRET_RULES.test(rule ?? '')
+  for (let n = start; n <= (end ?? start); n += 1) if (masked.has(n)) return true
+  return false
+}
+
+export function decidedCount(counts) {
+  const of = (state) => counts?.[state] ?? 0
+  const total = Object.values(counts ?? {}).reduce((sum, n) => sum + n, 0)
+  return { decided: of('approved') + of('rejected') + of('reported'), total }
+}
+
+// The address itself when it is an http or https URL, or else null.
+export function webUrl(value) {
+  if (!value) return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'http:' || url.protocol === 'https:' ? value : null
+  } catch {
+    return null
+  }
 }
 
 export function repoName(url) {

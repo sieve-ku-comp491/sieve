@@ -1,0 +1,719 @@
+/* The finding detail. Left: the code, then the analyzer, the group and the
+   other findings as sections. Right: the assessment, always open, then the
+   score details and the history as sections. Shared parts are in shell.css. */
+
+.d-cols {
+  /* Column widths of the two finding tables and of the metric list. */
+  --d-tool: 148px;
+  --d-lines: 76px;
+  --d-cwe: 100px;
+  --d-st: 152px;
+  --d-m: 44px;
+  --d-v: 28px;
+  /* Where the label of a section starts: the body under it starts there too. */
+  --d-x: calc(var(--pad) + 24px);
+  /* The height of the dock, which wraps to two rows on a narrow screen. */
+  --d-dock: calc(var(--h-dock) + var(--seam));
+
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  align-items: start;
+  gap: var(--gap);
+  margin-top: var(--gap);
+}
+
+.d-col {
+  display: grid;
+  align-content: start;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+/* The assessment stays in view while a long code view scrolls. With every
+   section open the column scrolls inside itself, so nothing is cut off. */
+@media (min-width: 1000px) {
+  .d-side {
+    --d-top: calc(var(--h-cell) + var(--seam) * 2 + var(--gap));
+    position: sticky;
+    top: var(--d-top);
+    max-height: calc(100vh - var(--d-top) - var(--d-dock) - var(--gap));
+    overflow-y: auto;
+  }
+}
+
+.sec-b > .d-in {
+  padding-left: var(--d-x);
+}
+
+/* A summary that starts with a tool mark: mark, name and the rest on one
+   line. */
+.d-cols .sec-s:has(.tool) {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.d-cols .sec-s .tool {
+  flex: none;
+  margin-right: 0;
+}
+
+.d-cols .sec-s .mono {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.d-cols .sec-s .d-ver {
+  flex: none;
+}
+
+.d-none {
+  max-width: 56ch;
+  color: var(--t3);
+}
+
+/* ---------- head and dock ---------- */
+
+.d-pos {
+  margin: 0 var(--sp-2);
+  color: var(--t3);
+}
+
+/* The report link navigates and decides nothing, so it is quieter than the
+   three decisions next to it. */
+.dock-acts .d-report {
+  height: auto;
+  padding: 0 var(--sp-6);
+  font-size: var(--fs-ui);
+}
+
+/* ---------- reject form ---------- */
+
+.d-reject {
+  display: flex;
+  align-items: center;
+  gap: var(--seam);
+  margin-top: var(--gap);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--pad);
+  background: var(--tile);
+}
+
+.d-reject-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1;
+  min-width: 0;
+  margin-right: var(--sp-3);
+}
+
+.d-reject-main .input {
+  flex: 1;
+}
+
+/* ---------- edit form ---------- */
+
+.d-edit form {
+  scroll-margin: calc(var(--h-cell) + var(--h-ph) + var(--sp-8)) 0
+    calc(var(--h-dock) + var(--sp-6));
+  display: grid;
+  gap: var(--sp-6);
+  max-width: 720px;
+}
+
+.d-hint {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+}
+
+.d-form-err {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) calc(var(--sp-3) - var(--bar));
+  border-left: var(--bar) solid var(--torch);
+  background: var(--err-band);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.d-form-btns {
+  display: flex;
+  gap: var(--seam);
+}
+
+/* ---------- analyzer ---------- */
+
+.d-desc {
+  max-width: 56ch;
+  margin-top: var(--sp-4);
+  color: var(--t3);
+  overflow-wrap: anywhere;
+}
+
+.d-desc:first-child {
+  margin-top: 0;
+}
+
+.d-link {
+  margin-left: var(--sp-4);
+  font-size: var(--fs-small);
+  color: var(--t2);
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+
+.d-link:hover {
+  color: var(--t1);
+}
+
+.d-tool {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-3);
+}
+
+.d-tool > .mono {
+  color: var(--t3);
+}
+
+/* The fingerprint is there to be copied, not read. */
+.facts > div > .d-fp {
+  color: var(--t3);
+}
+
+.d-after {
+  margin-left: var(--sp-3);
+}
+
+/* Data flow and related places: the step, the place and what the line says,
+   each in its own column. */
+.d-steps {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-1) var(--sp-4);
+  align-items: baseline;
+  min-width: 0;
+}
+
+.d-steps.num {
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+}
+
+.d-step {
+  display: contents;
+}
+
+.d-step-n {
+  color: var(--t4);
+  text-align: right;
+}
+
+.d-step-say {
+  min-width: 0;
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- group and other findings ---------- */
+
+.d-gt-note {
+  max-width: calc(56ch + var(--d-x) + var(--pad));
+  padding: var(--sp-4) var(--pad) var(--sp-3) var(--d-x);
+  color: var(--t3);
+  overflow-wrap: anywhere;
+}
+
+/* The first track holds the cursor bar and is as wide as the indent of the
+   section's label, so the Tool column starts under the label. */
+.d-gt {
+  --d-in: calc(var(--d-x) - var(--cell-x));
+  --d-say: 280px;
+  --d-say-max: 720px;
+}
+
+.d-gt .tb {
+  --tb-cols: var(--d-in) var(--d-tool) minmax(var(--d-say), var(--d-say-max)) var(--d-lines) var(--d-cwe)
+    var(--d-st) minmax(0, 1fr);
+}
+
+.d-gt-scroll {
+  overflow-x: auto;
+}
+
+.d-grow {
+  align-items: start;
+  width: 100%;
+  min-width: calc(
+    var(--d-in) + var(--d-tool) + var(--d-say) + var(--d-lines) + var(--d-cwe) + var(--d-st)
+  );
+  min-height: var(--tb-h-two);
+}
+
+/* Every cell starts on the first line of the row. */
+.d-grow > [role='cell'] {
+  padding-block: var(--sp-3);
+}
+
+.d-ghead {
+  align-items: center;
+  min-height: var(--tb-h-head);
+}
+
+.d-h-n {
+  text-align: right;
+}
+
+/* The bar of the finding on screen sits on the tile's edge. */
+.d-grow.tb-on > .tb-cur {
+  background: none;
+  box-shadow: inset var(--bar) 0 0 var(--accent);
+}
+
+/* The tool level sits under the tool's name, past the mark. */
+.d-gtool > .d-glevel {
+  padding-left: calc(var(--tm-w) + var(--sp-2));
+  color: var(--tb-faint);
+}
+
+/* A mark with a check and one with a square sit on the same line. */
+.d-grow .mark {
+  display: flex;
+  height: var(--lh-ui);
+  line-height: var(--lh-ui);
+}
+
+.d-grow .mark svg,
+.d-grow .mark .st {
+  flex: none;
+  align-self: center;
+}
+
+/* The ring of the rule's button is drawn around its row. */
+.d-opens:has(.d-open:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.d-open {
+  justify-self: start;
+  max-width: 100%;
+}
+
+.d-open:focus-visible {
+  outline: none;
+}
+
+/* What the analyzer says: up to three lines. */
+.d-grule > .d-gsay {
+  display: -webkit-box;
+  margin-top: var(--sp-1);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.d-grule > .d-gsay:empty {
+  display: none;
+}
+
+.d-gsay .mono {
+  color: var(--tb-quiet);
+}
+
+/* ---------- assessment ---------- */
+
+.d-stmt {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  font: 500 var(--fs-title) / var(--lh-title) var(--ui);
+  color: var(--t1);
+}
+
+.d-stmt.fp {
+  color: var(--t3);
+}
+
+.d-stmt-sub {
+  margin-top: var(--sp-1);
+  color: var(--t3);
+}
+
+.d-scorerow {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+}
+
+.d-big {
+  font: 400 var(--fs-figure) / 1 var(--disp);
+  letter-spacing: -0.02em;
+  color: var(--t1);
+}
+
+.d-lvl {
+  display: grid;
+  font: 500 var(--fs-ui) / var(--lh-ui) var(--ui);
+  color: var(--t1);
+}
+
+.d-lvl.low,
+.d-lvl.none {
+  color: var(--t3);
+}
+
+.d-lvl-note {
+  font: 400 var(--fs-small) / var(--lh-small) var(--ui);
+  color: var(--t4);
+}
+
+.d-reason {
+  margin-top: var(--sp-6);
+}
+
+.d-reason p {
+  white-space: pre-wrap;
+}
+
+/* The first lines of a long reasoning. */
+.d-reason.cut p {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  line-clamp: 5;
+}
+
+.d-more {
+  display: block;
+  height: var(--h-rail);
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  color: var(--t3);
+  text-decoration: underline;
+  text-decoration-color: var(--edge);
+  text-underline-offset: 3px;
+}
+
+.d-more:hover {
+  color: var(--t1);
+}
+
+.d-cites {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--sp-1) var(--sp-4);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--hair);
+  color: var(--t4);
+}
+
+.d-cites > .mono {
+  line-height: var(--lh-read);
+  color: var(--t2);
+}
+
+.d-edited {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-3);
+  margin-top: var(--sp-6);
+  padding-top: var(--sp-4);
+  border-top: 1px solid var(--hair);
+}
+
+.d-edited-h {
+  font: 500 var(--fs-small) / var(--lh-small) var(--ui);
+  color: var(--accent-ink);
+}
+
+.d-edited-h .dot {
+  color: var(--accent-ink);
+}
+
+.d-edited .d-reason {
+  margin-top: 0;
+}
+
+/* ---------- score details ---------- */
+
+.d-score {
+  padding: var(--sp-6) var(--pad) var(--sp-4);
+}
+
+.d-vhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-4);
+}
+
+.d-vec {
+  min-width: 0;
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  line-height: var(--lh-small);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  color: var(--t2);
+}
+
+.d-ai-line {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.d-ai-line .d-vec {
+  color: inherit;
+}
+
+.d-vnote {
+  margin-top: var(--sp-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+}
+
+/* Metric, value, reason. The value is the strong cell. */
+.d-reasons .d-rg {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--pad) 0 var(--d-x);
+}
+
+.d-rr {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 0 var(--sp-3);
+  align-items: start;
+  padding: var(--sp-3) var(--pad) var(--sp-3) var(--d-x);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+  line-height: 24px;
+}
+
+.d-reasons > dl:last-child > .d-rr:last-child {
+  box-shadow: none;
+}
+
+.d-rr > dt {
+  display: grid;
+  grid-template-columns: var(--d-m) var(--d-v);
+  gap: 0 var(--sp-3);
+}
+
+/* The AI's value of a changed metric sits under it, so every reason starts
+   on the same line as in a finding that was not edited. */
+.d-reasons.edited .d-rr > dt > span.ai {
+  grid-column: 1 / -1;
+}
+
+.d-rr > dt > span,
+.d-rr > dt > b {
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-feature-settings: 'zero' 1;
+}
+
+.d-rr > dt > span {
+  color: var(--t3);
+}
+
+.d-rr > dt > span.ai {
+  color: var(--cite-ink);
+  white-space: nowrap;
+}
+
+.d-rr > dt > b {
+  height: 24px;
+  background: var(--well);
+  color: var(--t1);
+  text-align: center;
+}
+
+.d-rr.mid > dt > b {
+  font-weight: 400;
+  color: var(--t2);
+}
+
+.d-rr.lo > dt > b {
+  font-weight: 400;
+  color: var(--t4);
+}
+
+/* A metric the reviewer changed. */
+.d-rr.changed > dt > b {
+  box-shadow: inset 0 -2px 0 var(--accent-edge);
+}
+
+.d-rr > dd {
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- history ---------- */
+
+/* The mark sits under the chevron of the header, the text under its label. */
+.d-hist > div {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) max-content;
+  align-items: center;
+  min-height: var(--h-row);
+  padding: var(--sp-3) var(--pad);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+}
+
+.d-hist > div:last-child {
+  box-shadow: none;
+}
+
+.d-hist .tool {
+  vertical-align: bottom;
+}
+
+.d-hist-at {
+  padding-left: var(--sp-3);
+  color: var(--t4);
+}
+
+.d-hist-under {
+  grid-column: 2 / -1;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t2);
+  overflow-wrap: anywhere;
+}
+
+.d-hist-under.quiet {
+  color: var(--t4);
+}
+
+/* ---------- steps ---------- */
+
+@media (min-width: 1680px) {
+  .d-cols {
+    --d-tool: 160px;
+    --d-lines: 80px;
+    --d-cwe: 108px;
+    --d-st: 164px;
+  }
+
+  .d-edit form {
+    max-width: 800px;
+  }
+}
+
+@media (min-width: 2240px) {
+  .d-cols {
+    --d-tool: 176px;
+    --d-lines: 88px;
+    --d-cwe: 116px;
+    --d-st: 184px;
+    --d-m: 52px;
+    --d-v: 32px;
+  }
+
+  .d-gt {
+    --d-say-max: 960px;
+  }
+
+  .d-edit form {
+    max-width: 880px;
+  }
+}
+
+/* ---------- narrower screens ---------- */
+
+/* The side column is too narrow for an entry and its time on one line. */
+@media (max-width: 1679px) {
+  .d-hist > div {
+    grid-template-columns: 24px minmax(0, 1fr);
+  }
+
+  .d-hist-at {
+    grid-column: 2;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 1199px) {
+  /* The dock is two rows high here. */
+  .d-cols {
+    --d-dock: calc(var(--h-dock) * 2 + var(--seam) * 2);
+  }
+
+  .dock-acts .d-report {
+    flex: none;
+  }
+}
+
+@media (max-width: 999px) {
+  .d-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 719px) {
+  /* No room to indent a section's body under its label. */
+  .d-cols {
+    --d-tool: 132px;
+    --d-st: 136px;
+    --d-x: var(--pad);
+  }
+
+  /* What a step's line says goes under its place. */
+  .d-steps,
+  .d-steps.num {
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+
+  .d-step-say {
+    grid-column: 1 / -1;
+    margin-bottom: var(--sp-2);
+  }
+
+  .d-step-say:empty {
+    display: none;
+  }
+
+  .d-gt {
+    --d-say: 240px;
+  }
+
+  .d-reject {
+    flex-wrap: wrap;
+    padding: var(--sp-3) var(--pad);
+  }
+
+  .d-reject-main {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    margin: 0 0 var(--sp-2);
+  }
+
+  .d-reject .btn {
+    flex: 1 1 0;
+    width: auto;
+  }
+
+  .dock-acts .d-report {
+    flex: 1 1 100%;
+    justify-content: center;
+    height: var(--h-cell);
+  }
+
+  .d-vhead {
+    flex-wrap: wrap;
+  }
+}

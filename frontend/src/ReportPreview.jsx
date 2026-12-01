@@ -1,7 +1,30 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { patchJson, postJson, useApi } from './api.js'
-import { levelLabel, reportFindings, when } from './format.js'
-import { Problem } from './Queue.jsx'
+import {
+  findingTitle,
+  levelLabel,
+  linesLoaded,
+  maskedLines,
+  queueHref,
+  quotesMasked,
+  reportFindings,
+  when,
+} from './format.js'
+import { cancelOnEscape } from './keys.js'
+import {
+  Banner,
+  Button,
+  Dot,
+  Empty,
+  Field,
+  Icon,
+  PageHead,
+  Panel,
+  Problem,
+  Section,
+  ToolButton,
+} from './ui.jsx'
+import './report.css'
 
 // The report preview (docs/ui-mockups.md, "Report preview"). Export is
 // disabled until the finding is approved, and until a person approves the
@@ -11,14 +34,7 @@ import { Problem } from './Queue.jsx'
 // there are none.
 
 const DRAFT_POLL_MS = 3000
-const PARTS = [
-  ['title', 'Title'],
-  ['summary', 'Summary'],
-  ['impact', 'Impact'],
-  ['steps_to_reproduce', 'Steps to reproduce'],
-  ['fix', 'Fix'],
-  ['references', 'References, one URL per line'],
-]
+const NO_NAME = 'Enter your name as the researcher at the top right first.'
 // The refusals of the API (export_refusals in migration 0004) that the first
 // two lines of the export check already show. Every other refusal is listed as
 // the API words it, such as a text that no longer fits its approved findings.
@@ -33,400 +49,293 @@ function isActive(job) {
   return Boolean(job) && ['queued', 'running'].includes(job.status)
 }
 
-export default function ReportPreview({ findingId, reviewer }) {
-  const finding = useApi(`/findings/${findingId}`)
-  const item = useApi(`/findings/${findingId}/report`)
-  const [busy, setBusy] = useState(false)
-  // The text the edit form was opened on, or null. A save sends that version,
-  // so a version saved meanwhile stays a 409 until the reviewer reopens the form.
-  const [editing, setEditing] = useState(null)
-  const [view, setView] = useState('report')
-  const [message, setMessage] = useState(null)
-  const [exported, setExported] = useState(null)
+// Who made a version of the text: "the AI's draft" or "ali's edit".
+function madeBy(text) {
+  return text.source === 'llm_draft' ? "the AI's draft" : `${text.author ?? 'a reviewer'}'s edit`
+}
 
-  const report = item.data?.report ?? null
-  const job = report?.draft_job ?? item.data?.draft_job ?? null
-  const drafting = isActive(job)
+// The API's reasons are lowercase clauses, so one that ends a banner's
+// sentence gets its full stop.
+function sentence(text) {
+  if (!text) return ''
+  return /[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`
+}
 
-  // While the worker drafts, the report is read again until its job ends.
-  const reloadItem = item.reload
-  useEffect(() => {
-    if (!drafting) return undefined
-    const timer = window.setInterval(reloadItem, DRAFT_POLL_MS)
-    return () => window.clearInterval(timer)
-  }, [drafting, reloadItem])
+function lines(location) {
+  return location.start_line === location.end_line
+    ? `line ${location.start_line}`
+    : `lines ${location.start_line} to ${location.end_line}`
+}
 
-  if (finding.error) return <Problem error={finding.error} />
-  const f = finding.data
-  if (!f) return <div className="empty-state">Loading the finding…</div>
-
-  const covered = reportFindings(f)
-
-  async function act(send, done) {
-    if (!reviewer) {
-      setMessage('Enter your name as the researcher at the top first.')
-      return
-    }
-    setBusy(true)
-    setMessage(null)
-    try {
-      const result = await send()
-      done?.(result)
-    } catch (error) {
-      // A 409 means another page saved a newer version, or an approval is
-      // missing. Either way the report is read again below, so what is on
-      // screen is what the API has.
-      setMessage(error.message)
-    } finally {
-      item.reload()
-      finding.reload()
-      setBusy(false)
-    }
-  }
-
-  const draft = () => act(() => postJson('/reports', { finding_id: f.id }))
-  const redraft = () => act(() => postJson(`/reports/${report.id}/redraft`, {}))
-  const approve = () =>
-    act(() => postJson(`/reports/${report.id}/approve`, { approver: reviewer, version: report.text.version }))
-  const exportReport = () =>
-    act(
-      () => postJson(`/reports/${report.id}/export`, { exported_by: reviewer }),
-      (result) => setExported(result),
-    )
-  const saveEdit = (changes) =>
-    act(
-      () => patchJson(`/reports/${report.id}`, { editor: reviewer, version: editing.version, ...changes }),
-      () => setEditing(null),
-    )
-
-  const text = report?.text
-  const final = report?.status === 'exported'
-  const textApproved = Boolean(text?.approved_by)
-  const exportable = Boolean(report) && !final && report.refusals.length === 0
-  const locked = busy || drafting || final
-
+// Where an exported report went, and who sent it.
+function ExportedTo({ report }) {
   return (
     <>
-      <div className="crumbs">
-        <a href="#/">Review queue</a> /{' '}
-        <a href={`#/findings/${f.id}`}>
-          {f.group ? `Duplicate group of ${f.group.members.length} findings` : 'Finding'}
-        </a>{' '}
-        / Report
-      </div>
-      <div className="title-row">
-        <div>
-          <h1>
-            Report preview <span className={`pill state-${f.state}`}>finding {f.state}</span>{' '}
-            {report && (
-              <span className={`pill ${final ? 'state-reported' : textApproved ? 'state-approved' : 'state-new'}`}>
-                {final ? 'exported' : textApproved ? 'text approved' : 'text not approved'}
-              </span>
-            )}
-          </h1>
-        </div>
-        <div className="actions">
-          <label className="format">
-            Format
-            <select value="markdown" disabled>
-              <option value="markdown">Markdown</option>
-            </select>
-          </label>
-          {report && !final && (
-            <>
-              <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={() => setEditing(text)}>
-                Edit text
-              </button>
-              <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={redraft}>
-                Draft again
-              </button>
-              {!textApproved && (
-                <button type="button" className="button" disabled={locked || Boolean(editing)} onClick={approve}>
-                  Approve text
-                </button>
-              )}
-            </>
-          )}
-          <button
-            type="button"
-            className="button primary"
-            disabled={!exportable || locked || Boolean(editing)}
-            onClick={exportReport}
-            title={exportTitle(f, covered, report)}
-          >
-            Export
-          </button>
-        </div>
-      </div>
-
-      <Banner finding={f} covered={covered} report={report} job={job} />
-      {message && <div className="banner error">{message}</div>}
-      {item.error && <Problem error={item.error} />}
-
-      <div className="report">
-        <div>
-          {report && editing ? (
-            <ReportEditForm
-              opened={editing}
-              latest={text.version}
-              busy={busy}
-              onCancel={() => setEditing(null)}
-              onSave={saveEdit}
-            />
-          ) : report ? (
-            <>
-              <div className="tabs">
-                <button type="button" className={view === 'report' ? 'active' : ''} onClick={() => setView('report')}>
-                  Report
-                </button>
-                <button
-                  type="button"
-                  className={view === 'markdown' ? 'active' : ''}
-                  onClick={() => setView('markdown')}
-                >
-                  Markdown file
-                </button>
-              </div>
-              {view === 'markdown' ? (
-                <pre className="panel markdown-file">{exported?.markdown ?? report.markdown}</pre>
-              ) : (
-                <ReportText text={text} finding={f} />
-              )}
-            </>
-          ) : (
-            <NoReport finding={f} covered={covered} job={job} busy={busy} onDraft={draft} />
-          )}
-        </div>
-        <aside>
-          <ExportCheck covered={covered} finding={f} report={report} />
-          {report && <Versions report={report} />}
-          {(report || covered.ready) && <Covered finding={f} covered={covered} />}
-        </aside>
-      </div>
+      The Markdown file was written to <code>{report.export_path}</code>
+      {report.exported_by && ` by ${report.exported_by}`}
+      {report.exported_at && `, ${when(report.exported_at)}`}.
     </>
   )
 }
 
-function exportTitle(finding, covered, report) {
-  if (finding.state === 'rejected') return 'A rejected finding gets no report'
-  if (!report) return covered.ready ? 'Draft the report first' : 'Approve the finding to get a report'
-  if (report.status === 'exported') return 'The report was exported'
-  if (report.refusals.length > 0) return report.refusals.join('; ')
-  return 'Write the Markdown file to ./exports'
+// The final cases get a banner. In every other case the export check and the
+// sheet say what is missing, so nothing is said twice.
+function closed(finding, covered, report) {
+  const exported = report?.status === 'exported'
+  // A rejected finding is left out of every report, also when other members
+  // of its group are approved or already exported, so its own state comes first.
+  if (finding.state === 'rejected') {
+    const inGroup = finding.group && covered.approved > 0
+    return {
+      title: 'No report.',
+      text: (
+        <>
+          {inGroup
+            ? "This finding was rejected, so it is left out of its group's report, which covers the approved members."
+            : 'This finding was rejected, and a rejected finding never gets a report.'}
+          {inGroup && exported && (
+            <>
+              {' '}
+              <ExportedTo report={report} />
+            </>
+          )}
+        </>
+      ),
+    }
+  }
+  if (exported) {
+    return {
+      title: 'Exported.',
+      text: (
+        <>
+          <ExportedTo report={report} /> The report has left Sieve, so its findings are final.
+        </>
+      ),
+    }
+  }
+  if (covered.reported) {
+    return {
+      title: 'Exported.',
+      text: "This finding's report has left Sieve, so the finding is final.",
+    }
+  }
+  if (covered.approved === 0 && covered.waiting === 0) {
+    return {
+      title: 'No report.',
+      text: `${
+        finding.group ? 'Every finding of this group was' : 'This finding was'
+      } rejected, and a rejected finding never gets a report.`,
+    }
+  }
+  return null
 }
 
-function Banner({ finding, covered, report, job }) {
-  if (report?.status === 'exported') {
-    return (
-      <div className="banner success">
-        <b>Exported.</b> The Markdown file was written to <code>{report.export_path}</code>
-        {report.exported_by && ` by ${report.exported_by}`}
-        {report.exported_at && `, ${when(report.exported_at)}`}. The report has left Sieve, so its findings are final.
-      </div>
-    )
+// The counts of a group, under the first check: "2 of 5 approved, 2 wait
+// for a decision, 1 rejected and left out".
+function groupCounts(covered) {
+  const parts = [`${covered.approved} of ${covered.size} approved`]
+  if (covered.waiting > 0) {
+    parts.push(`${covered.waiting} ${covered.waiting === 1 ? 'waits' : 'wait'} for a decision`)
   }
-  if (finding.state === 'rejected') {
-    return (
-      <div className="banner info">
-        <b>No report for this finding.</b> It was rejected, so{' '}
-        {finding.group && covered.approved > 0
-          ? "it is left out of its group's report, which covers the approved members."
-          : 'it never gets a report.'}
-      </div>
-    )
-  }
-  if (!report && covered.approved === 0 && covered.waiting === 0) {
-    return (
-      <div className="banner info">
-        <b>No report.</b> {finding.group ? 'Every finding of this group was' : 'This finding was'} rejected, and a
-        rejected finding never gets a report.
-      </div>
-    )
-  }
-  if (!report && !covered.ready) {
-    return (
-      <div className="banner info">
-        <b>Export is disabled until the finding is approved.</b>{' '}
-        {finding.group && covered.size > 1
-          ? `${covered.waiting} of the group's ${covered.size} findings ${
-              covered.waiting === 1 ? 'still waits' : 'still wait'
-            } for a decision. `
-          : ''}
-        Sieve drafts the report after you approve the finding, from the finding as you left it, including your edits.
-      </div>
-    )
-  }
-  if (isActive(job)) {
-    return (
-      <div className="banner info">
-        <b>{report ? 'Drafting the report again.' : 'Drafting the report.'}</b> The worker asks the model for a draft,
-        which takes up to a minute. This page updates when it&apos;s done.
-      </div>
-    )
-  }
-  if (job?.status === 'failed') {
-    return (
-      <div className="banner error">
-        <b>The draft failed.</b> {job.error || 'The worker gave no reason.'}{' '}
-        {report ? 'The text below is the last version.' : 'You can draft it again.'}
-      </div>
-    )
-  }
+  if (covered.rejected > 0) parts.push(`${covered.rejected} rejected and left out`)
+  return parts.join(', ')
+}
+
+// Why Export is not offered, printed above the button.
+function exportReason(finding, covered, report, drafting) {
+  if (report?.status === 'exported' || (!report && covered.reported)) return 'Already exported.'
+  if (drafting) return 'Wait for the draft.'
   if (!report) {
-    return (
-      <div className="banner info">
-        <b>The finding is approved.</b> Draft the report: the AI writes it from the finding as you left it, and a
-        person approves the text before it can be exported.
-      </div>
-    )
+    if (finding.state === 'rejected') return 'A rejected finding gets no report.'
+    if (covered.approved === 0 && covered.waiting === 0) {
+      return 'A rejected finding has nothing to export.'
+    }
+    return covered.ready ? 'Draft the report first.' : 'Approve the finding to get a report.'
   }
-  const text = report.text
-  const by = text.source === 'llm_draft' ? "the AI's draft" : `${text.author ?? 'a reviewer'}'s edit`
-  if (!text.approved_by) {
-    return (
-      <div className="banner info">
-        <b>Approve the text to export it.</b> Version {text.version}, {by}, isn&apos;t approved yet. Any later edit or
-        new draft needs approving again.
-      </div>
-    )
-  }
-  if (report.refusals.length > 0) {
-    return (
-      <div className="banner info">
-        <b>Not ready to export.</b> Version {text.version} is approved, but the export check below lists what is still
-        missing.
-      </div>
-    )
-  }
+  if (!report.text.approved_by) return 'Approve the text of the report to export it.'
+  return 'The export check above lists what is still missing.'
+}
+
+// One line of the export check. A missing check is what blocks the export,
+// so it is the strong row and a passed one steps back. `action` is the
+// button that does what is missing.
+function Check({ ok, note, action, children }) {
   return (
-    <div className="banner success">
-      <b>Ready to export.</b> Version {text.version} of the text was approved by {text.approved_by}
-      {text.approved_at && `, ${when(text.approved_at)}`}. Exporting writes one Markdown file to ./exports and marks
-      the {covered.approved === 1 ? 'approved finding' : `${covered.approved} approved findings`} reported.
-    </div>
+    <li className={ok ? 'r-ok' : undefined}>
+      <span className="r-well">
+        <Icon name={ok ? 'check' : 'cross'} size={12} />
+      </span>
+      <span className="r-what">
+        {children}
+        {note && <span className="r-note">{note}</span>}
+        {action && <span className="r-act">{action}</span>}
+      </span>
+      <span className="r-state">{ok ? 'done' : 'missing'}</span>
+    </li>
   )
 }
 
+// No report has text yet, so the sheet is a plain tile. It turns to paper
+// when there is a report to read.
 function NoReport({ finding, covered, job, busy, onDraft }) {
-  if (finding.state === 'rejected') {
-    return (
-      <section className="panel empty-state report-empty">
-        <h2>Left out of the report</h2>
+  const rejected =
+    finding.state === 'rejected' || (covered.approved === 0 && covered.waiting === 0)
+  let body
+  if (rejected) {
+    body = (
+      <>
+        <h2>No report</h2>
         <p>
-          A reviewer rejected this finding on its <a href={`#/findings/${finding.id}`}>detail page</a>, so no report
-          text is drafted from it.
+          No report text is drafted from a rejected finding. Its{' '}
+          <a href={`#/findings/${finding.id}`}>detail page</a> has the decision.
         </p>
-      </section>
+      </>
     )
-  }
-  if (!covered.ready) {
-    return (
-      <section className="panel empty-state report-empty">
+  } else if (!covered.ready) {
+    body = (
+      <>
         <h2>No report yet</h2>
         <p>
-          Approve the finding on its <a href={`#/findings/${finding.id}`}>detail page</a>. Rejected and unreviewed
-          findings never get a report.
+          Approve the finding on its <a href={`#/findings/${finding.id}`}>detail page</a>.
+          Sieve then drafts the report from the finding as you left it, including your edits.
         </p>
-      </section>
+        <p>Rejected and unreviewed findings never get a report.</p>
+      </>
+    )
+  } else if (isActive(job)) {
+    body = (
+      <>
+        <h2>Drafting the report</h2>
+        <p>
+          The worker asks the model for a draft, which takes up to a minute. This page updates
+          when it&apos;s done.
+        </p>
+      </>
+    )
+  } else {
+    body = (
+      <>
+        <h2>No report text yet</h2>
+        <p>
+          The AI drafts the report from the finding as you left it. Every draft and every edit
+          is a version of its own, and a person approves the text before export.
+        </p>
+        <div className="r-draft">
+          <Button variant="primary" disabled={busy} onClick={onDraft}>
+            {job?.status === 'failed' ? 'Draft again' : 'Draft the report'}
+          </Button>
+        </div>
+      </>
     )
   }
   return (
-    <section className="panel empty-state report-empty">
-      <h2>{isActive(job) ? 'Drafting…' : 'No report text yet'}</h2>
-      <p>
-        The AI drafts the report from the finding as you left it. Every draft and every edit is a version of its own,
-        and a person approves the text before export.
-      </p>
-      {!isActive(job) && (
-        <button type="button" className="button primary" disabled={busy} onClick={onDraft}>
-          {job?.status === 'failed' ? 'Draft again' : 'Draft the report'}
-        </button>
-      )}
+    <section className="r-sheet r-none" aria-label="Report">
+      <div className="r-text" aria-live="polite">
+        {body}
+      </div>
     </section>
   )
 }
 
+// The report as it reads once exported: every part of the Markdown file.
 function ReportText({ text, finding }) {
   return (
-    <article className="panel report-text">
-      <h2 className="report-title">{text.title}</h2>
-      <dl className="report-facts">
-        <dt>Severity</dt>
-        <dd>
-          <span className={`pill level-${text.cvss_v4_level}`}>{levelLabel(text.cvss_v4_level)}</span> CVSS 4.0 score{' '}
-          {Number(text.cvss_v4_score).toFixed(1)}
-        </dd>
-        <dt>Vector</dt>
-        <dd>
-          <code>{text.cvss_v4_vector}</code>
-        </dd>
-        <dt>Location</dt>
-        <dd>
-          {text.locations.map((location) => (
-            <div key={`${location.file}:${location.start_line}:${location.end_line}`}>
-              <code>
-                {location.file},{' '}
-                {location.start_line === location.end_line
-                  ? `line ${location.start_line}`
-                  : `lines ${location.start_line} to ${location.end_line}`}
-              </code>
-            </div>
-          ))}
-        </dd>
-        {finding.repo_url && (
-          <>
-            <dt>Repository</dt>
+    <article className="r-sheet" aria-label="Report">
+      <div className="r-text r-doc">
+        <h2>{text.title}</h2>
+        <dl className="r-facts">
+          <div>
+            <dt>Severity</dt>
             <dd>
-              {finding.repo_url.replace(/^https?:\/\//, '')}
-              {finding.commit_sha && ` at ${finding.commit_sha.slice(0, 7)}`}
+              {levelLabel(text.cvss_v4_level)}, CVSS 4.0 score{' '}
+              <span className="r-num">{Number(text.cvss_v4_score).toFixed(1)}</span>
             </dd>
-          </>
-        )}
-      </dl>
-      <h3>Summary</h3>
-      <Prose text={text.summary} />
-      <h3>Impact</h3>
-      <Prose text={text.impact} />
-      <h3>Steps to reproduce</h3>
-      <ol>
-        {text.steps_to_reproduce.map((step, index) => (
-          <li key={index}>
-            <Prose text={step} inline />
-          </li>
-        ))}
-      </ol>
-      <h3>Fix</h3>
-      <Prose text={text.fix} />
-      <h3>References</h3>
-      <ul>
-        {text.references.map((reference) => (
-          <li key={reference}>{reference}</li>
-        ))}
-      </ul>
+          </div>
+          <div>
+            <dt>Vector</dt>
+            <dd>
+              <code>{text.cvss_v4_vector}</code>
+            </dd>
+          </div>
+          <div>
+            <dt>{text.locations.length === 1 ? 'Location' : 'Locations'}</dt>
+            <dd>
+              {text.locations.map((location) => (
+                <span
+                  key={`${location.file}:${location.start_line}:${location.end_line}`}
+                  className="r-loc"
+                >
+                  <code>{location.file}</code>, {lines(location)}
+                </span>
+              ))}
+            </dd>
+          </div>
+          {finding.repo_url && (
+            <div>
+              <dt>Repository</dt>
+              <dd>
+                {finding.repo_url.replace(/^https?:\/\//, '')}
+                {finding.commit_sha && ` at ${finding.commit_sha.slice(0, 7)}`}
+              </dd>
+            </div>
+          )}
+        </dl>
+        <section className="r-sec">
+          <h3 className="r-sec-label">Summary</h3>
+          <Prose text={text.summary} />
+        </section>
+        <section className="r-sec">
+          <h3 className="r-sec-label">Impact</h3>
+          <Prose text={text.impact} />
+        </section>
+        <section className="r-sec">
+          <h3 className="r-sec-label">Steps to reproduce</h3>
+          <ol className="r-steps">
+            {text.steps_to_reproduce.map((step, index) => (
+              <li key={index}>
+                <Prose text={step} inline />
+              </li>
+            ))}
+          </ol>
+        </section>
+        <section className="r-sec">
+          <h3 className="r-sec-label">Fix</h3>
+          <Prose text={text.fix} />
+        </section>
+        <section className="r-sec">
+          <h3 className="r-sec-label">References</h3>
+          <ul className="r-refs">
+            {text.references.map((reference) => (
+              <li key={reference}>{reference}</li>
+            ))}
+          </ul>
+        </section>
+      </div>
     </article>
   )
 }
 
 // Text as React renders it, never as HTML: a ``` fence becomes a code block,
-// `code` becomes inline code, and blank lines separate paragraphs. Model text
-// is data, so nothing in it can add markup to the page.
+// `code` becomes inline code, and blank lines separate paragraphs. A single
+// line break stays in its paragraph. Model text is data, so nothing in it can
+// add markup to the page.
 function Prose({ text, inline = false }) {
   const parts = (text ?? '').split(/```[a-zA-Z0-9_+-]*\n?/)
   return parts.map((part, index) =>
     index % 2 === 1 ? (
-      <pre key={index} className="code-block">
-        {part.replace(/\n$/, '')}
-      </pre>
+      <pre key={index}>{part.replace(/\n$/, '')}</pre>
     ) : (
       part
         .split(/\n\s*\n/)
         .filter((paragraph) => paragraph.trim())
         .map((paragraph, p) =>
           inline ? (
-            <Inline key={`${index}-${p}`} text={paragraph} />
+            <span key={`${index}-${p}`} className="r-line">
+              <Inline text={paragraph.replace(/^\n+|\n+$/g, '')} />
+            </span>
           ) : (
             <p key={`${index}-${p}`}>
-              <Inline text={paragraph} />
+              <Inline text={paragraph.replace(/^\n+|\n+$/g, '')} />
             </p>
           ),
         )
@@ -444,26 +353,38 @@ function Inline({ text }) {
   )
 }
 
-// The form keeps the version and the values it was opened with, whatever is read
-// from the API while it is open. Each step has its own field, since a step can
+const PARTS = ['title', 'summary', 'impact', 'steps_to_reproduce', 'fix', 'references']
+
+// The form keeps the version and the values it was opened with, whatever is
+// read from the API while it is open, so a version saved meanwhile stays a 409
+// until the reviewer reopens it. Each step has its own field, since a step can
 // have several lines, such as a command or a code block.
-function ReportEditForm({ opened, latest, busy, onCancel, onSave }) {
-  const [initial] = useState(() =>
-    Object.fromEntries(
-      PARTS.map(([name]) => [
-        name,
-        name === 'steps_to_reproduce'
-          ? [...opened.steps_to_reproduce]
-          : name === 'references'
-            ? opened.references.join('\n')
-            : opened[name],
-      ]),
-    ),
-  )
+function ReportEditForm({ opened, latest, busy, error, onCancel, onSave }) {
+  const [initial] = useState(() => ({
+    title: opened.title,
+    summary: opened.summary,
+    impact: opened.impact,
+    steps_to_reproduce: [...opened.steps_to_reproduce],
+    fix: opened.fix,
+    references: opened.references.join('\n'),
+  }))
   const [values, setValues] = useState(initial)
+  const first = useRef(null)
   const set = (name, value) => setValues({ ...values, [name]: value })
+  const steps = values.steps_to_reproduce
+  const setStep = (index, value) =>
+    set(
+      'steps_to_reproduce',
+      steps.map((old, at) => (at === index ? value : old)),
+    )
+
+  useEffect(() => {
+    first.current?.focus({ preventScroll: true })
+  }, [])
+
+  // Only what changed is sent: a part left out keeps its text.
   const changes = {}
-  for (const [name] of PARTS) {
+  for (const name of PARTS) {
     if (JSON.stringify(values[name]) === JSON.stringify(initial[name])) continue
     if (name === 'steps_to_reproduce') {
       changes[name] = values[name].filter((step) => step.trim())
@@ -477,163 +398,478 @@ function ReportEditForm({ opened, latest, busy, onCancel, onSave }) {
     }
   }
   const stale = latest !== opened.version
+  const next = opened.version + 1
+
   return (
-    <form
-      className="panel edit-form report-edit"
-      onSubmit={(event) => {
-        event.preventDefault()
-        onSave(changes)
-      }}
-    >
-      <h2>Edit the text of version {opened.version}</h2>
-      {stale ? (
-        <p className="banner error">
-          Version {latest} was saved while this form was open, so saving here would undo it. Cancel, read version{' '}
-          {latest} and edit it again.
-        </p>
-      ) : (
-        <p className="hint">
-          Saving makes version {opened.version + 1}. The earlier versions stay, and the new one needs a new approval.
-          The severity and locations come from the approved findings, so only a new draft changes them.
-        </p>
-      )}
-      {PARTS.map(([name, label]) =>
-        name === 'steps_to_reproduce' ? (
-          <fieldset key={name} className="steps">
-            <legend>Steps to reproduce</legend>
-            {values.steps_to_reproduce.map((step, index) => (
-              <div key={index} className="step">
-                <span className="step-number">{index + 1}.</span>
-                <textarea
-                  rows={Math.max(2, step.split('\n').length)}
-                  value={step}
-                  aria-label={`Step ${index + 1}`}
-                  onChange={(event) =>
-                    set(
-                      name,
-                      values.steps_to_reproduce.map((old, at) => (at === index ? event.target.value : old)),
-                    )
-                  }
-                />
-                <button
-                  type="button"
-                  className="button"
-                  disabled={values.steps_to_reproduce.length === 1}
-                  onClick={() =>
-                    set(
-                      name,
-                      values.steps_to_reproduce.filter((_, at) => at !== index),
-                    )
-                  }
-                >
-                  Remove
-                </button>
-              </div>
-            ))}
-            <button type="button" className="button" onClick={() => set(name, [...values.steps_to_reproduce, ''])}>
-              Add a step
-            </button>
-          </fieldset>
+    <Panel label={`Edit the text of version ${opened.version}`} className="r-edit">
+      <form
+        onKeyDown={cancelOnEscape(onCancel)}
+        onSubmit={(event) => {
+          event.preventDefault()
+          onSave(changes)
+        }}
+      >
+        {stale ? (
+          <p className="field-err" role="alert">
+            Version {latest} was saved while this form was open, so saving here would undo it.
+            Cancel, read version {latest} and edit it again.
+          </p>
         ) : (
-          <label key={name}>
-            {label}
-            {name === 'title' ? (
-              <input value={values[name]} onChange={(event) => set(name, event.target.value)} />
-            ) : (
-              <textarea
-                rows={name === 'fix' ? 8 : 4}
-                value={values[name]}
-                onChange={(event) => set(name, event.target.value)}
-              />
-            )}
-          </label>
-        ),
-      )}
-      <div className="actions">
-        <button type="button" className="button" disabled={busy} onClick={onCancel}>
-          Cancel
-        </button>
-        <button type="submit" className="button primary" disabled={busy || Object.keys(changes).length === 0}>
-          Save as version {opened.version + 1}
-        </button>
-      </div>
-    </form>
+          <p className="r-hint">
+            Saving makes version {next}. The earlier versions stay, and the new one needs a new
+            approval. The severity and locations come from the approved findings, so only a new
+            draft changes them.
+          </p>
+        )}
+        <Field label="Title">
+          <input
+            ref={first}
+            className="input"
+            value={values.title}
+            onChange={(event) => set('title', event.target.value)}
+          />
+        </Field>
+        <Field label="Summary">
+          <Area
+            least={4}
+            value={values.summary}
+            onChange={(event) => set('summary', event.target.value)}
+          />
+        </Field>
+        <Field label="Impact">
+          <Area
+            least={4}
+            value={values.impact}
+            onChange={(event) => set('impact', event.target.value)}
+          />
+        </Field>
+        <fieldset className="r-steps-f">
+          <legend className="field-label">Steps to reproduce</legend>
+          {steps.map((step, index) => (
+            <div key={index} className="r-step">
+              <Field label={`Step ${index + 1}`}>
+                <Area
+                  least={2}
+                  value={step}
+                  onChange={(event) => setStep(index, event.target.value)}
+                />
+              </Field>
+              <ToolButton
+                disabled={steps.length === 1}
+                aria-label={`Remove step ${index + 1}`}
+                onClick={() =>
+                  set(
+                    'steps_to_reproduce',
+                    steps.filter((_, at) => at !== index),
+                  )
+                }
+              >
+                Remove
+              </ToolButton>
+            </div>
+          ))}
+          <ToolButton onClick={() => set('steps_to_reproduce', [...steps, ''])}>
+            Add a step
+          </ToolButton>
+        </fieldset>
+        <Field label="Fix">
+          <Area
+            least={8}
+            value={values.fix}
+            onChange={(event) => set('fix', event.target.value)}
+          />
+        </Field>
+        <Field label="References" hint="One URL per line.">
+          <Area
+            least={3}
+            value={values.references}
+            onChange={(event) => set('references', event.target.value)}
+          />
+        </Field>
+        {error && !stale && (
+          <p className="field-err" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="r-form-btns">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || Object.keys(changes).length === 0}
+            busy={busy}
+          >
+            Save as version {next}
+          </Button>
+          <Button onClick={onCancel}>Cancel</Button>
+        </div>
+      </form>
+    </Panel>
   )
 }
 
-function ExportCheck({ covered, finding, report }) {
-  const findingsLine = finding.group
-    ? `Every finding in the report is approved (${covered.approved} of ${covered.size}${
-        covered.rejected > 0 ? `, ${covered.rejected} rejected and left out` : ''
-      })`
-    : 'Every finding in the report is approved'
-  const textApproved = Boolean(report?.text?.approved_by)
+// A textarea opens as tall as its text, between `least` and 16 rows, so its
+// last line is whole.
+function Area({ least, ...props }) {
+  const field = useRef(null)
+  useLayoutEffect(() => {
+    const area = field.current
+    const style = window.getComputedStyle(area)
+    const line = parseFloat(style.lineHeight)
+    const pad = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom)
+    const rows = Math.ceil((area.scrollHeight - pad) / line)
+    area.rows = Math.max(least, Math.min(16, rows || least))
+  }, [least])
+  return <textarea ref={field} className="textarea" rows={least} {...props} />
+}
+
+// Every version of the text, newest first, with who drafted, edited and
+// approved it.
+function Versions({ report }) {
+  const current = report.text
+  const versions = [...report.versions].reverse()
+  return (
+    <Section
+      id="report-versions"
+      label="Text versions"
+      count={versions.length}
+      summary={
+        current.approved_by
+          ? `version ${current.version} approved by ${current.approved_by}`
+          : `version ${current.version} not approved`
+      }
+    >
+      <ul className="r-vers">
+        {versions.map((version) => (
+          <li key={version.version} className={version.approved_by ? 'r-ok' : undefined}>
+            <span className="r-v-mk">
+              {version.approved_by ? <Icon name="check" size={12} /> : null}
+            </span>
+            <span className="r-v">
+              Version {version.version}
+              <span className="r-v-by">
+                {version.source === 'llm_draft'
+                  ? ', drafted by the AI'
+                  : `, edited by ${version.author ?? 'a reviewer'}`}
+              </span>
+            </span>
+            <span className="mono r-v-at">{when(version.created_at)}</span>
+            <span className="r-v-under">
+              {version.approved_by
+                ? `approved by ${version.approved_by}${
+                    version.approved_at ? `, ${when(version.approved_at)}` : ''
+                  }`
+                : version.version === current.version
+                  ? 'current, not approved'
+                  : 'kept as an earlier version'}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+  )
+}
+
+export default function ReportPreview({ findingId, reviewer, onScan }) {
+  const finding = useApi(`/findings/${findingId}`)
+  const item = useApi(`/findings/${findingId}/report`)
+  // What is being sent: 'draft', 'redraft', 'approve', 'export' or 'edit'.
+  const [busy, setBusy] = useState(null)
+  // The text the edit form was opened on, or null. A save sends that version.
+  const [editing, setEditing] = useState(null)
+  const [view, setView] = useState('report')
+  const [problem, setProblem] = useState(null)
+  const [exported, setExported] = useState(null)
+  const focusFrom = useRef(null)
+
+  const scanId = finding.data?.scan_id
+  useEffect(() => {
+    if (scanId && onScan) onScan(scanId)
+  }, [scanId, onScan])
+
+  const report = item.data?.report ?? null
+  const job = report?.draft_job ?? item.data?.draft_job ?? null
+  const drafting = isActive(job)
+
+  // While the worker drafts, the report is read again until its job ends.
+  const reloadItem = item.reload
+  useEffect(() => {
+    if (!drafting) return undefined
+    const timer = window.setInterval(reloadItem, DRAFT_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [drafting, reloadItem])
+
+  // A button is disabled while it sends, which drops the focus. Once it ends
+  // the focus returns to that button, or to the title if it is gone.
+  useEffect(() => {
+    if (busy) return
+    const from = focusFrom.current
+    focusFrom.current = null
+    if (!from || document.activeElement !== document.body) return
+    if (from.isConnected && !from.disabled) from.focus()
+    else document.querySelector('.hd h1')?.focus()
+  }, [busy])
+
+  if (finding.error) return <Problem error={finding.error} />
+  const f = finding.data
+  if (!f) return <Empty loading>Loading the finding</Empty>
+
+  const covered = reportFindings(f)
+  const { start_line: start, end_line: end } = f.location
+  const secret = quotesMasked(
+    f.tool,
+    start,
+    end,
+    maskedLines(f.code),
+    f.rule_id,
+    linesLoaded(f.code, start, end),
+  )
+
+  async function act(kind, send, done) {
+    if (!reviewer) {
+      setProblem({ text: NO_NAME, noName: true })
+      document.getElementById('reviewer')?.focus()
+      return
+    }
+    const from = document.activeElement
+    focusFrom.current = from === document.body ? null : from
+    setBusy(kind)
+    setProblem(null)
+    try {
+      const result = await send()
+      done?.(result)
+    } catch (error) {
+      // A 409 means another page saved a newer version, or an approval is
+      // missing. Either way the report is read again below, so what is on
+      // screen is what the API has.
+      setProblem({ text: error.message })
+    } finally {
+      item.reload()
+      finding.reload()
+      setBusy(null)
+    }
+  }
+
+  const draft = () => act('draft', () => postJson('/reports', { finding_id: f.id }))
+  const redraft = () => act('redraft', () => postJson(`/reports/${report.id}/redraft`, {}))
+  const approve = () =>
+    act('approve', () =>
+      postJson(`/reports/${report.id}/approve`, {
+        approver: reviewer,
+        version: report.text.version,
+      }),
+    )
+  const exportReport = () =>
+    act(
+      'export',
+      () => postJson(`/reports/${report.id}/export`, { exported_by: reviewer }),
+      (result) => setExported(result),
+    )
+  const saveEdit = (changes) =>
+    act(
+      'edit',
+      () =>
+        patchJson(`/reports/${report.id}`, {
+          editor: reviewer,
+          version: editing.version,
+          ...changes,
+        }),
+      () => setEditing(null),
+    )
+
+  const text = report?.text
+  const final = report?.status === 'exported'
+  const textApproved = Boolean(text?.approved_by)
+  const exportable = Boolean(report) && !final && report.refusals.length === 0
+  const locked = Boolean(busy) || drafting || final || Boolean(editing)
+  const shut = closed(f, covered, report)
+  // The message about the name goes away once there is one.
+  const shown = problem?.noName && reviewer ? null : problem
+
+  const findingsNote = f.group ? groupCounts(covered) : undefined
   // The API's own list of what blocks the export. The first two lines are what
   // a reviewer looks for first; anything else it refuses for, such as a text
   // that no longer fits its findings, is listed under them as it says it.
-  const final = report?.status === 'exported'
-  const others = final ? [] : (report?.refusals ?? []).filter((reason) => !COVERED.some((pattern) => pattern.test(reason)))
-  return (
-    <section className="panel export-check">
-      <h2>Export check</h2>
-      <ul>
-        <li className={covered.ready ? 'ok' : 'missing'}>{findingsLine}</li>
-        <li className={textApproved ? 'ok' : 'missing'}>The current text is approved</li>
-        {report && others.length === 0 && (
-          <li className="ok">Title, summary, impact, steps, fix and references are filled in</li>
-        )}
-        {others.map((reason) => (
-          <li key={reason} className="missing">
-            {reason}
-          </li>
-        ))}
-      </ul>
-      <p className="hint">The report service checks all of this again when it exports, so no client can skip it.</p>
-    </section>
-  )
-}
+  const others = final
+    ? []
+    : (report?.refusals ?? []).filter((reason) => !COVERED.some((pattern) => pattern.test(reason)))
+  const textNote = text
+    ? textApproved
+      ? `version ${text.version}, approved by ${text.approved_by}${
+          text.approved_at ? `, ${when(text.approved_at)}` : ''
+        }`
+      : `version ${text.version}, ${madeBy(text)}`
+    : undefined
 
-function Versions({ report }) {
-  const versions = [...report.versions].reverse()
   return (
-    <section className="panel versions">
-      <h2>Text versions</h2>
-      <ul>
-        {versions.map((version) => (
-          <li key={version.version}>
-            <b>Version {version.version}</b>,{' '}
-            {version.source === 'llm_draft' ? 'drafted by the AI' : `edited by ${version.author ?? 'a reviewer'}`}
-            {version.created_at && `, ${when(version.created_at)}`}
-            {version.approved_by ? (
-              <div className={version.version === report.text.version ? 'approved-line' : 'muted'}>
-                approved by {version.approved_by}
-                {version.approved_at && `, ${when(version.approved_at)}`}
-              </div>
-            ) : (
-              <div className="muted">
-                {version.version === report.text.version ? 'current, not approved' : 'kept as an earlier version'}
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
-}
-
-function Covered({ finding, covered }) {
-  return (
-    <section className="panel covered">
-      <h2>Findings covered</h2>
-      {finding.group ? (
-        <p>
-          The {covered.approved} approved {covered.approved === 1 ? 'finding' : 'findings'} of the group&apos;s{' '}
-          {covered.size}.{covered.rejected > 0 && ` ${covered.rejected} rejected and left out.`} A member you reject is
-          left out of the report.
-        </p>
-      ) : (
-        <p>This finding only.</p>
+    <div className="r-page">
+      <PageHead
+        state={f.state}
+        crumbs={[
+          { href: queueHref(), text: 'Review queue' },
+          {
+            href: `#/findings/${f.id}`,
+            text: f.group ? `Duplicate group of ${f.group.members.length} findings` : 'Finding',
+          },
+        ]}
+        title="Report preview"
+        meta={findingTitle(f, secret)}
+      />
+      {shut && (
+        <Banner kind="info" title={shut.title}>
+          {shut.text}
+        </Banner>
       )}
-    </section>
+      {report && drafting && (
+        <Banner kind="info" title="Drafting the report again.">
+          The worker asks the model for a draft, which takes up to a minute. This page updates
+          when it&apos;s done.
+        </Banner>
+      )}
+      {job?.status === 'failed' && (
+        <Banner kind="err" title="The draft failed.">
+          {sentence(job.error) || 'The worker gave no reason.'}{' '}
+          {report ? 'The sheet shows the last version.' : 'You can draft it again.'}
+        </Banner>
+      )}
+      {shown && !editing && (
+        <Banner kind="err" role="alert">
+          {shown.text}
+        </Banner>
+      )}
+      {item.error && <Problem error={item.error} />}
+
+      <div className="r-cols">
+        <div className="r-main">
+          {report && editing ? (
+            <ReportEditForm
+              opened={editing}
+              latest={text.version}
+              busy={busy === 'edit'}
+              error={shown?.text}
+              onCancel={() => {
+                setEditing(null)
+                setProblem(null)
+              }}
+              onSave={saveEdit}
+            />
+          ) : report ? (
+            <>
+              <div className="r-bar">
+                <span className="r-tabs">
+                  <ToolButton pressed={view === 'report'} onClick={() => setView('report')}>
+                    Report
+                  </ToolButton>
+                  <ToolButton pressed={view === 'markdown'} onClick={() => setView('markdown')}>
+                    Markdown file
+                  </ToolButton>
+                </span>
+                <span className="r-bar-ver">
+                  Version {text.version}
+                  <Dot />
+                  {madeBy(text)}
+                </span>
+                {!final && (
+                  <span className="r-tools">
+                    <ToolButton disabled={locked} onClick={() => setEditing(text)}>
+                      Edit text
+                    </ToolButton>
+                    <ToolButton disabled={locked} onClick={redraft}>
+                      Draft again
+                    </ToolButton>
+                  </span>
+                )}
+              </div>
+              {view === 'markdown' ? (
+                <section className="r-sheet" aria-label="Markdown file">
+                  <pre className="r-md">{exported?.markdown ?? report.markdown}</pre>
+                </section>
+              ) : (
+                <ReportText text={text} finding={f} />
+              )}
+            </>
+          ) : (
+            <NoReport
+              finding={f}
+              covered={covered}
+              job={job}
+              busy={Boolean(busy)}
+              onDraft={draft}
+            />
+          )}
+        </div>
+
+        <div className="r-rail">
+          <Panel label="Export check" flush>
+            <ul className="r-checks">
+              <Check ok={covered.ready} note={findingsNote}>
+                Every finding in the report is approved
+              </Check>
+              <Check
+                ok={textApproved || final || covered.reported}
+                note={textNote}
+                action={
+                  report &&
+                  !final &&
+                  !textApproved && (
+                    <Button
+                      variant="primary"
+                      disabled={locked}
+                      busy={busy === 'approve'}
+                      onClick={approve}
+                    >
+                      Approve text
+                    </Button>
+                  )
+                }
+              >
+                The current text is approved
+              </Check>
+              {report && others.length === 0 && (
+                <Check ok>Title, summary, impact, steps, fix and references are filled in</Check>
+              )}
+              {others.map((reason) => (
+                <Check key={reason} ok={false}>
+                  {reason}
+                </Check>
+              ))}
+            </ul>
+            <div className="r-export">
+              <Field label="Format">
+                <select className="select" value="markdown" disabled>
+                  <option value="markdown">Markdown</option>
+                </select>
+              </Field>
+              <div className="r-go">
+                {!exportable && (
+                  <p className="r-reason" id="r-reason">
+                    {exportReason(f, covered, report, drafting)}
+                  </p>
+                )}
+                <Button
+                  variant="primary"
+                  size="xl"
+                  disabled={!exportable || locked}
+                  busy={busy === 'export'}
+                  aria-describedby={exportable ? undefined : 'r-reason'}
+                  onClick={exportReport}
+                >
+                  Export
+                </Button>
+              </div>
+              <p className="r-hint">
+                {exportable
+                  ? `Exporting writes one Markdown file to ./exports and marks the ${
+                      covered.approved === 1
+                        ? 'approved finding'
+                        : `${covered.approved} approved findings`
+                    } reported.`
+                  : 'The report service checks all of this again when it exports, so no client can skip it.'}
+              </p>
+            </div>
+          </Panel>
+          {report && <Versions report={report} />}
+        </div>
+      </div>
+    </div>
   )
 }

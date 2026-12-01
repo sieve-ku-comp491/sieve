@@ -8,18 +8,27 @@ From the repository root:
 
     docker compose up --build
 
-The app is at http://localhost:8080. The header shows "API up" when the back end answers. To see findings before scans run end to end, load a saved Semgrep run as "Load a saved Semgrep run of PyGoat" in the main README describes.
+The app is at http://localhost:8080. The header shows a plain square while the back end answers, and "API down" when it does not. To see findings before scans run end to end, load a saved Semgrep run as "Load a saved Semgrep run of PyGoat" in the main README describes.
 
-A scan started from the CLI goes on to triage when it ends, and the review queue follows both: the bar at the top shows the scan's latest triage run with its models, its cost against its budget and per finding (requirement N1), and the error of a run that failed. While the scan or the run is still going, the queue reads the scan and its findings again every 5 seconds, so the counts, the cost and the verdicts appear as triage saves them.
+A scan started from the CLI goes on to triage when it ends, and the review queue follows both: the rail on the left shows the error of a triage run that failed, and its Scan details section shows the scan's latest triage run with its models, its cost against its budget and per finding (requirement N1). While the scan or the run is still going, the queue reads the scan and its findings again every 5 seconds, so the counts, the cost and the verdicts appear as triage saves them.
 
 ## Screens
 
-The screens follow the mockups in docs/ui-mockups.md:
+The screens started from the mockups in docs/ui-mockups.md. The PNGs in screenshots/ show them now, at 1440 by 900 against a mock API with PyGoat's findings: the queue, a group opened in it, the finding detail, its edit form and a group's report preview.
 
 - Review queue (`#/`, or `#/scans/<scan ID>` for another scan): the scan with its plug-in runs and triage run, the findings per state, the filters for status, tool, severity and verdict, a search on file or rule, and one row per triage item. Members of a duplicate group on the same page are shown under one row, and the row takes the group's size and its members' states from the queue row itself (`group_size` and `group_states`), so a group split across pages still reads "group of 2, 1 shown here" and stays undecided, with "1 of 2 approved", until every member has a decision. The filters are kept in the address, so a filtered queue can be bookmarked.
-- Finding detail (`#/findings/<finding ID>`): the code around the finding with the analyzer's lines in red, the lines the AI cited in yellow and lines that look like instructions to an AI in orange, the analyzer's message, the AI's verdict and reasoning, the CVSS v4.0 score with the reason for each metric, the group's members and the history. Before triage, the verdict and the severity show a placeholder.
-- Approve, Reject and Edit save through the API (docs/finding-states.md, "Saving decisions and edits through the API"). They stay disabled until the finding has a verdict, and after it is reported. Type your name next to "researcher" in the header first: it is saved with each decision and edit, and kept in this browser.
-- Report preview (`#/findings/<finding ID>/report`, the Report button of the finding detail): Export is not offered for a finding that isn't approved, and a group's report waits until every member has a decision, leaving its rejected members out. For an approved finding, Draft the report queues a draft that the worker writes, and the page updates when it's done. The report shows every part of the Markdown file, with a tab for the file itself, Edit text, Draft again and Approve text make or approve a version, and the versions list who drafted, edited and approved each one. Export writes the file to `./exports` once the export check, which shows the API's own `refusals`, has nothing missing.
+- Finding detail (`#/findings/<finding ID>`): the code around the finding with the analyzer's lines on a band with a bar in the accent color, the lines the AI cited marked by a seam at their left edge and lines that look like instructions to an AI on a band of their own (the Marks button names each mark), then the AI's verdict, the CVSS v4.0 score and the reasoning. The analyzer's message, the reason for each metric, the group's members, other findings on the same lines and the history are sections that open and close. Before triage, one tile reading "Not triaged yet" stands in for the verdict, the score and the reasoning.
+- Approve, Reject and Edit save through the API (docs/finding-states.md, "Saving decisions and edits through the API"). They stay disabled until the finding has a verdict, and after it is reported. Type your name in the "Researcher" field of the header first: it is saved with each decision and edit, and kept in this browser.
+- Report preview (`#/findings/<finding ID>/report`, the Report button of the finding detail): the report on a sheet, with the export check beside it. Export is not offered for a finding that isn't approved: it stays disabled with the reason above the Export button, and a group's report waits until every member has a decision, leaving its rejected members out. For an approved finding, Draft the report queues a draft that the worker writes, and the page updates when it's done. The sheet shows every part of the Markdown file, with a tab for the file itself. Edit text and Draft again make a new version, Approve text in the export check approves the version on the sheet, and Text versions lists who drafted, edited and approved each one. Export writes the file to `./exports` once the export check, which lists the API's own `refusals`, has nothing missing, and the banner then says where the file went.
+
+## Keys
+
+Every key has a button that does the same, and no key runs while you type in a field. The Keys button on the queue and on the finding detail lists the keys of that screen.
+
+- Review queue: `j` and `k` move the cursor, `Enter` opens the finding, `x` opens or closes a group, `/` goes to the search field, `?` shows or hides the key list.
+- Finding detail: `a` approves, `r` rejects, `e` edits, `[` and `]` go to the previous and next finding of the queue page, `w` wraps the code, `m` shows or hides the legend of the code marks, `d` opens or closes every section of the page, `?` shows or hides the key list, `Escape` closes the key list or a form. `[` and `]` wait while a form is open.
+
+Sections that are closed stay closed across findings: which ones are open is kept in this browser.
 
 ## For development
 

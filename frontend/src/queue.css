@@ -1,0 +1,891 @@
+/* The review queue: a rail with the scan and the filters, then the search
+   bar, the findings and the pager. */
+
+/* Column widths of the findings table. --q-file holds FILE_ROOM characters
+   of mono (Queue.jsx): 34 here, 38 from 1680px. One character is 0.6em,
+   which some systems round up to a whole pixel. --q-sev holds its text and
+   the indent that puts the first column on the tile's padding line. */
+.q {
+  --q-sev: calc(96px + var(--pad) - var(--bar) - var(--cell-x));
+  --q-ver: 128px;
+  --q-tool: 60px;
+  --q-find: 260px;
+  --q-file: 296px;
+  --q-cwe: 96px;
+  --q-st: 144px;
+  --q-slot: 40px;
+  --q-line: 24px;
+  --q-top: calc(var(--h-cell) + var(--seam) * 2);
+  display: grid;
+  grid-template-columns: var(--rail) minmax(0, 1fr);
+  gap: var(--gap);
+  align-items: start;
+  margin-top: var(--gap);
+}
+
+.q-one {
+  margin-top: var(--gap);
+}
+
+.q-main > .q-one {
+  margin-top: 0;
+}
+
+.q-one > .banner,
+.q-blk .banner {
+  margin-top: 0;
+}
+
+/* ---------- rail ---------- */
+
+.q-rail {
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+/* On a tall screen the rail stays in view while the table scrolls. With
+   sections open it can be taller than the screen, and then it scrolls
+   inside itself. */
+@media (min-width: 1400px) and (min-height: 960px) {
+  .q-rail {
+    position: sticky;
+    top: calc(var(--q-top) + var(--gap));
+    max-height: calc(100vh - var(--q-top) - var(--gap) * 2);
+    overflow-y: auto;
+  }
+}
+
+.q-blk {
+  min-width: 0;
+  background: var(--tile);
+}
+
+.q-scan {
+  display: grid;
+  gap: var(--seam);
+  min-width: 0;
+}
+
+.q-scan-top {
+  padding-top: var(--sp-6);
+}
+
+.q-scan-t {
+  padding: 0 var(--pad);
+  font: 500 var(--fs-title) / var(--lh-title) var(--ui);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
+.q-scan-m {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--sp-3);
+  padding: var(--sp-1) var(--pad) 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.q-pick {
+  display: block;
+  padding: var(--sp-4) var(--pad) 0;
+}
+
+.q-scan-top .banner {
+  margin-top: var(--sp-4);
+}
+
+/* What went other than planned, one plain line each. */
+.q-exc {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-4) var(--pad) 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t1);
+}
+
+.q-exc .q-bad,
+.q-det .q-bad {
+  color: var(--torch-ink);
+}
+
+.q-dec {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  min-height: var(--h-row);
+  margin-top: var(--sp-6);
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--hair);
+  color: var(--t3);
+  white-space: nowrap;
+}
+
+/* The runs and the triage budget, inside "Scan details". */
+.q-det {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-4) var(--pad) var(--sp-6);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.q-runs,
+.q-triage {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.q-kv {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--sp-3);
+}
+
+.q-v {
+  font-variant-numeric: tabular-nums;
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+.q-bar {
+  display: flex;
+  height: 4px;
+  margin-top: var(--sp-1);
+  background: var(--track);
+}
+
+.q-bar i {
+  background: var(--t3);
+}
+
+/* The heading of the one block that is always open. It reads like the
+   label of a section. */
+.q-h {
+  display: flex;
+  align-items: center;
+  height: var(--h-cell);
+  padding: 0 var(--pad);
+  font: 500 var(--fs-ui) / var(--lh-ui) var(--ui);
+  color: var(--t1);
+}
+
+.q-rr {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  width: 100%;
+  height: calc(var(--h-rail) + 4px);
+  padding: 0 var(--pad);
+  border-top: 1px solid var(--hair);
+  color: var(--t2);
+  white-space: nowrap;
+}
+
+button.q-rr:hover {
+  background: var(--raised);
+}
+
+.q-rr[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--t1);
+  box-shadow: inset var(--bar) 0 0 var(--accent);
+}
+
+.q-rr:focus-visible {
+  outline-offset: -2px;
+}
+
+.q-ct {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  font-feature-settings: 'zero' 1;
+  color: var(--t1);
+}
+
+.q-zero,
+.q-zero .q-ct {
+  color: var(--t4);
+}
+
+.q-rr-note {
+  align-items: flex-start;
+  height: auto;
+  padding-top: var(--sp-2);
+  padding-bottom: var(--sp-3);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+  white-space: normal;
+}
+
+.q-rr-note .q-ct {
+  color: var(--t3);
+}
+
+/* The first row of an open filter sits on the section's own hairline. */
+.q-opts > .q-rr:first-child {
+  border-top: 0;
+}
+
+/* ---------- search bar ---------- */
+
+.q-main {
+  min-width: 0;
+}
+
+.q-search {
+  margin-bottom: var(--gap);
+  background: var(--tile);
+}
+
+.q-find {
+  display: flex;
+  height: var(--h-cell);
+  min-width: 0;
+}
+
+.q-find label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--pad);
+  color: var(--t4);
+  cursor: text;
+}
+
+.q-find input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--t1);
+}
+
+.q-find input:focus-visible {
+  outline: none;
+}
+
+.q-find:focus-within {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.q-find:focus-within .kc {
+  visibility: hidden;
+}
+
+.q-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
+  min-height: var(--h-cell);
+  padding: var(--sp-2) calc((var(--h-cell) - var(--h-rail)) / 2) var(--sp-2) var(--pad);
+  box-shadow: inset 0 1px 0 var(--hair);
+}
+
+.q-chips > .tbtn {
+  margin-left: auto;
+}
+
+/* ---------- table ---------- */
+
+.q-tbl {
+  --tb-cols: var(--bar) var(--q-sev) var(--q-ver) var(--q-tool)
+    minmax(var(--q-find), var(--q-find-max, 760px)) var(--q-file) var(--q-cwe) var(--q-st) minmax(0, 1fr);
+  position: relative;
+}
+
+.q-row {
+  min-width: calc(
+    var(--bar) + var(--q-sev) + var(--q-ver) + var(--q-tool) + var(--q-find) + var(--q-file) +
+      var(--q-cwe) + var(--q-st)
+  );
+  cursor: default;
+}
+
+.q-rows,
+.q-head {
+  background: var(--tile);
+}
+
+.q-head {
+  position: sticky;
+  top: var(--q-top);
+  z-index: 10;
+}
+
+/* The first text column and the band labels start on the padding line of
+   the search bar above and the foot below. */
+.q-row > :nth-child(2) {
+  padding-left: calc(var(--pad) - var(--bar));
+}
+
+.q-tbl .tb-g > :only-child {
+  padding-left: var(--pad);
+}
+
+/* A band already names the level. Only a critical row keeps the hue, so a
+   page of high findings does not read as an alarm. */
+.q-tbl .meter.sev-high {
+  color: var(--t2);
+}
+
+/* The head of the Finding column starts where the rule ids do. */
+.q-head > .q-h-rule {
+  padding-left: calc(var(--tb-pad) + var(--q-slot) + var(--sp-2));
+}
+
+.q-item {
+  cursor: pointer;
+  scroll-margin-top: calc(var(--tb-h-head) + var(--tb-h-group));
+  scroll-margin-bottom: calc(var(--h-cell) + var(--seam));
+}
+
+.q-item:focus-visible {
+  outline-offset: -2px;
+}
+
+/* The members of an open group and the note under them sit in a well. */
+.q-mem,
+.q-note {
+  background: var(--well);
+}
+
+.q-mem:hover {
+  background: var(--band-hover);
+}
+
+.q-mem.q-on {
+  background: var(--tb-cur);
+}
+
+.q-row.q-note {
+  min-height: var(--tb-h-group);
+  font-size: var(--tb-fs-2);
+  line-height: var(--lh-small);
+  color: var(--tb-quiet);
+}
+
+.q-note > * {
+  grid-column: 1 / -1;
+  padding-left: calc(
+    var(--bar) + var(--q-sev) + var(--q-ver) + var(--q-tool) + var(--tb-pad) + var(--q-slot) +
+      var(--sp-2)
+  );
+}
+
+.q-stale {
+  opacity: 0.6;
+}
+
+/* A finding without a severity of ours shows the analyzer's own level. */
+.q-tsev {
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  color: var(--tb-quiet);
+}
+
+.q-tsev > span {
+  color: var(--tb-faint);
+}
+
+/* The mark of the first tool, and how many more a group has. */
+.q-row > .q-tool {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-right: 0;
+}
+
+.q-more {
+  font: 400 var(--fs-micro) / 1 var(--mono);
+  color: var(--tb-faint);
+}
+
+.q-row > .q-rule {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+}
+
+.q-slot {
+  display: flex;
+  flex: none;
+  width: var(--q-slot);
+}
+
+.q-mem .q-slot {
+  justify-content: center;
+}
+
+.q-mem .q-slot i {
+  width: 2px;
+  height: var(--tb-h-row);
+  background: var(--lane-in);
+}
+
+/* The id and the message. The message needs 120px: with less it wraps to a
+   second line, which is cut off. */
+.q-what {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 var(--sp-3);
+  min-width: 0;
+  height: var(--q-line);
+  overflow: hidden;
+  line-height: var(--q-line);
+}
+
+.q-id {
+  flex: 0 1 auto;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-id.q-short {
+  flex: none;
+}
+
+.q-say {
+  flex: 1 1 120px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--ui);
+  font-size: var(--tb-fs-2);
+  color: var(--tb-quiet);
+}
+
+.q-gbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex: none;
+  height: var(--q-line);
+  margin-left: calc(0px - var(--sp-1));
+  padding: 0 var(--sp-1);
+  color: var(--t1);
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+}
+
+.q-gbtn svg {
+  color: var(--t3);
+}
+
+.q-gbtn:hover {
+  background: var(--btn-h);
+}
+
+.q-gbtn:focus-visible {
+  outline-offset: -2px;
+}
+
+.q-row > .q-file {
+  display: flex;
+  align-items: center;
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-variant-ligatures: none;
+  font-feature-settings:
+    'liga' 0,
+    'calt' 0,
+    'zero' 1;
+  color: var(--tb-faint);
+}
+
+/* tailDir cuts the folder to fit the column. The ellipsis is a fallback. */
+.q-dir {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-file b {
+  flex: none;
+  font-weight: 400;
+  color: var(--tb-text);
+}
+
+.q-inj {
+  display: inline-block;
+  flex: none;
+  width: var(--st);
+  height: var(--st);
+  margin-left: var(--sp-2);
+  background: var(--rose);
+}
+
+.q-row > .q-cwe {
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  font-feature-settings: 'zero' 1;
+  color: var(--tb-quiet);
+}
+
+.q-row > .q-st {
+  display: flex;
+}
+
+.q-st .mark > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.q-done .q-id,
+.q-done .q-file b {
+  color: var(--tb-quiet);
+}
+
+/* ---------- foot ---------- */
+
+.q-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--sp-6);
+  min-height: calc(var(--h-cell) + var(--seam));
+  padding: 0 calc((var(--h-cell) - var(--h-rail)) / 2) 0 var(--pad);
+  border-top: var(--seam) solid var(--page);
+  background: var(--tile);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.q-foot > * {
+  min-height: var(--h-cell);
+}
+
+.q-sort,
+.q-legend,
+.q-foot-r,
+.q-foot-r > .mono {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.q-sort {
+  color: var(--t4);
+  white-space: pre;
+}
+
+.q-legend {
+  gap: var(--sp-2);
+}
+
+.q-legend .q-inj {
+  margin: 0;
+}
+
+.q-foot-r {
+  gap: var(--sp-4);
+  margin-left: auto;
+}
+
+.q-foot-r > .mono {
+  white-space: pre;
+}
+
+.q-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--seam);
+}
+
+/* ---------- steps ---------- */
+
+/* Under 1680 the Severity column has no room for the word "tool" before an
+   analyzer's own level. A screen reader still gets it. */
+@media (max-width: 1679px) {
+  .q-tsev > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
+@media (min-width: 1680px) {
+  .q {
+    --q-sev: calc(128px + var(--pad) - var(--bar) - var(--cell-x));
+    --q-ver: 148px;
+    --q-tool: 64px;
+    --q-file: 336px;
+    --q-cwe: 104px;
+    --q-st: 164px;
+    --q-slot: 48px;
+  }
+}
+
+@media (min-width: 2240px) {
+  .q {
+    --q-sev: calc(144px + var(--pad) - var(--bar) - var(--cell-x));
+    --q-ver: 164px;
+    --q-tool: 72px;
+    --q-file: 352px;
+    --q-cwe: 112px;
+    --q-st: 184px;
+    --q-find-max: 880px;
+  }
+}
+
+/* ---------- under 1400: the rail is a strip above the table ---------- */
+
+@media (max-width: 1399px) {
+  .q {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .q-rail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--seam);
+  }
+
+  /* Their parts are cells of the strip. */
+  .q-scan,
+  .q-filters {
+    display: contents;
+  }
+
+  .q-scan-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--sp-6);
+    flex: 1 1 0;
+    min-height: var(--h-cell);
+    padding: 0 var(--pad);
+  }
+
+  /* The top bar already names the repository. */
+  .q-scan-t {
+    display: none;
+  }
+
+  .q-scan-m,
+  .q-pick,
+  .q-exc {
+    padding: 0;
+  }
+
+  .q-pick {
+    max-width: 100%;
+    padding: var(--sp-1) 0;
+  }
+
+  .q-pick .select {
+    width: 320px;
+    max-width: 100%;
+    height: var(--h-rail);
+  }
+
+  .q-scan-top .banner {
+    flex: 1 1 100%;
+    margin: 0 calc(0px - var(--pad));
+  }
+
+  .q-exc {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--sp-6);
+  }
+
+  .q-scan-top > .q-dec {
+    gap: var(--sp-3);
+    min-height: 0;
+    margin: 0 0 0 auto;
+    padding: 0;
+    border: 0;
+    font-size: var(--fs-small);
+  }
+
+  .q-rail .sec {
+    flex: 1 1 0;
+  }
+
+  .q-scan > .sec {
+    flex: 0 0 auto;
+  }
+
+  .q-rail .sec.is-open {
+    flex: 1 1 100%;
+  }
+
+  .q-det {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 320px));
+    gap: var(--sp-4) var(--sp-12);
+  }
+
+  .q-state,
+  .q-opts {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .q-state {
+    flex: 1 1 100%;
+  }
+
+  .q-h {
+    height: var(--h-row);
+    padding-right: var(--sp-3);
+  }
+
+  .q-rr {
+    width: auto;
+    height: var(--h-row);
+    padding: 0 var(--sp-4);
+    border-top: 0;
+    border-left: 1px solid var(--hair);
+  }
+
+  .q-opts > .q-rr:first-child {
+    padding-left: var(--pad);
+    border-left: 0;
+  }
+
+  .q-rr .q-ct {
+    margin-left: 0;
+  }
+
+  .q-rr-note {
+    align-items: center;
+    padding-top: 0;
+    padding-bottom: 0;
+    white-space: nowrap;
+  }
+}
+
+/* Under 1131 the columns no longer fit (their least widths come to 1083,
+   plus two 24px gutters). The CWE column goes first, so the Status column
+   stays in view, and the Finding and File columns share what is left down
+   to their least widths here. On a phone the table scrolls inside itself. */
+@media (max-width: 1130px) {
+  .q {
+    --q-find: 180px;
+    --q-file: 200px;
+  }
+
+  .q-tbl {
+    --tb-cols: var(--bar) var(--q-sev) var(--q-ver) var(--q-tool) minmax(var(--q-find), 1fr)
+      minmax(var(--q-file), 1fr) var(--q-st) 0;
+    overflow-x: auto;
+  }
+
+  .q-row {
+    min-width: calc(
+      var(--bar) + var(--q-sev) + var(--q-ver) + var(--q-tool) + var(--q-find) + var(--q-file) +
+        var(--q-st)
+    );
+  }
+
+  .q-row > .q-cwe,
+  .q-head > .q-h-cwe {
+    display: none;
+  }
+
+  .q-head {
+    position: static;
+  }
+}
+
+@media (max-width: 719px) {
+  /* The verdict keeps its square, and its name for a screen reader, so the
+     rule id is on screen without scrolling. */
+  .q {
+    --q-sev: calc(80px + var(--pad) - var(--bar) - 8px);
+    --q-ver: 28px;
+    --q-tool: 56px;
+    --q-find: 200px;
+    --q-file: 288px;
+    --q-cwe: 88px;
+    --q-st: 144px;
+    --q-slot: 40px;
+  }
+
+  .q-tbl {
+    --tb-pad: 8px;
+  }
+
+  .q-head > .q-h-ver {
+    padding: 0;
+    text-indent: 200%;
+  }
+
+  .q-item > .q-ver .mark > :not(i) {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .q-scan-top {
+    padding-top: var(--sp-2);
+    padding-bottom: var(--sp-2);
+  }
+
+  .q-scan-top > .q-dec {
+    margin-left: 0;
+  }
+
+  .q-scan > .sec,
+  .q-rail .sec {
+    flex: 1 1 100%;
+  }
+
+  .q-rr-note {
+    padding-top: var(--sp-2);
+    padding-bottom: var(--sp-2);
+    white-space: normal;
+  }
+
+  .q-foot {
+    position: static;
+    padding-left: var(--sp-3);
+  }
+
+  .q-sort,
+  .q-legend {
+    padding: var(--sp-2) 0;
+    white-space: normal;
+  }
+
+  .q-sort {
+    display: block;
+  }
+
+  .q-foot-r {
+    flex-wrap: wrap;
+    gap: 0 var(--sp-3);
+  }
+}

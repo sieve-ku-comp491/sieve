@@ -1,9 +1,11 @@
-import { useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
+import './shell.css'
 import { useApi } from './api.js'
 import FindingDetail from './FindingDetail.jsx'
 import Queue from './Queue.jsx'
 import ReportPreview from './ReportPreview.jsx'
-import './index.css'
+import { plural, repoName, when } from './format.js'
+import { Dot, Eyebrow } from './ui.jsx'
 
 // The review web app of T5.1 (issue #22), built from the mockups in
 // docs/ui-mockups.md. The address after # says what is shown:
@@ -38,6 +40,8 @@ export default function App() {
   const route = useRoute()
   const health = useApi('/health')
   const [reviewer, setReviewer] = useState(readReviewer)
+  // The scan of the finding on screen, which the finding's page reports.
+  const [seenScan, setSeenScan] = useState(null)
 
   function changeReviewer(value) {
     setReviewer(value)
@@ -50,41 +54,83 @@ export default function App() {
 
   const api = health.loading ? 'checking' : health.data?.status === 'ok' ? 'up' : 'down'
   const [page, id, sub] = route.parts
+  const onFinding = page === 'findings' && Boolean(id)
+  const view = !onFinding ? 'Review queue' : sub === 'report' ? 'Report preview' : 'Finding'
+
+  useEffect(() => {
+    document.title = `${view} · Sieve`
+  }, [view])
+
+  const scans = useApi(onFinding ? null : '/scans?limit=50')
+  const routeScan = page === 'scans' && id ? id : null
+  const scanId = onFinding ? seenScan : (routeScan ?? scans.data?.[0]?.id ?? null)
+  const scan = useApi(scanId ? `/scans/${scanId}` : null)
 
   return (
     <div className="app">
-      <header className="topbar">
-        <nav>
-          <a className="brand" href="#/">
-            Sieve
-          </a>
-          <a className="nav-link active" href="#/">
-            Review
-          </a>
-        </nav>
-        <div className="topbar-right">
-          <label className="reviewer">
-            researcher:
-            <input
-              value={reviewer}
-              onChange={(event) => changeReviewer(event.target.value)}
-              placeholder="your name"
-              maxLength={200}
-            />
-          </label>
-          <span className={`api api-${api}`}>API {api}</span>
+      <header className="top">
+        <a className="brand" href="#/">
+          Sieve
+        </a>
+        <ScanCell scan={scan.data} />
+        <label className={`who ${reviewer.trim() ? '' : 'is-empty'}`}>
+          <Eyebrow>Researcher</Eyebrow>
+          <input
+            id="reviewer"
+            value={reviewer}
+            onChange={(event) => changeReviewer(event.target.value)}
+            placeholder="your name"
+            maxLength={200}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </label>
+        <div className={`api ${api}`}>
+          <i />
+          <span>
+            API <span className={api === 'up' ? 'vh' : undefined}>{api}</span>
+          </span>
         </div>
       </header>
 
-      <main>
-        {page === 'findings' && id && sub === 'report' ? (
-          <ReportPreview key={id} findingId={id} reviewer={reviewer.trim()} />
-        ) : page === 'findings' && id ? (
-          <FindingDetail key={id} findingId={id} reviewer={reviewer.trim()} />
+      <main className="page">
+        {onFinding && sub === 'report' ? (
+          <ReportPreview key={id} findingId={id} reviewer={reviewer.trim()} onScan={setSeenScan} />
+        ) : onFinding ? (
+          <FindingDetail
+            key={id}
+            findingId={id}
+            reviewer={reviewer.trim()}
+            onScan={setSeenScan}
+            onSaved={scan.reload}
+          />
         ) : (
-          <Queue scanId={page === 'scans' ? id : null} query={route.query} />
+          <Queue scans={scans} scan={scan} scanId={scanId} query={route.query} />
         )}
       </main>
     </div>
+  )
+}
+
+// The scan the screen is about: its repository and commit. The date and the
+// number of findings are on the queue, and stay here for a screen reader.
+// Empty until the scan is known.
+function ScanCell({ scan }) {
+  if (!scan) return <div className="top-scan" />
+  const commit = (scan.commit_sha ?? scan.requested_ref ?? '').slice(0, 7)
+  return (
+    <a className="top-scan" href={`#/scans/${scan.id}`}>
+      <b>{repoName(scan.repo_url)}</b>
+      {commit && (
+        <>
+          <Dot />
+          <span className="mono">{commit}</span>
+        </>
+      )}
+      <span className="vh">
+        , {when(scan.created_at)}, {scan.finding_count}{' '}
+        {plural(scan.finding_count, 'finding', 'findings')}
+      </span>
+    </a>
   )
 }
