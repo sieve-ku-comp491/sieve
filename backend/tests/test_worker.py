@@ -7,10 +7,18 @@ from pathlib import Path
 import psycopg
 import pytest
 
+import app.worker as worker_module
 from app.store import PostgresRunStore, load_sarif
 from app.store.jobs import PostgresJobQueue
 from app.triage.run import load_run, queue_triage
-from app.worker import DEFAULT_TRIAGE_MODELS, Worker, queue_scan_triage, triage_models
+from app.worker import (
+    DEFAULT_TRIAGE_MODELS,
+    Worker,
+    queue_scan_triage,
+    triage_job,
+    triage_models,
+    triage_workers,
+)
 
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
 
@@ -221,3 +229,33 @@ def test_the_triage_models_come_from_the_setting(value, models):
 def test_a_setting_that_isnt_one_or_two_models_is_refused(value):
     with pytest.raises(ValueError, match="SIEVE_TRIAGE_MODELS"):
         triage_models(value)
+
+
+@pytest.mark.parametrize(("value", "workers"), [(None, 32), ("", 32), (" 8 ", 8), ("32", 32)])
+def test_the_triage_workers_come_from_the_setting(value, workers):
+    assert triage_workers(value) == workers
+
+
+@pytest.mark.parametrize("value", ["0", "33", "-1", "eight", "8.5"])
+def test_a_setting_that_isnt_1_to_32_workers_is_refused(value):
+    with pytest.raises(ValueError, match="SIEVE_TRIAGE_WORKERS"):
+        triage_workers(value)
+
+
+def test_a_triage_job_runs_with_the_workers_of_the_setting(database, queue, monkeypatch, tmp_path):
+    run_id, job_id = queued_triage(database, queue)
+    calls = []
+
+    class Result:
+        class run:
+            status = "finished"
+
+    def fake(conninfo, run, **options):
+        calls.append((run.id, options))
+        return Result
+
+    monkeypatch.setattr(worker_module, "run_triage", fake)
+    job = queue.claim(["triage"])
+
+    assert triage_job(database, job, data_dir=tmp_path, workers=7) == "finished"
+    assert calls == [(run_id, {"data_dir": tmp_path, "job_id": job_id, "workers": 7})]

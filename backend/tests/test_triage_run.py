@@ -6,10 +6,12 @@ The response cache is the llm_calls table, which the tests share, and the same c
 same prompts in every scan of the fixture. Each test names its own models, so its calls reach
 its fake model, unless it asks for the cache."""
 
+import _thread
 import csv
 import functools
 import json
 import threading
+import time
 import uuid
 from dataclasses import replace
 from decimal import Decimal
@@ -36,6 +38,8 @@ from app.store.jobs import PostgresJobQueue
 from app.triage.__main__ import main, write_verdicts
 from app.triage.run import (
     BUDGET_PER_FINDING,
+    DEFAULT_WORKERS,
+    MAX_WORKERS,
     ScanBusy,
     load_run,
     queue_triage,
@@ -435,8 +439,9 @@ def test_nothing_is_recorded_without_a_checkout_a_provider_or_a_worker(
 ):
     with pytest.raises(FileNotFoundError):
         run(database, tmp_path / "elsewhere", scan, models[:1])
-    with pytest.raises(ValueError, match="at least one worker, not 0"):
-        run(database, tmp_path, scan, models[:1], workers=0)
+    for workers in (0, MAX_WORKERS + 1):
+        with pytest.raises(ValueError, match=f"1 to {MAX_WORKERS} workers, not {workers}"):
+            run(database, tmp_path, scan, models[:1], workers=workers)
     with pytest.raises(ValueError, match="needs the fake provider"):
         triage_scan(
             database,
@@ -852,7 +857,7 @@ def test_the_command_passes_the_workers_on(database, tmp_path, scan, monkeypatch
     monkeypatch.setattr(run_module, "providers_from_env", lambda catalog: {})
 
     assert main([scan, "--workers", "0"]) == 1
-    assert "at least one worker, not 0" in capsys.readouterr().err
+    assert "1 to 32 workers, not 0" in capsys.readouterr().err
 
 
 def command(database, tmp_path, monkeypatch, model, provider, *args) -> int:
@@ -955,3 +960,94 @@ def test_a_verdict_is_saved_with_the_model_that_gave_it(database, tmp_path, scan
 
     assert {r["model_version"] for r in saved(database, result.run.id)} == {f"{models[1]}-fake"}
     assert {s.model for s in result.severities.values()} == {f"{models[0]}-fake"}
+
+
+def test_the_command_triages_32_items_at_a_time_by_default(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    used = []
+    as_done = run_module._as_done
+
+    def recorded(work, items, workers):
+        used.append(workers)
+        return as_done(work, items, workers)
+
+    monkeypatch.setattr(run_module, "_as_done", recorded)
+
+    assert command(database, tmp_path, monkeypatch, models[0], Judge(), scan) == 0
+    assert used == [DEFAULT_WORKERS] == [32]
+
+
+def test_ctrl_c_waits_for_the_items_running_also_through_a_second_one(caplog):
+    """With 32 workers, the run ends, and frees its scan, only after the items in flight are
+    saved, and a second Ctrl+C doesn't stop that wait."""
+    started, ended = [], []
+    together, release = threading.Barrier(3, timeout=10), threading.Event()
+
+    def work(n):
+        started.append(n)
+        together.wait()
+        if n == 0:
+            time.sleep(0.1)  # so the run has all three in hand, for the count it logs
+            _thread.interrupt_main()
+            return n
+        release.wait(10)
+        ended.append(n)
+        return n
+
+    def press_again_then_release():
+        time.sleep(0.3)
+        _thread.interrupt_main()
+        time.sleep(0.3)
+        release.set()
+
+    helper = threading.Thread(target=press_again_then_release)
+    helper.start()
+    with pytest.raises(KeyboardInterrupt):
+        for _ in run_module._as_done(work, range(10), 3):
+            pass
+    try:
+        helper.join()
+    except KeyboardInterrupt:
+        pytest.fail("the second Ctrl+C reached the caller after the run had ended")
+
+    assert sorted(started) == [0, 1, 2] and sorted(ended) == [1, 2]
+    assert "waiting for the 2 items still running" in caplog.text
+    assert "still waiting for the items running" in caplog.text
+
+
+class SlowAfterTheFirst(Judge):
+    """Scores the first item at once and takes a moment for the others, so they still run when
+    the first one is done."""
+
+    def __init__(self):
+        super().__init__()
+        self.first = threading.Lock()
+
+    def complete(self, request):
+        if "verdict" in data(request) and not self.first.acquire(blocking=False):
+            time.sleep(0.3)
+        return super().complete(request)
+
+
+def test_a_run_its_caller_stops_ends_after_the_items_running_are_saved(
+    database, tmp_path, scan, models
+):
+    """Without closing() in run_triage, the run would be marked failed, and its lock freed, while
+    items still run and save their verdicts."""
+
+    def stop(item, verdict, severity):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        provider = SlowAfterTheFirst()
+        run(database, tmp_path, scan, models[:1], provider=provider, workers=3, progress=stop)
+
+    with psycopg.connect(database) as conn:
+        status, finished, latest, count = conn.execute(
+            "SELECT t.status, t.finished_at, max(v.created_at), count(v.id) FROM triage_runs t"
+            " LEFT JOIN verdicts v ON v.triage_run_id = t.id WHERE t.scan_id = %s"
+            " GROUP BY t.id",
+            (scan,),
+        ).fetchone()
+    assert status == "failed" and count == 3 and latest <= finished
