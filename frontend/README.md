@@ -14,7 +14,7 @@ A scan started from the CLI goes on to triage when it ends, and the review queue
 
 ## Screens
 
-The screens follow the mockups in docs/ui-mockups.md:
+The screens started from the mockups in docs/ui-mockups.md. The PNGs in screenshots/ show them now, at 1440 by 900 against a mock API with PyGoat's findings: the queue, a group opened in it, the finding detail, its edit form and a group's report preview.
 
 - Review queue (`#/`, or `#/scans/<scan ID>` for another scan): the scan with its plug-in runs and triage run, the findings per state, the filters for status, tool, severity and verdict, a search on file or rule, and one row per triage item. Members of a duplicate group on the same page are shown under one row, and the row takes the group's size and its members' states from the queue row itself (`group_size` and `group_states`), so a group split across pages still reads "group of 2, 1 shown here" and stays undecided, with "1 of 2 approved", until every member has a decision. The filters are kept in the address, so a filtered queue can be bookmarked.
 - Finding detail (`#/findings/<finding ID>`): the code around the finding with the analyzer's lines on a band with a bar in the accent color, the lines the AI cited marked by a seam at their left edge and lines that look like instructions to an AI on a band of their own (the Marks button names each mark), then the AI's verdict, the CVSS v4.0 score and the reasoning. The analyzer's message, the reason for each metric, the group's members, other findings on the same lines and the history are sections that open and close. Before triage, one tile reading "Not triaged yet" stands in for the verdict, the score and the reasoning.
