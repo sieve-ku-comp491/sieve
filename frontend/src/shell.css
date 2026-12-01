@@ -58,6 +58,23 @@
   color: var(--t1);
 }
 
+/* The way to the scan page. It takes the accent's bar under it while the
+   scan page is open. */
+.top > .top-new {
+  flex: none;
+  font-weight: 500;
+  color: var(--accent-ink);
+}
+
+.top > .top-new:hover {
+  background: var(--raised);
+}
+
+.top > .top-new[aria-current='page'] {
+  color: var(--t1);
+  box-shadow: inset 0 calc(var(--bar) * -1) 0 var(--accent);
+}
+
 a.top-scan:hover {
   background: var(--raised);
 }

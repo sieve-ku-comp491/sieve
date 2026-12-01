@@ -1,0 +1,487 @@
+/* The scan page and a scan's progress page (issue #123), laid out as the
+   report preview is: a main column and a rail beside it. The steps of a scan
+   read like the export check, a mark in a well, what the step does and the
+   word for its state, and a picked repository is pressed like a row of the
+   queue's rail. */
+
+.s-cols {
+  --s-well: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--side);
+  gap: var(--gap);
+  margin-top: var(--gap);
+}
+
+@media (min-width: 1680px) {
+  .s-page {
+    width: 100%;
+    max-width: calc(1120px + var(--gap) + var(--side));
+    margin-inline: auto;
+  }
+
+  .s-cols {
+    --s-well: 24px;
+  }
+}
+
+@media (max-width: 999px) {
+  .s-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.s-main {
+  display: grid;
+  align-content: start;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+.s-rail {
+  position: sticky;
+  top: calc(var(--h-cell) + var(--seam) * 2);
+  align-self: start;
+  display: grid;
+  gap: var(--gap);
+  min-width: 0;
+}
+
+@media (max-width: 999px) {
+  .s-rail {
+    position: static;
+  }
+}
+
+/* ---------- the repositories of the scope file ---------- */
+
+.s-opts {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.s-opt {
+  display: grid;
+  grid-template-columns: var(--s-well) minmax(0, 1fr);
+  align-items: start;
+  gap: 0 var(--sp-4);
+  padding: var(--sp-4) var(--pad);
+  border-top: 1px solid var(--hair);
+  color: var(--t2);
+  cursor: pointer;
+}
+
+.s-opt:first-of-type {
+  border-top: 0;
+}
+
+.s-opt:hover {
+  background: var(--band-hover);
+}
+
+.s-opt:has(input:checked) {
+  background: var(--raised);
+  color: var(--t1);
+  box-shadow: inset var(--bar) 0 0 var(--accent);
+}
+
+.s-opt:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* The radio button is a well, as in the export check, with the accent's
+   square in it once picked. */
+.s-opt input {
+  display: grid;
+  place-content: center;
+  width: var(--s-well);
+  height: var(--s-well);
+  background: var(--well);
+  cursor: pointer;
+}
+
+.s-opt input::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+}
+
+.s-opt input:checked::before {
+  background: var(--accent);
+}
+
+.s-opt input:focus-visible {
+  outline: none;
+}
+
+.s-opt-t {
+  display: block;
+  font: 500 var(--fs-read) / var(--s-well) var(--ui);
+  color: var(--t1);
+}
+
+.s-opt-url {
+  display: block;
+  margin-top: var(--sp-1);
+  font-family: var(--mono);
+  font-size: var(--mono-s);
+  line-height: var(--lh-small);
+  color: var(--t3);
+  overflow-wrap: anywhere;
+}
+
+.s-opt-why {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+/* The rail's form, as the export area of the report preview. */
+.s-start {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-6);
+  padding: var(--sp-6) var(--pad);
+}
+
+.s-start .field {
+  width: 100%;
+}
+
+.s-go {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-3);
+  max-width: 100%;
+}
+
+.s-reason {
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+}
+
+.s-go .btn {
+  max-width: 100%;
+}
+
+.s-hint {
+  max-width: 48ch;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t4);
+}
+
+/* ---------- recent scans: rows of the queue's table ---------- */
+
+.s-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.s-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 72px 136px 96px 104px;
+  align-items: center;
+  gap: var(--tb-pad);
+  min-height: var(--tb-h-row);
+  padding: 0 var(--pad);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+  font-size: var(--tb-fs);
+  line-height: var(--tb-lh);
+  color: var(--tb-text);
+  text-decoration: none;
+}
+
+.s-list li:last-child .s-row {
+  box-shadow: none;
+}
+
+.s-row:hover {
+  background: var(--tb-hover);
+}
+
+.s-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.s-row > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.s-row b {
+  font-weight: 500;
+  color: var(--tb-strong);
+}
+
+.s-row .mono {
+  font-size: var(--tb-mono);
+}
+
+@media (max-width: 719px) {
+  .s-row {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+
+  .s-row > :nth-child(2),
+  .s-row > :nth-child(3) {
+    display: none;
+  }
+}
+
+.s-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* A status word: what is going takes the accent, what failed the torch. */
+.s-st {
+  white-space: nowrap;
+  color: var(--tb-quiet);
+}
+
+.s-st.is-ok,
+.s-st.is-completed {
+  color: var(--tb-strong);
+}
+
+.s-st.is-now,
+.s-st.is-queued,
+.s-st.is-running {
+  color: var(--accent-ink);
+}
+
+.s-st.is-bad,
+.s-st.is-failed {
+  color: var(--torch-ink);
+}
+
+.s-st.is-partial {
+  color: var(--v-unsure);
+}
+
+/* ---------- the steps of a scan, read like the export check ---------- */
+
+.s-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A button whose label is longer than the usual width. */
+.btn.s-wide {
+  width: auto;
+  min-width: var(--btn-w);
+}
+
+.s-steps li {
+  display: grid;
+  grid-template-columns: var(--s-well) minmax(0, 1fr) max-content;
+  align-items: start;
+  gap: 0 var(--sp-4);
+  padding: var(--sp-4) var(--pad);
+  box-shadow: inset 0 -1px 0 var(--tb-sep);
+  font-size: var(--tb-fs);
+  line-height: var(--s-well);
+  color: var(--tb-strong);
+}
+
+.s-steps li:last-child {
+  box-shadow: none;
+}
+
+.s-steps li.s-quiet {
+  color: var(--tb-quiet);
+}
+
+.s-well {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--s-well);
+  height: var(--s-well);
+  background: var(--well);
+}
+
+.s-well i {
+  width: 8px;
+  height: 8px;
+}
+
+.s-well.is-now i {
+  background: var(--accent);
+}
+
+.s-well.is-warn i {
+  background: var(--v-unsure);
+}
+
+.s-well.is-bad {
+  color: var(--torch-ink);
+}
+
+.s-what {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.s-note {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--tb-fs-2);
+  line-height: var(--lh-small);
+  color: var(--tb-quiet);
+}
+
+.s-bad .s-note {
+  color: var(--torch-ink);
+}
+
+.s-act {
+  display: flex;
+  margin-top: var(--sp-3);
+}
+
+.s-state {
+  font-size: var(--tb-fs-2);
+}
+
+.s-quiet .s-state {
+  color: var(--tb-faint);
+}
+
+li.is-now .s-state {
+  color: var(--accent-ink);
+}
+
+li.s-bad .s-state {
+  color: var(--torch-ink);
+}
+
+/* ---------- analyzer runs ---------- */
+
+.s-runs {
+  width: 100%;
+  margin-top: var(--sp-3);
+  border-collapse: collapse;
+  font-size: var(--tb-fs-2);
+  line-height: var(--lh-small);
+}
+
+.s-runs th {
+  padding: 0 var(--sp-3) var(--sp-1) 0;
+  font-weight: 400;
+  text-align: left;
+  color: var(--tb-faint);
+}
+
+.s-runs td {
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) 0;
+  box-shadow: inset 0 1px 0 var(--tb-sep);
+  color: var(--tb-text);
+  vertical-align: top;
+}
+
+.s-runs th:last-child,
+.s-runs td:last-child {
+  padding-right: 0;
+}
+
+.s-runs th.s-num {
+  text-align: right;
+}
+
+.s-why {
+  display: block;
+  margin-top: var(--sp-1);
+  color: var(--tb-quiet);
+  overflow-wrap: anywhere;
+}
+
+.s-why.is-bad {
+  color: var(--torch-ink);
+}
+
+/* ---------- triage: the share triaged and the budget spent ---------- */
+
+.s-meters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-6);
+  max-width: 640px;
+  margin-top: var(--sp-3);
+}
+
+@media (max-width: 719px) {
+  .s-meters {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--sp-3);
+  }
+}
+
+.s-kv-line {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--sp-3);
+  font-size: var(--tb-fs-2);
+  line-height: var(--lh-small);
+  color: var(--tb-quiet);
+  font-variant-numeric: tabular-nums;
+}
+
+.s-kv-line span:last-child {
+  color: var(--tb-strong);
+}
+
+.s-bar {
+  display: flex;
+  height: 4px;
+  margin-top: var(--sp-1);
+  background: var(--track);
+}
+
+.s-bar i {
+  background: var(--accent);
+  transition: width var(--slow) var(--ease);
+}
+
+.s-bar.is-spend i {
+  background: var(--t3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .s-bar i {
+    transition: none;
+  }
+}
+
+/* ---------- the scan's facts in the rail ---------- */
+
+.s-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--sp-2) var(--sp-6);
+  margin: 0;
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+}
+
+.s-facts dt {
+  color: var(--t4);
+}
+
+.s-facts dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--t1);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
