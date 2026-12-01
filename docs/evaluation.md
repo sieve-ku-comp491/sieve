@@ -543,8 +543,59 @@ The severity levels are 96 critical, 37 high, 110 medium, 9 low and 5 none. Whet
 
 The check cost US$0.41 in all, US$0.0014 per finding, the score step US$0.91 with the rescoring of run 4, US$0.0031 per finding, and the 31 grouping questions US$0.012. Each stays within its US$0.01 share of the budget per finding, and the four runs, US$1.32 or US$0.0045 per finding, within US$0.02. Most calls ran in DeepSeek's peak hours, at full price. A run takes about 25 seconds per item, so a scan of PyGoat takes close to two hours to triage.
 
+## Triage of the Python Benchmark
+
+On 30 Nov 2026 the neutral copy of the Python Benchmark at `24e7bb65bdf5`, the copy of the baseline run, was scanned with the Semgrep and Bandit plug-ins, with the flags the runner gives them, and loaded with `load-sarif` as `eval:benchmark-python/m3.1-seed20261122`: 1,473 and 536 results, 2,009 findings, the same as in the baseline. Grouping made 209 groups, so the scan has 1,751 items. `python -m app.triage --workers 8` triaged them with deepseek-flash alone, the model that checks every item in the pilot's order (The two models, above), on the code of #110 and #111:
+
+| Run | Items saved | Time | Cost |
+|---|---|---|---|
+| 1 | 1,708 | 141 min | US$6.05 |
+| 2, on the 43 items run 1 left | 18 | 3 min | US$0.07 |
+
+The 25 items still left got an answer that came back whole but couldn't be used, which the next run would get again from the cache (docs/interfaces.md, Triage API). Their 26 findings have no verdict and count as kept. In all, the triage saved 942 true positives and 784 false positives for US$6.12, which is US$0.0030 per finding, within the US$0.02 of N1.
+
+Scored per case, with the verdicts of both runs and an empty verdict for the 26 findings:
+
+| | True positives | False positives | Missed | Clear | True-positive rate | False-positive rate | Score |
+|---|---|---|---|---|---|---|---|
+| Analyzers alone | 239 | 117 | 213 | 661 | 0.529 | 0.150 | 0.378 |
+| After triage | 239 | 14 | 213 | 764 | 0.529 | 0.018 | 0.511 |
+
+Triage removed 103 of the 117 false positives and kept all 239 true positives, so `false_positives_removed` is 0.880 and `true_positives_kept` is 1.0. That meets both targets of F4, test 3 on this Benchmark, where O2 asks for at least 59 removed and 216 kept (What the target of O2 means in numbers, above).
+
+The false positives of each CWE, before and after triage. The CWEs that aren't listed had none before:
+
+| CWE | Before | After |
+|---|---|---|
+| CWE-94 | 33 | 1 |
+| CWE-611 | 20 | 8 |
+| CWE-79 | 16 | 0 |
+| CWE-614 | 15 | 3 |
+| CWE-502 | 12 | 1 |
+| CWE-89 | 11 | 0 |
+| CWE-78 | 7 | 1 |
+| CWE-22 | 2 | 0 |
+| CWE-601 | 1 | 0 |
+
+Most of what is left is XML parsing (CWE-611), where 8 of the 20 cases that aren't real stay flagged, and cookies without the Secure flag (CWE-614). The 864 findings outside the test cases, most of them Semgrep's CSRF results in the HTML templates (Baseline run, above), were triaged too but count in no rate. The answers stay outside the scanned checkout (Neutral copies, above), so the agent's tools couldn't read them.
+
+These numbers come from one model and one run. T6.4 (#99) adds the second model and repeats part of the runs for the run-to-run variation.
+
+`python -m app.triage --out` writes only the items of its own run, so the findings CSV here takes every finding of the scan from the findings store, with the verdict of its item, and an empty verdict where the item has none. From backend/, with the scan's ID:
+
+    psql "$DATABASE_URL" -c "COPY (
+        SELECT f.id AS finding_id, f.file, array_to_string(f.cwe, ';') AS cwe,
+            coalesce(v.verdict, '') AS verdict
+        FROM findings f LEFT JOIN verdicts v ON (v.finding_id = f.id OR v.group_id = f.group_id)
+            AND v.triage_run_id IN (SELECT id FROM triage_runs WHERE scan_id = f.scan_id)
+        WHERE f.scan_id = '<scan ID>' AND NOT f.hidden
+    ) TO STDOUT WITH (FORMAT csv, HEADER)" > verdicts.csv
+    python -m app.eval metrics false-positives \
+        --expected ../eval-data/answers/benchmark-python/expected.csv --findings verdicts.csv
+
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
+- The triage of the Java Benchmark, the other half of M3.1.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
