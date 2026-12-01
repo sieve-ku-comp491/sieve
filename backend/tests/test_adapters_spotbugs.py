@@ -429,13 +429,14 @@ def build_network(client):
         egress.remove()
 
 
-def test_the_plugin_builds_and_scans_a_maven_project(client, build_network, tmp_path):
+def run_plugin(client, build_network, tmp_path, pom):
+    """Builds and scans a Maven project of pom and Hash.java through the runner."""
     plugin = PluginManifest.load(MANIFEST)
     scan = ScanTarget(scan_id=str(uuid.uuid4()), repo_url=f"https://example.com/{uuid.uuid4()}")
     src = tmp_path / "scans" / scan.scan_id / "src"
     java = src / "src" / "main" / "java" / "com" / "example"
     java.mkdir(parents=True)
-    (src / "pom.xml").write_text(POM, newline="\n")
+    (src / "pom.xml").write_text(pom, newline="\n")
     (java / "Hash.java").write_text(HASH_JAVA, newline="\n")
 
     store = InMemoryRunStore()
@@ -448,8 +449,11 @@ def test_the_plugin_builds_and_scans_a_maven_project(client, build_network, tmp_
             client.volumes.get(maven_cache_volume(scan.repo_url)).remove()
         except docker.errors.NotFound:
             pass
+    return run, src, (tmp_path / run.log_path).read_text(encoding="utf-8")
 
-    log = (tmp_path / run.log_path).read_text(encoding="utf-8")
+
+def test_the_plugin_builds_and_scans_a_maven_project(client, build_network, tmp_path):
+    run, src, log = run_plugin(client, build_network, tmp_path, POM)
     assert run.status is RunStatus.SUCCEEDED, log
     assert run.files_scanned == 1
     assert "BUILD SUCCESS" in log
@@ -461,3 +465,63 @@ def test_the_plugin_builds_and_scans_a_maven_project(client, build_network, tmp_
     assert [(f.rule_id, f.location.file, f.location.start_line, f.cwe) for f in out.findings] == [
         ("WEAK_MESSAGE_DIGEST_MD5", "src/main/java/com/example/Hash.java", 7, ["CWE-328"])
     ]
+
+
+# Spotless as the Java Benchmark's pom runs it, and Checkstyle after it, both before package and
+# with settings files the repository doesn't have (#119). Without the flags of build.sh the build
+# stops at Spotless, and with only Spotless's at Checkstyle.
+STYLE_PLUGINS = """  <build>
+    <plugins>
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <version>3.10.4</version>
+        <configuration>
+          <java>
+            <eclipse>
+              <file>${project.basedir}/DevStyleJava.prefs</file>
+            </eclipse>
+          </java>
+        </configuration>
+        <executions>
+          <execution>
+            <phase>process-sources</phase>
+            <goals>
+              <goal>apply</goal>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-checkstyle-plugin</artifactId>
+        <version>3.6.0</version>
+        <configuration>
+          <configLocation>${project.basedir}/checkstyle.xml</configLocation>
+          <failOnViolation>true</failOnViolation>
+        </configuration>
+        <executions>
+          <execution>
+            <phase>prepare-package</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
+  </build>
+</project>
+"""
+
+
+def test_the_build_skips_the_plugins_that_only_check_style(client, build_network, tmp_path):
+    pom = POM.replace("</project>\n", STYLE_PLUGINS)
+    run, src, log = run_plugin(client, build_network, tmp_path, pom)
+    assert run.status is RunStatus.SUCCEEDED, log
+    assert "BUILD SUCCESS" in log
+    assert "spotless" in log and "checkstyle" in log
+    sarif = SarifValidator().validate(tmp_path / run.sarif_path)
+    out = SpotBugsAdapter().to_findings(sarif, run, CheckoutReader(src))
+    assert [f.rule_id for f in out.findings] == ["WEAK_MESSAGE_DIGEST_MD5"]

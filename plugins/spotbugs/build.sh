@@ -17,7 +17,13 @@ cd "$work" || exit 1
 # One Maven run, so that in a project with several modules each module's copy-dependencies
 # finds the modules it depends on, packaged earlier in the same run. includeScope=compile also
 # copies provided and system libraries, such as the servlet API.
+#
+# The plug-ins that only format or check the style of the code are skipped: they don't change
+# the classes SpotBugs reads, and they stop the build when their settings files aren't in the
+# repository, as Spotless does on the Java Benchmark without its .prefs files.
 mvn -B -ntp -s /opt/sieve/settings.xml -DskipTests \
+  -Dspotless.apply.skip=true -Dspotless.check.skip=true \
+  -Dcheckstyle.skip=true -Dpmd.skip=true -Dcpd.skip=true \
   package \
   org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies \
   -DincludeScope=compile -DoutputDirectory="$SIEVE_BUILD/deps" || exit 1
