@@ -2,14 +2,23 @@ import { useState } from 'react'
 import './scan.css'
 import { postJson, useApi } from './api.js'
 import { classes, plural, repoName, when } from './format.js'
-import { Button, Empty, Field, PageHead, Panel, Problem } from './ui.jsx'
+import { Button, Empty, Field, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
 
-// The scan page (issue #123): pick a repository of the scope file, and a
-// branch, tag or commit if not the default branch, and start its scan through
-// POST /scans. The API checks the scope file again, so this list is only what
-// it offers. The recent scans open their progress pages.
+// The scan page (issues #123 and #125): pick a repository of the scope file,
+// the analyzers to run, and a branch, tag or commit if not the default branch,
+// and start its scan through POST /scans. The API checks the scope file and
+// the analyzers again, so these lists are only what it offers. The recent
+// scans open their progress pages.
 
 const RECENT = 8
+
+const LANGUAGES = {
+  python: 'Python',
+  java: 'Java',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  '*': 'every file',
+}
 
 function words(status) {
   return status.replaceAll('_', ' ')
@@ -17,8 +26,11 @@ function words(status) {
 
 export default function NewScan() {
   const scope = useApi('/scope')
+  const plugins = useApi('/plugins')
   const recent = useApi(`/scans?limit=${RECENT}`)
   const [picked, setPicked] = useState(null)
+  // The analyzers unticked, so a new one is ticked from the start.
+  const [unticked, setUnticked] = useState(() => new Set())
   const [ref, setRef] = useState('')
   const [starting, setStarting] = useState(false)
   const [problem, setProblem] = useState(null)
@@ -27,14 +39,32 @@ export default function NewScan() {
   // With one repository there is nothing to pick.
   const chosen =
     repos.length === 1 ? repos[0].url : (repos.find((repo) => repo.url === picked)?.url ?? null)
+  const tools = plugins.data ?? []
+  const ticked = tools.filter((tool) => !unticked.has(tool.name))
+  // Every analyzer ticked asks for none in particular, as a scan from the CLI.
+  const choice = ticked.length < tools.length ? ticked.map((tool) => tool.name) : null
+  const noTool = tools.length > 0 && ticked.length === 0
+
+  function toggle(name) {
+    setUnticked((old) => {
+      const next = new Set(old)
+      if (next.has(name)) next.delete(name)
+      else next.add(name)
+      return next
+    })
+  }
 
   async function start(event) {
     event.preventDefault()
-    if (!chosen || starting) return
+    if (!chosen || noTool || starting) return
     setStarting(true)
     setProblem(null)
     try {
-      const started = await postJson('/scans', { repo_url: chosen, commit: ref.trim() || null })
+      const started = await postJson('/scans', {
+        repo_url: chosen,
+        commit: ref.trim() || null,
+        plugins: choice,
+      })
       window.location.hash = `#/scans/${started.scan_id}/progress`
     } catch (error) {
       setProblem(error)
@@ -82,6 +112,44 @@ export default function NewScan() {
               </fieldset>
             )}
           </Panel>
+          <Panel
+            label="Analyzers"
+            flush
+            right={tools.length > 0 && `${ticked.length} of ${tools.length} ticked`}
+          >
+            {plugins.error && <Problem error={plugins.error} />}
+            {!plugins.data && !plugins.error && <Empty loading>Reading the plug-ins.</Empty>}
+            {plugins.data && tools.length === 0 && (
+              <Empty>
+                The API lists no analyzer plug-ins, so the scan runs every plug-in the worker has
+                for the repository&apos;s languages.
+              </Empty>
+            )}
+            {tools.length > 0 && (
+              <fieldset className="s-opts">
+                <legend className="vh">Analyzers to run</legend>
+                {tools.map((tool) => (
+                  <label key={tool.name} className="s-opt s-tool">
+                    <input
+                      type="checkbox"
+                      value={tool.name}
+                      checked={!unticked.has(tool.name)}
+                      onChange={() => toggle(tool.name)}
+                    />
+                    <span>
+                      <span className="s-opt-t">
+                        <ToolMark tool={tool.name} />
+                        <span className="mono s-ver">{tool.tool_version}</span>
+                      </span>
+                      <span className="s-opt-why">
+                        {tool.languages.map((name) => LANGUAGES[name] ?? name).join(', ')}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+          </Panel>
           <RecentScans recent={recent} />
         </div>
 
@@ -101,14 +169,20 @@ export default function NewScan() {
               </Field>
               <div className="s-go">
                 {!chosen && <p className="s-reason">Pick a repository to scan.</p>}
+                {chosen && noTool && <p className="s-reason">Tick at least one analyzer.</p>}
                 {problem && <Problem error={problem} />}
-                <Button variant="primary" size="xl" type="submit" disabled={!chosen || starting}>
+                <Button
+                  variant="primary"
+                  size="xl"
+                  type="submit"
+                  disabled={!chosen || noTool || starting}
+                >
                   {starting ? 'Starting' : 'Start scan'}
                 </Button>
               </div>
               <p className="s-hint">
-                The worker clones the repository, runs the analyzers for its languages, and then
-                triages the findings. The progress page follows each step.
+                The worker clones the repository, runs the ticked analyzers that read its languages,
+                and then triages the findings. The progress page follows each step.
               </p>
             </div>
           </Panel>

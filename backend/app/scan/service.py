@@ -8,6 +8,7 @@ with the plug-in's adapter and stores them.
 """
 
 import logging
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -41,6 +42,10 @@ class NoQueue(RuntimeError):
     """The scan passed the scope check, but there is no database to queue it in."""
 
 
+class PluginChoiceError(ValueError):
+    """A scan request whose list of plug-ins is empty or names a plug-in that doesn't exist."""
+
+
 @dataclass(frozen=True)
 class StartedScan:
     scan_id: str
@@ -50,7 +55,11 @@ class StartedScan:
 
 class ScanQueue(Protocol):
     def create_scan(
-        self, repo_url: str, commit_sha: str | None, requested_ref: str | None
+        self,
+        repo_url: str,
+        commit_sha: str | None,
+        requested_ref: str | None,
+        plugins: Sequence[str] | None = None,
     ) -> tuple[str, str]: ...
 
 
@@ -98,16 +107,36 @@ class ScanService:
         self.validator = SarifValidator()
         self.log = RunLog(data_dir)
 
-    def start_scan(self, repo_url: str, commit: str | None = None) -> StartedScan:
-        """Checks the repository against the scope file and queues the scan. Raises
-        ScopeError, UrlError, OutOfScope or RefError, and then nothing has been created."""
+    def start_scan(
+        self, repo_url: str, commit: str | None = None, plugins: Sequence[str] | None = None
+    ) -> StartedScan:
+        """Checks the repository against the scope file and queues the scan. plugins, if given,
+        are the names of the plug-ins to run, each once in the order given. Raises ScopeError,
+        UrlError, OutOfScope, RefError or PluginChoiceError, and then nothing has been
+        created."""
         entry = ScopeFile.load(self.scope_path).allows(repo_url)
         commit_sha, requested_ref = split_ref(commit)
+        chosen = self._chosen(plugins)
         if self.queue is None:
             raise NoQueue("DATABASE_URL is not set")
         url = entry.normalized_url
-        scan_id, job_id = self.queue.create_scan(url, commit_sha, requested_ref)
+        scan_id, job_id = self.queue.create_scan(url, commit_sha, requested_ref, chosen)
         return StartedScan(scan_id, job_id, url)
+
+    def _chosen(self, plugins: Sequence[str] | None) -> list[str] | None:
+        if plugins is None:
+            return None
+        chosen = list(dict.fromkeys(plugins))
+        if not chosen:
+            raise PluginChoiceError("choose at least one plug-in, or leave plugins out")
+        known = [plugin.name for plugin in self.plugins.all()] if self.plugins else []
+        unknown = [name for name in chosen if name not in known]
+        if unknown:
+            raise PluginChoiceError(
+                f"no plug-in named {', '.join(map(repr, unknown))}. "
+                f"The plug-ins are {', '.join(known) or 'none'}."
+            )
+        return chosen
 
     def run_scan(self, scan_id: str) -> str:
         """Runs a queued scan to its end and returns its final status."""
@@ -125,6 +154,15 @@ class ScanService:
         store.update_scan(scan_id, "running", languages=languages, commit_sha=commit_sha)
 
         plugins = self._need(self.plugins).for_languages(set(languages))
+        if scan.plugins is not None:
+            plugins = [plugin for plugin in plugins if plugin.name in scan.plugins]
+            if not plugins:
+                error = (
+                    f"none of the chosen plug-ins ({', '.join(scan.plugins)}) reads the "
+                    f"languages of the checkout ({', '.join(languages) or 'none found'})"
+                )
+                store.update_scan(scan_id, "failed", error=error)
+                return "failed"
         runs = self._run_plugins(ScanTarget(scan_id, scan.repo_url), plugins, source)
         status = scan_status(runs)
         error = None

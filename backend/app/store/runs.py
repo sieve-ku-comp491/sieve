@@ -16,7 +16,7 @@ INSERT_SCAN = """
 INSERT INTO scans (repo_url, commit_sha, requested_ref) VALUES (%s, %s, %s) RETURNING id
 """
 
-GET_SCAN = "SELECT repo_url, commit_sha, requested_ref, status FROM scans WHERE id = %s"
+GET_SCAN = "SELECT repo_url, commit_sha, requested_ref, status, plugins FROM scans WHERE id = %s"
 
 UPDATE_SCAN = """
 UPDATE scans SET
@@ -89,6 +89,8 @@ class ScanRequest:
     commit_sha: str | None
     requested_ref: str | None
     status: str
+    # The plug-ins the scan asked for by name, or None for every plug-in for its languages.
+    plugins: tuple[str, ...] | None = None
 
 
 class PostgresRunStore:
@@ -112,7 +114,8 @@ class PostgresRunStore:
             row = conn.execute(GET_SCAN, (scan_id,)).fetchone()
         if row is None:
             raise StoreError(f"no scan {scan_id}")
-        return ScanRequest(scan_id, *row)
+        *columns, plugins = row
+        return ScanRequest(scan_id, *columns, plugins=tuple(plugins) if plugins else None)
 
     def update_scan(
         self,

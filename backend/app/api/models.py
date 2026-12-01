@@ -64,6 +64,9 @@ class Scan(BaseModel):
     status: str
     error: str | None
     languages: list[str]
+    plugins: list[str] | None = Field(
+        description="the plug-ins the scan asked for, or null for every plug-in for its languages"
+    )
     created_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
@@ -94,6 +97,14 @@ class StartScan(BaseModel):
         description="a full or short commit hash, a branch or a tag. The commit must be on a "
         "branch or tag of the repository. The default branch when left out.",
     )
+    plugins: list[Annotated[str, StringConstraints(max_length=64)]] | None = Field(
+        default=None,
+        min_length=1,
+        max_length=50,
+        description="the names of the plug-ins to run, from GET /plugins. Each one runs if it "
+        "reads a language of the checkout. Every plug-in for those languages when left out.",
+        examples=[["semgrep", "bandit"]],
+    )
 
 
 class ScanStarted(BaseModel):
@@ -110,6 +121,14 @@ class ScopeRepository(BaseModel):
         examples=["https://github.com/adeyosemanputra/pygoat"],
     )
     reason: str = Field(description="why Sieve may scan it, as the scope file gives it")
+
+
+class PluginInfo(BaseModel):
+    name: str = Field(
+        description="the plug-in's name, which POST /scans takes in plugins", examples=["semgrep"]
+    )
+    tool_version: str = Field(description="the version of the analyzer the plug-in runs")
+    languages: list[str] = Field(description="the languages it reads, or * for every file")
 
 
 class FindingItem(BaseModel):

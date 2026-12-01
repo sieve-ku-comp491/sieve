@@ -62,10 +62,10 @@
             "description": "the body is not application/json"
           },
           "422": {
-            "description": "the URL or the commit breaks the rules of requirement F2"
+            "description": "the URL or the commit breaks the rules of requirement F2, or the list of plug-ins is empty or names a plug-in that doesn't exist"
           },
           "500": {
-            "description": "the scope file can't be loaded"
+            "description": "the scope file or a plug-in manifest can't be loaded"
           }
         }
       },
@@ -507,6 +507,35 @@
           },
           "500": {
             "description": "the scope file can't be loaded"
+          }
+        }
+      }
+    },
+    "/plugins": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "List Plugins",
+        "description": "The analyzer plug-ins in the plugins directory, by name, each with the version of its\nanalyzer and the languages it reads. POST /scans takes their names in plugins.",
+        "operationId": "list_plugins_plugins_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PluginInfo"
+                  },
+                  "type": "array",
+                  "title": "Response List Plugins Plugins Get"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "a plug-in manifest can't be loaded"
           }
         }
       }
@@ -2608,6 +2637,38 @@
         ],
         "title": "Location"
       },
+      "PluginInfo": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "the plug-in's name, which POST /scans takes in plugins",
+            "examples": [
+              "semgrep"
+            ]
+          },
+          "tool_version": {
+            "type": "string",
+            "title": "Tool Version",
+            "description": "the version of the analyzer the plug-in runs"
+          },
+          "languages": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Languages",
+            "description": "the languages it reads, or * for every file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "tool_version",
+          "languages"
+        ],
+        "title": "PluginInfo"
+      },
       "ReportEditIn": {
         "properties": {
           "editor": {
@@ -3247,6 +3308,21 @@
             "type": "array",
             "title": "Languages"
           },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins",
+            "description": "the plug-ins the scan asked for, or null for every plug-in for its languages"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time",
@@ -3290,6 +3366,7 @@
           "status",
           "error",
           "languages",
+          "plugins",
           "created_at",
           "started_at",
           "finished_at",
@@ -3351,6 +3428,21 @@
             },
             "type": "array",
             "title": "Languages"
+          },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins",
+            "description": "the plug-ins the scan asked for, or null for every plug-in for its languages"
           },
           "created_at": {
             "type": "string",
@@ -3437,6 +3529,7 @@
           "status",
           "error",
           "languages",
+          "plugins",
           "created_at",
           "started_at",
           "finished_at",
@@ -3525,6 +3618,30 @@
             ],
             "title": "Commit",
             "description": "a full or short commit hash, a branch or a tag. The commit must be on a branch or tag of the repository. The default branch when left out."
+          },
+          "plugins": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string",
+                  "maxLength": 64
+                },
+                "type": "array",
+                "maxItems": 50,
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plugins",
+            "description": "the names of the plug-ins to run, from GET /plugins. Each one runs if it reads a language of the checkout. Every plug-in for those languages when left out.",
+            "examples": [
+              [
+                "semgrep",
+                "bandit"
+              ]
+            ]
           }
         },
         "type": "object",

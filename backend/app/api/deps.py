@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 
+from app.runner.manifest import ManifestError, PluginRegistry
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import PostgresJobQueue
@@ -19,6 +20,7 @@ class Settings:
     data_dir: Path
     scope_file: Path = Path(DEFAULT_SCOPE_FILE)
     exports_dir: Path = Path("/exports")
+    plugins_dir: Path = Path("/plugins")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -28,6 +30,7 @@ class Settings:
             data_dir=Path(os.environ.get("SIEVE_DATA_DIR", "/data")),
             scope_file=Path(os.environ.get("SIEVE_SCOPE_FILE", DEFAULT_SCOPE_FILE)),
             exports_dir=Path(os.environ.get("SIEVE_EXPORTS_DIR", "/exports")),
+            plugins_dir=Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")),
         )
 
 
@@ -43,8 +46,13 @@ def get_reader(request: Request) -> FindingsReader:
 
 
 def get_scan_service(request: Request) -> ScanService:
-    """The API side of the scan service: the scope check and the job queue. The queue connects
-    only after the scope check has passed, so a refused request never reaches the database."""
+    """The API side of the scan service: the scope check, the plug-ins a scan may choose and
+    the job queue. The queue connects only after every check has passed, so a refused request
+    never reaches the database."""
     settings = get_settings(request)
     queue = PostgresJobQueue(settings.database_url) if settings.database_url else None
-    return ScanService(settings.scope_file, queue=queue)
+    try:
+        plugins = PluginRegistry.load(settings.plugins_dir)
+    except ManifestError as error:
+        raise HTTPException(500, str(error)) from None
+    return ScanService(settings.scope_file, queue=queue, plugins=plugins)
