@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import './scan.css'
-import { classes, money, plural, repoName, when } from './format.js'
+import { UNDECIDED, classes, money, plural, repoName, when } from './format.js'
 import { Banner, Button, Empty, Icon, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
 
 // A scan's progress page (issue #123): where the worker is with the scan, from
@@ -87,12 +87,27 @@ export default function ScanProgress({ scan, scanId }) {
   const { runs, triage_run: triage, state_counts: counts } = data
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0)
   const triaged = total - NOT_TRIAGED.reduce((sum, state) => sum + (counts[state] ?? 0), 0)
+  // The findings still waiting for a decision. state_counts leaves out the
+  // hidden findings, which an earlier review already decided.
+  const undecided = UNDECIDED.reduce((sum, state) => sum + (counts[state] ?? 0), 0)
   const ended = ENDED.includes(data.status)
   const failed = data.status === 'failed'
   const checkedOut = runs.length > 0 || data.languages.length > 0 || (ended && !failed)
   const waiting = awaitsTriage(data, now)
   const ready = ended && !failed && !waiting && (!triage || triage.status !== 'running')
-  const facts = { data, runs, triage, total, triaged, ended, failed, checkedOut, waiting, now }
+  const facts = {
+    data,
+    runs,
+    triage,
+    total,
+    triaged,
+    undecided,
+    ended,
+    failed,
+    checkedOut,
+    waiting,
+    now,
+  }
   const queue = `#/scans/${scanId}`
 
   return (
@@ -115,17 +130,16 @@ export default function ScanProgress({ scan, scanId }) {
           {triage.error ?? 'No reason given.'} The findings can still be reviewed without verdicts.
         </Banner>
       )}
-      {ready && data.finding_count > 0 && (
+      {ready && total > 0 && (
         <Banner
-          title="Ready to review."
+          title={undecided > 0 ? 'Ready to review.' : 'Reviewed.'}
           action={
-            <Button variant="primary" className="s-wide" href={queue}>
+            <Button variant={undecided > 0 ? 'primary' : undefined} className="s-wide" href={queue}>
               Open the review queue
             </Button>
           }
         >
-          {data.finding_count} {plural(data.finding_count, 'finding', 'findings')} wait for a
-          decision.
+          {waitText(undecided)}
         </Banner>
       )}
       <div className="s-cols">
@@ -156,7 +170,13 @@ export default function ScanProgress({ scan, scanId }) {
   )
 }
 
-function headline({ data, runs, triage, total, triaged, failed, checkedOut, waiting }) {
+// How many findings wait for a decision, or that none does.
+function waitText(undecided) {
+  if (undecided === 0) return 'Every finding has a decision.'
+  return `${undecided} ${plural(undecided, 'finding waits', 'findings wait')} for a decision.`
+}
+
+function headline({ data, runs, triage, total, triaged, undecided, failed, checkedOut, waiting }) {
   const runsEnded = runs.filter((run) => RUN_ENDED.includes(run.status)).length
   if (data.status === 'queued') return 'Waiting for the worker.'
   if (failed) return 'The scan failed.'
@@ -169,11 +189,12 @@ function headline({ data, runs, triage, total, triaged, failed, checkedOut, wait
   if (triage?.status === 'running') return `Triaging: ${triaged} of ${total} findings.`
   if (triage?.status === 'failed') return 'Triage failed.'
   if (data.finding_count === 0) return 'Done: the analyzers found nothing to review.'
+  if (total === 0) return 'Done: earlier reviews already decided every finding.'
   if (triage?.status === 'stopped_at_budget') {
-    return `Ready to review. Triage stopped at its budget with ${total - triaged} ${plural(total - triaged, 'finding', 'findings')} untriaged.`
+    return `Triage stopped at its budget with ${total - triaged} ${plural(total - triaged, 'finding', 'findings')} untriaged. ${waitText(undecided)}`
   }
-  const cost = triage ? `, triaged for ${money(triage.cost_usd)}` : ''
-  return `Ready to review: ${data.finding_count} ${plural(data.finding_count, 'finding', 'findings')}${cost}.`
+  const cost = triage ? ` Triage cost ${money(triage.cost_usd)}.` : ''
+  return `${waitText(undecided)}${cost}`
 }
 
 const MARKS = { done: 'check', bad: 'cross' }
@@ -388,19 +409,29 @@ function TriageStep({ data, triage, total, triaged, ended, failed, waiting, now 
   )
 }
 
-function ReviewStep({ data, triage, failed, ready, queue }) {
+function ReviewStep({ data, triage, total, undecided, failed, ready, queue }) {
   if (failed) return <Step state="skip" title="Review" note="Nothing to review." />
-  if (ready && data.finding_count === 0) {
-    return <Step state="done" title="Review" note="The analyzers found nothing to review." />
+  if (ready && total === 0) {
+    const note =
+      data.finding_count === 0
+        ? 'The analyzers found nothing to review.'
+        : 'Earlier reviews already decided every finding.'
+    return <Step state="done" title="Review" note={note} />
+  }
+  if (ready && undecided === 0) {
+    return (
+      <Step state="done" title="Review" note="Every finding has a decision.">
+        <span className="s-act">
+          <Button className="s-wide" href={queue}>
+            Open the review queue
+          </Button>
+        </span>
+      </Step>
+    )
   }
   if (ready) {
     return (
-      <Step
-        state="now"
-        word="next"
-        title="Review"
-        note="Every finding waits for a decision in the review queue."
-      >
+      <Step state="now" word="next" title="Review" note={waitText(undecided)}>
         <span className="s-act">
           <Button variant="primary" className="s-wide" href={queue}>
             Open the review queue
@@ -409,7 +440,7 @@ function ReviewStep({ data, triage, failed, ready, queue }) {
       </Step>
     )
   }
-  if (data.finding_count > 0 && triage) {
+  if (total > 0 && triage) {
     return (
       <Step
         state="wait"
