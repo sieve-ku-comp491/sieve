@@ -16,11 +16,14 @@ to waiting for the API.
 The run stops at the first call its budget can't cover, as stopped_at_budget: the items it
 saved keep their verdicts, and the next run triages the rest. A provider error stops it as
 failed, with the error, also one while grouping, which then saves no groups, and so does any
-other error, which is raised again. With several workers, no item starts after the first error,
-and the run ends once the items already started have ended, so the calls it paid for are not
-lost. Its cost is written after each item, so a client can follow it, and when it ends.
+other error, which is raised again. With several workers, no item starts after the first error
+or Ctrl+C, and the run ends once the items already started have ended, so the calls it paid for
+are not lost. Its cost is written after each item, so a client can follow it, and when it ends.
 """
 
+import logging
+import signal
+import threading
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from contextlib import closing
@@ -50,6 +53,8 @@ from app.store.jobs import INSERT_JOB
 from app.triage.check import FalsePositiveCheck, Verdict
 from app.triage.severity import Severity, SeverityScore
 from app.triage.tools import AgentTools
+
+log = logging.getLogger(__name__)
 
 BUDGET_PER_FINDING = Decimal("0.02")
 """The budget of N1 for the whole triage of one finding (docs/evaluation.md, Budget per
@@ -380,7 +385,8 @@ def _as_done[T, R](work: Callable[[T], R], items: Iterable[T], workers: int) -> 
     """Yields work(item) for each item as it ends. With more than one worker, up to that many
     items run at a time, each in a thread of the pool. After the first error no item starts,
     and the error is raised again once the items already running have ended and their results
-    have been yielded."""
+    have been yielded. When the generator stops early, on Ctrl+C or because its caller raised,
+    it first waits for the items still running, see _wait_for()."""
     if workers == 1:
         for item in items:
             yield work(item)
@@ -388,18 +394,52 @@ def _as_done[T, R](work: Callable[[T], R], items: Iterable[T], workers: int) -> 
     todo = iter(items)
     failure: BaseException | None = None
     with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triage") as pool:
-        running = {pool.submit(work, item) for item in islice(todo, workers)}
-        while running:
-            ended, running = wait(running, return_when=FIRST_COMPLETED)
-            for future in ended:
-                if future.exception() is None:
-                    yield future.result()
-                elif failure is None:
-                    failure = future.exception()
-            if failure is None:
-                running |= {pool.submit(work, item) for item in islice(todo, len(ended))}
+        # The items start inside the try, so a Ctrl+C while they start still waits for them.
+        running: set = set()
+        try:
+            for item in islice(todo, workers):
+                running.add(pool.submit(work, item))
+            while running:
+                ended, running = wait(running, return_when=FIRST_COMPLETED)
+                for future in ended:
+                    if future.exception() is None:
+                        yield future.result()
+                    elif failure is None:
+                        failure = future.exception()
+                if failure is None:
+                    for item in islice(todo, len(ended)):
+                        running.add(pool.submit(work, item))
+        except BaseException:
+            _wait_for(pool, running)
+            raise
     if failure is not None:
         raise failure
+
+
+def _wait_for(pool: ThreadPoolExecutor, running: set) -> None:
+    """Waits for the items still running, so the run ends, and frees its scan's lock, only after
+    their verdicts are saved, and drops the ones that haven't started. It waits on the pool, not
+    only on running, since a Ctrl+C can come after an item started but before running had it. An
+    item can take minutes, so it says how many are running, and in the main thread a second
+    Ctrl+C only says it is still waiting, instead of stopping the wait as it would on Linux,
+    where it interrupts the join of the pool's threads."""
+    pending = sum(1 for future in running if not future.done())
+    if pending:
+        log.warning("waiting for the %d items still running to end and be saved", pending)
+    if threading.current_thread() is not threading.main_thread():
+        pool.shutdown(wait=True, cancel_futures=True)
+        return
+    previous = signal.signal(signal.SIGINT, _still_waiting)
+    try:
+        pool.shutdown(wait=True, cancel_futures=True)
+    finally:
+        signal.signal(
+            signal.SIGINT, previous if previous is not None else signal.default_int_handler
+        )
+
+
+def _still_waiting(signum, frame) -> None:
+    log.warning("still waiting for the items running, which end on their own")
 
 
 def save_verdict(
