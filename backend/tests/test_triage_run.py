@@ -9,6 +9,7 @@ its fake model, unless it asks for the cache."""
 import csv
 import functools
 import json
+import threading
 import uuid
 from dataclasses import replace
 from decimal import Decimal
@@ -65,7 +66,11 @@ def data(request) -> dict:
 
 class Judge(FakeProvider):
     """Calls no pair one issue, every item a true positive that cites its first finding, and
-    its severity critical."""
+    its severity critical. Several workers can ask it at once."""
+
+    def __init__(self, **options):
+        super().__init__(**options)
+        self._answering = threading.Lock()
 
     def complete(self, request):
         values = data(request)
@@ -78,8 +83,9 @@ class Judge(FakeProvider):
             start, end = (int(n) for n in first["lines"].split("-"))
             cited = [{"file": first["file"], "start_line": start, "end_line": end}]
             reply = {"verdict": "true_positive", "reasoning": "It is real.", "cited_lines": cited}
-        self._replies = [json.dumps(reply)]
-        return super().complete(request)
+        with self._answering:
+            self._replies = [json.dumps(reply)]
+            return super().complete(request)
 
 
 def load(database, tmp_path) -> str:
@@ -422,9 +428,13 @@ def test_a_scan_that_has_not_ended_is_not_triaged(database, scan):
         start_run(database, scan, Decimal("1.00"), ["first"])
 
 
-def test_nothing_is_recorded_without_a_checkout_or_a_provider(database, tmp_path, scan, models):
+def test_nothing_is_recorded_without_a_checkout_a_provider_or_a_worker(
+    database, tmp_path, scan, models
+):
     with pytest.raises(FileNotFoundError):
         run(database, tmp_path / "elsewhere", scan, models[:1])
+    with pytest.raises(ValueError, match="at least one worker, not 0"):
+        run(database, tmp_path, scan, models[:1], workers=0)
     with pytest.raises(ValueError, match="needs the fake provider"):
         triage_scan(
             database,
@@ -658,3 +668,95 @@ def test_a_verdict_and_its_links_are_saved_together(database, tmp_path, scan, mo
         save_verdict(database, result.run.id, item, verdict, severity)
 
     assert len(saved(database, result.run.id)) == before
+
+
+class Together(Judge):
+    """Holds the first checks until `count` of them wait, which happens only when that many
+    items are triaged at the same time."""
+
+    def __init__(self, count: int):
+        super().__init__()
+        self.together = threading.Barrier(count, timeout=10)
+        self.held = threading.Semaphore(count)
+
+    def complete(self, request):
+        if VERDICT_PROMPT in request.messages[0].content and self.held.acquire(blocking=False):
+            self.together.wait()
+        return super().complete(request)
+
+
+def test_several_workers_triage_items_at_the_same_time(database, tmp_path, scan, models):
+    threads = []
+
+    def seen(item, verdict, severity):
+        threads.append(threading.current_thread())
+
+    result = run(
+        database, tmp_path, scan, models[:1], provider=Together(3), workers=3, progress=seen
+    )
+
+    assert result.run.status == "finished"
+    assert set(result.severities) == {i.item_id for i in result.items}
+    assert len(saved(database, result.run.id)) == ITEMS
+    assert threads == [threading.main_thread()] * ITEMS
+
+
+def test_no_item_starts_after_an_error(database, tmp_path, scan, models):
+    """Both workers' first items fail, so a third item would reach the API only if the run
+    went on."""
+    down = Judge(error=ProviderError("the fake API is down", retryable=True))
+
+    result = run(database, tmp_path, scan, models[:1], provider=down, workers=2)
+
+    assert result.run.error == "ProviderError: the fake API is down"
+    assert len(down.requests) == 2 and result.verdicts == {}
+
+
+class DownOnce(Judge):
+    """Fails the first check, and holds the other checks until it has failed."""
+
+    def __init__(self):
+        super().__init__()
+        self.first = threading.Lock()
+        self.failed = threading.Event()
+
+    def complete(self, request):
+        if VERDICT_PROMPT in request.messages[0].content:
+            if self.first.acquire(blocking=False):
+                self.failed.set()
+                raise ProviderError("the fake API is down", retryable=True)
+            self.failed.wait(10)
+        return super().complete(request)
+
+
+def test_the_items_running_when_one_fails_are_saved(database, tmp_path, scan, models):
+    seen = []
+
+    result = run(
+        database,
+        tmp_path,
+        scan,
+        models[:1],
+        provider=DownOnce(),
+        workers=2,
+        progress=lambda item, verdict, severity: seen.append(item.item_id),
+    )
+
+    assert (result.run.status, result.run.error) == (
+        "failed",
+        "ProviderError: the fake API is down",
+    )
+    assert 1 <= len(result.severities) < ITEMS
+    assert len(saved(database, result.run.id)) == len(result.severities)
+    assert seen == list(result.severities)
+
+
+def test_the_command_passes_the_workers_on(database, tmp_path, scan, monkeypatch, capsys):
+    """With no provider, so a run that got past the check of the workers would stop before
+    calling a real API with a key from the environment."""
+    monkeypatch.setenv("DATABASE_URL", database)
+    monkeypatch.setenv("SIEVE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(run_module, "providers_from_env", lambda catalog: {})
+
+    assert main([scan, "--workers", "0"]) == 1
+    assert "at least one worker, not 0" in capsys.readouterr().err

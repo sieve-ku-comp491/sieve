@@ -9,18 +9,25 @@ is grouped first, unless it was grouped before: the rules, text similarity and t
 with the run's models and the tree-sitter lookup on the checkout. Then each item that no earlier
 run decided is checked and scored, and its verdict is saved with its severity and the calls
 behind both in one transaction (requirement N3). An item that no model gave an answer for, or
-that the score step gives no severity, is left for the next run.
+that the score step gives no severity, is left for the next run. A run with more than one worker
+triages that many items at a time, each in a thread of its own, since an item's time goes mostly
+to waiting for the API.
 
 The run stops at the first call its budget can't cover, as stopped_at_budget: the items it
 saved keep their verdicts, and the next run triages the rest. A provider error stops it as
 failed, with the error, also one while grouping, which then saves no groups, and so does any
-other error, which is raised again. Its cost is written after each item, so a client can follow
-it, and when it ends.
+other error, which is raised again. With several workers, no item starts after the first error,
+and the run ends once the items already started have ended, so the calls it paid for are not
+lost. Its cost is written after each item, so a client can follow it, and when it ends.
 """
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from contextlib import closing
 from dataclasses import dataclass, replace
 from decimal import Decimal
+from functools import partial
+from itertools import islice
 from pathlib import Path
 
 import psycopg
@@ -141,7 +148,7 @@ class TriageResult:
     items: list[TriageItem]
     """Every item of the scan, also the ones the run didn't get to."""
     verdicts: dict[str, Verdict]
-    """The verdict of each item the run checked, by item ID."""
+    """The verdict of each item the run finished with, by item ID, saved or not."""
     severities: dict[str, Severity]
     """The severity of each item the run scored, by item ID. An item with both was saved."""
     decided_before: set[str]
@@ -228,16 +235,17 @@ def triage_scan(
     catalog: Catalog | None = None,
     effort: str | None = None,
     cvss_v31: bool = False,
+    workers: int = 1,
     progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
 ) -> TriageResult:
     """Records a triage run of the scan within budget_usd and runs it with run_triage().
-    Raises before it records the run as check_scan() does, and when the checkout is gone or a
-    model is unknown or has no provider."""
+    Raises before it records the run as check_scan() does, and when the checkout is gone, a
+    model is unknown or has no provider, or workers is below 1."""
     with psycopg.connect(conninfo) as conn:
         check_scan(conn, scan_id)
     catalog = catalog if catalog is not None else load_catalog()
     providers = providers if providers is not None else providers_from_env(catalog)
-    _check_setup(scan_id, models, data_dir, providers, catalog)
+    _check_setup(scan_id, models, data_dir, providers, catalog, workers)
     run = start_run(conninfo, scan_id, budget_usd, models)
     return run_triage(
         conninfo,
@@ -247,6 +255,7 @@ def triage_scan(
         catalog=catalog,
         effort=effort,
         cvss_v31=cvss_v31,
+        workers=workers,
         progress=progress,
     )
 
@@ -261,13 +270,15 @@ def run_triage(
     effort: str | None = None,
     job_id: str | None = None,
     cvss_v31: bool = False,
+    workers: int = 1,
     progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
 ) -> TriageResult:
     """Groups the run's scan, unless it was grouped before, and checks and scores each item
     that no earlier run decided, saving each verdict with its severity. The scan's checkout is
     in data_dir/scans/<scan ID>/src, where the worker keeps it. Without providers, the ones
     whose API keys are set are used. cvss_v31 asks for v3.1 metrics too, for evaluation runs.
-    progress, if given, gets each item with its verdict and severity as soon as it is done."""
+    workers is how many items are triaged at a time. progress, if given, gets each item with
+    its verdict and severity as soon as it is done, in the caller's thread."""
     models = [model for model in (run.model, run.second_model) if model]
     scan_id = run.scan_id
     items: list[TriageItem] = []
@@ -284,7 +295,7 @@ def run_triage(
             lock.execute(INTERRUPTED_RUNS, {"scan_id": scan_id, "run_id": run.id})
             catalog = catalog if catalog is not None else load_catalog()
             providers = providers if providers is not None else providers_from_env(catalog)
-            _check_setup(scan_id, models, data_dir, providers, catalog)
+            _check_setup(scan_id, models, data_dir, providers, catalog, workers)
             store = PostgresCallStore(conninfo)
             client = LLMClient(
                 providers,
@@ -308,19 +319,17 @@ def run_triage(
             tools = AgentTools(reader, scan_flagged(conninfo, scan_id))
             check = FalsePositiveCheck(client, tools, models, effort=effort)
             score = SeverityScore(client, tools, models, effort=effort, cvss_v31=cvss_v31)
-            for item in items:
-                if item.item_id in decided:
-                    continue
-                verdict = verdicts[item.item_id] = check.check(item)
-                # An item no model answered is left for the next run, unscored, since its unsure is
-                # the check's own and a cut-off answer, unlike a whole one, isn't cached.
-                severity = score.score(item, verdict) if verdict.answered else None
-                if severity is not None:
-                    severities[item.item_id] = severity
-                    save_verdict(conninfo, run.id, item, verdict, severity)
-                _update_cost(conninfo, run.id)
-                if progress is not None:
-                    progress(item, verdict, severity)
+            triage = partial(_triage_item, conninfo, run.id, check, score)
+            todo = [item for item in items if item.item_id not in decided]
+            # closing() makes an error in progress wait for the items still running, so the
+            # run is marked failed after they are saved.
+            with closing(_as_done(triage, todo, workers)) as done:
+                for item, verdict, severity in done:
+                    verdicts[item.item_id] = verdict
+                    if severity is not None:
+                        severities[item.item_id] = severity
+                    if progress is not None:
+                        progress(item, verdict, severity)
         except BudgetExceeded:
             status = "stopped_at_budget"
         except ProviderError as stopped:
@@ -334,6 +343,47 @@ def run_triage(
     return TriageResult(
         run, items, verdicts, severities, decided & {i.item_id for i in items}, groups
     )
+
+
+def _triage_item(
+    conninfo: str, run_id: str, check: FalsePositiveCheck, score: SeverityScore, item: TriageItem
+) -> tuple[TriageItem, Verdict, Severity | None]:
+    """Checks and scores the item, saves its verdict with its severity, and writes the run's
+    cost."""
+    verdict = check.check(item)
+    # An item no model answered is left for the next run, unscored, since its unsure is the
+    # check's own and a cut-off answer, unlike a whole one, isn't cached.
+    severity = score.score(item, verdict) if verdict.answered else None
+    if severity is not None:
+        save_verdict(conninfo, run_id, item, verdict, severity)
+    _update_cost(conninfo, run_id)
+    return item, verdict, severity
+
+
+def _as_done[T, R](work: Callable[[T], R], items: Iterable[T], workers: int) -> Iterator[R]:
+    """Yields work(item) for each item as it ends. With more than one worker, up to that many
+    items run at a time, each in a thread of the pool. After the first error no item starts,
+    and the error is raised again once the items already running have ended and their results
+    have been yielded."""
+    if workers == 1:
+        for item in items:
+            yield work(item)
+        return
+    todo = iter(items)
+    failure: BaseException | None = None
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="triage") as pool:
+        running = {pool.submit(work, item) for item in islice(todo, workers)}
+        while running:
+            ended, running = wait(running, return_when=FIRST_COMPLETED)
+            for future in ended:
+                if future.exception() is None:
+                    yield future.result()
+                elif failure is None:
+                    failure = future.exception()
+            if failure is None:
+                running |= {pool.submit(work, item) for item in islice(todo, len(ended))}
+    if failure is not None:
+        raise failure
 
 
 def save_verdict(
@@ -376,7 +426,10 @@ def _check_setup(
     data_dir: Path,
     providers: Mapping[str, LLMProvider],
     catalog: Catalog,
+    workers: int,
 ) -> None:
+    if workers < 1:
+        raise ValueError(f"a triage run has at least one worker, not {workers}")
     for model in models:
         provider = catalog.get(model).provider
         if provider not in providers:

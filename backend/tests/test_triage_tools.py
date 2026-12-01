@@ -1,6 +1,8 @@
 """The triage agent's tools, read_file and find_definition (docs/interfaces.md, Triage API)."""
 
 import os
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -264,3 +266,22 @@ def test_call_runs_the_tool_asked_for(repo):
 
     assert read.code[0].text == "API_URL = 'https://example.org'"
     assert found(defined) == [("Order", "web/types.ts", "1-1")]
+
+
+def test_find_definition_from_several_threads_waits_for_the_index(repo):
+    """As in a run with several workers. A call that came while the first one was still
+    reading the files would look in a half-made index."""
+
+    class Slow(CheckoutReader):
+        def read_lines(self, relative):
+            time.sleep(0.02)
+            return super().read_lines(relative)
+
+    symbols = ["Views", "total", "API_URL", "Order", "Alias"]
+    expected = [found(tools(repo).find_definition(symbol)) for symbol in symbols]
+    agent = AgentTools(Slow(repo))
+
+    with ThreadPoolExecutor(len(symbols)) as pool:
+        answers = list(pool.map(agent.find_definition, symbols))
+
+    assert [found(answer) for answer in answers] == expected
