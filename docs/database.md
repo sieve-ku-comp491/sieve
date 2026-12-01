@@ -306,7 +306,7 @@ One row per scan of one commit of one repository.
 | `status` | text | no | `queued` when created, `running` once the worker starts it, then `completed`, `partial` or `failed` by the rules in docs/interfaces.md |
 | `error` | text | yes | why the scan failed, for example a clone error or a commit that isn't on a branch or tag of the repository |
 | `languages` | text[] | no | the languages found in the checkout, which decide the plug-ins to run. Empty until the checkout is done. |
-| `plugins` | text[] | yes | the analyzer plug-ins the scan asked for, by name (`plugins` in `POST /scans`). The worker runs those of them that read the languages of the checkout, and fails the scan when none does. Empty runs every plug-in for those languages. |
+| `plugins` | text[] | yes | the analyzer plug-ins the scan asked for, by name (`plugins` in `POST /scans`). The worker runs those of them that read the languages of the checkout, and fails the scan when none does. Null runs every plug-in for those languages, and an empty list is refused. |
 | `created_at` | timestamptz | no | when the scan was requested |
 | `started_at` | timestamptz | yes | when the worker started it |
 | `finished_at` | timestamptz | yes | when its last plug-in run ended |
