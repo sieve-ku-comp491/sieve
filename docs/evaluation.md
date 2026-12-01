@@ -579,23 +579,64 @@ The false positives of each CWE, before and after triage. The CWEs that aren't l
 
 Most of what is left is XML parsing (CWE-611), where 8 of the 20 cases that aren't real stay flagged, and cookies without the Secure flag (CWE-614). The 864 findings outside the test cases, most of them Semgrep's CSRF results in the HTML templates (Baseline run, above), were triaged too but count in no rate. The answers stay outside the scanned checkout (Neutral copies, above), so the agent's tools couldn't read them.
 
+Scored per case, a real case stays flagged while one of its findings is kept, so the shares can hide findings that a reviewer would lose. Of the 400 findings that flag the 239 real cases, triage called 1 a false positive, in a case that another finding still flags. All 14 false positives left come from the check's verdicts: none is flagged only by the 26 findings without a verdict.
+
 These numbers come from one model and one run. T6.4 (#99) adds the second model and repeats part of the runs for the run-to-run variation.
 
-`python -m app.triage --out` writes only the items of its own run, so the findings CSV here takes every finding of the scan from the findings store, with the verdict of its item, and an empty verdict where the item has none. From backend/, with the scan's ID:
+`python -m app.triage --out` writes only the items of its own run, so the findings CSV here takes every finding of the scan from the findings store, with the latest verdict of its item, and an empty verdict where the item has none. From backend/, with the scan's ID:
 
     psql "$DATABASE_URL" -c "COPY (
-        SELECT f.id AS finding_id, f.file, array_to_string(f.cwe, ';') AS cwe,
-            coalesce(v.verdict, '') AS verdict
+        SELECT DISTINCT ON (f.id) f.id AS finding_id, f.file,
+            array_to_string(f.cwe, ';') AS cwe, coalesce(v.verdict, '') AS verdict
         FROM findings f LEFT JOIN verdicts v ON (v.finding_id = f.id OR v.group_id = f.group_id)
             AND v.triage_run_id IN (SELECT id FROM triage_runs WHERE scan_id = f.scan_id)
         WHERE f.scan_id = '<scan ID>' AND NOT f.hidden
+        ORDER BY f.id, v.created_at DESC NULLS LAST
     ) TO STDOUT WITH (FORMAT csv, HEADER)" > verdicts.csv
     python -m app.eval metrics false-positives \
         --expected ../eval-data/answers/benchmark-python/expected.csv --findings verdicts.csv
 
+The latest verdict counts, as in docs/database.md, which matters when runs of the same scan gave an item more than one, as repeated runs in T6.4 can. `NOT f.hidden` leaves out the findings that an earlier review hid. Each evaluation run loads its copy under a name of its own, so it hides none, but a load under a reused name would drop the findings rejected before from both rows.
+
+## Triage of the Java Benchmark
+
+On 1 Dec 2026 the neutral copy of the Java Benchmark at `d04f8626c8d9`, the copy of the baseline run, was built by the SpotBugs plug-in's build step with `-Dspotless.apply.skip=true` added, as the baseline built it, since the plug-in's `build.sh` doesn't pass that flag yet (Baseline run, above). The Semgrep and SpotBugs plug-ins, with the flags the runner gives them, gave 3,176 and 8,204 results, 11,380 findings, with the true and false positives of the baseline. Only the 4,766 findings that flag a case were triaged, 2,258 of Semgrep and 2,508 of SpotBugs, as T6.4 plans (Budget per finding, above), since the others can't change the numbers below: the two SARIF files kept only their results, and `load-sarif` loaded them as `eval:benchmark-java/m3.1-flagging-seed20261122`, with the same numbers before triage and no finding outside a case. Grouping made 1,829 groups, so the scan has 2,334 items. `python -m app.triage --workers 32` triaged them with deepseek-flash alone, on the code of #117:
+
+| Run | Workers | Items saved | Time | Cost | How it ended |
+|---|---|---|---|---|---|
+| 1 | 32 | 2,287 | 32 min | US$5.96 | 429, 30 calls at once against a limit of 30 |
+| 2 | 16 | 11 | 1 min | US$0.04 | 429, against a limit of 10 |
+| 3 | 4 | 15 | 2 min | US$0.03 | 402, the balance ran out |
+
+DeepSeek limits how many calls an account can have running at once by its remaining balance, so the limit fell from run to run until the balance ran out. Each run ended once the items it had started were saved, and no verdict or call of a run is dated after it ended. In all, the three runs saved a verdict for 2,313 items: 1,609 items called true positives, 704 called false positives and none unsure. The check cost US$1.48 in all, US$0.0003 per finding, the score step US$4.55, US$0.0010 per finding, and grouping asked no question. Each stays within its US$0.01 share of the budget per finding, and the three runs, US$6.03 or US$0.0013 per finding, within the US$0.02 of N1. The 21 items left, 17 of them with an answer that came back whole but couldn't be used, have 39 findings without a verdict, which count as kept.
+
+Scored per case as the Python Benchmark above, with the Java Benchmark's answers:
+
+| | True positives | False positives | Missed | Clear | True-positive rate | False-positive rate | Score |
+|---|---|---|---|---|---|---|---|
+| Analyzers alone | 1,375 | 698 | 40 | 627 | 0.972 | 0.527 | 0.445 |
+| After triage | 1,359 | 52 | 56 | 1,273 | 0.960 | 0.039 | 0.921 |
+
+Triage removed 646 of the 698 false positives and kept 1,359 of the 1,375 true positives, so `false_positives_removed` is 0.926 and `true_positives_kept` is 0.988. That meets both targets of F4, test 3, where O2 asks for at least 349 removed and 1,238 kept (What the target of O2 means in numbers, above). With the Python Benchmark, M3.1 has its first numbers on both Benchmarks.
+
+For each CWE, the real cases kept and the false positives before and after triage. CWE-327, CWE-328, CWE-330 and CWE-614 had no false positive before, and they keep all their 473 flagged real cases.
+
+| CWE | Real cases kept | False positives before | After |
+|---|---|---|---|
+| CWE-89 | 272 of 272 | 210 | 17 |
+| CWE-79 | 246 of 246 | 144 | 7 |
+| CWE-22 | 133 of 133 | 134 | 11 |
+| CWE-78 | 114 of 126 | 125 | 13 |
+| CWE-501 | 79 of 83 | 35 | 0 |
+| CWE-90 | 27 of 27 | 31 | 3 |
+| CWE-643 | 15 of 15 | 19 | 1 |
+
+The 16 real cases lost are 12 of command injection (CWE-78) and 4 of trust boundary violations (CWE-501). All 30 of their findings were called false positives, and in no other real case did triage call a finding a false positive. Of the 52 false positives left, 9 are flagged only by findings without a verdict, so the check's verdicts left 43. Most of the 52 are SQL injection, command injection and path traversal.
+
+These numbers come from one model and one run, on the findings that flag a case. T6.4 (#99) adds the second model.
+
 ## Not covered yet
 
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
-- The triage of the Java Benchmark, the other half of M3.1.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
