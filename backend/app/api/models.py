@@ -103,6 +103,15 @@ class ScanStarted(BaseModel):
     status: str
 
 
+class ScopeRepository(BaseModel):
+    url: str = Field(
+        description="the repository URL, normalized as in the scope check, which POST /scans "
+        "takes as repo_url",
+        examples=["https://github.com/adeyosemanputra/pygoat"],
+    )
+    reason: str = Field(description="why Sieve may scan it, as the scope file gives it")
+
+
 class FindingItem(BaseModel):
     """One row of the review queue."""
 
