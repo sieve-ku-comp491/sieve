@@ -78,7 +78,7 @@ export default function App() {
 
       <main>
         {page === 'findings' && id && sub === 'report' ? (
-          <ReportPreview key={id} findingId={id} />
+          <ReportPreview key={id} findingId={id} reviewer={reviewer.trim()} />
         ) : page === 'findings' && id ? (
           <FindingDetail key={id} findingId={id} reviewer={reviewer.trim()} />
         ) : (
