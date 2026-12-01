@@ -12,18 +12,20 @@ markup instead, DSML, because the request declares no tools: 144 of its 265 repl
 scan were DSML calls. Those are read too, with the fullwidth bars DeepSeek writes. A reply runs
 the calls it starts with, and whatever it says after them is dropped: on the Python Benchmark,
 deepseek-flash often went on with a tool result it made up. A call that the model only quotes
-after other text, such as markup from the scanned code, runs nothing. Every call is run, within
-the limit. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a
-data block the model made up, gets one more turn that says so, since the same prompt would
-only bring the same reply back from the cache.
+after other text, such as markup from the scanned code, runs nothing, and so does a call in a
+Markdown code fence with text after the fence. Every call is run, within the limit. An answer,
+unlike a call, has to be the whole reply. A reply that is neither, such as a data block the
+model made up, gets one more turn that says so, since the same prompt would only bring the same
+reply back from the cache. That turn doesn't count against the limit. An empty reply gets no
+such turn, since an API such as Anthropic's refuses an assistant message without text.
 
 The first model checks every item. When its answer is unsure, can't be used, or was cut off,
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
 can't be used when it isn't one JSON object with a known verdict and some reasoning, when a
 true or false positive cites no line that exists in the checkout, or when the model keeps
 asking for tools after the limit. Cited lines that don't exist in the checkout are dropped. An
-item that no model gives a usable answer for stays unsure, with its flagged lines cited, so
-the reviewer still sees it.
+item that no model gives a usable answer for gets the check's own unsure, with its flagged
+lines cited, and answered set to False, so a run doesn't save it (app.triage.run).
 
 BudgetExceeded and ProviderError are not caught: the item then has no verdict, and the run
 stops, so a later run checks it again.
@@ -86,7 +88,9 @@ class Verdict:
     llm_calls: list[str] = field(default_factory=list)
     answered: bool = True
     """False when no model gave an answer that could be used, so the verdict is the check's own
-    unsure. A run doesn't save such a verdict, and the next run checks the item again."""
+    unsure. A run doesn't save such a verdict, and the next run checks the item again. That
+    helps where an answer was cut off or empty, since those aren't cached, but an answer that
+    came back whole comes back again from the cache."""
 
 
 @dataclass(frozen=True)
@@ -177,6 +181,8 @@ class FalsePositiveCheck:
             if response.stop_reason is not StopReason.COMPLETE:
                 problem = f"the answer was cut off ({response.stop_reason.value})"
                 return _Outcome(None, problem, response.model_version)
+            if not response.text.strip():
+                return _Outcome(None, "the answer was empty", response.model_version)
             reply = read_reply(response.text)
             if reply is not None and ("tool" not in reply or "verdict" in reply):
                 answer, problem = self._answer(reply)

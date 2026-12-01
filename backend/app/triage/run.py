@@ -54,6 +54,9 @@ from app.triage.tools import AgentTools
 BUDGET_PER_FINDING = Decimal("0.02")
 """The budget of N1 for the whole triage of one finding (docs/evaluation.md, Budget per
 finding)."""
+MIN_BUDGET = Decimal("0.0001")
+"""The smallest budget that triage_runs.budget_usd, a numeric(10, 4), holds as it is. A budget
+below US$0.00005 would be rounded to 0 there."""
 
 SCAN = "SELECT status FROM scans WHERE id = %(scan_id)s"
 COUNT_FINDINGS = "SELECT count(*) FROM findings WHERE scan_id = %(scan_id)s AND NOT hidden"
@@ -65,11 +68,15 @@ RETURNING id::text
 """
 
 # One run of a scan at a time: a session lock on the scan, held until the run ends, so a second
-# run doesn't pay for the same items, and a run whose process died releases it.
+# run doesn't pay for the same items, and a run whose process died releases it. triage_scan()
+# takes it before it records its run.
 LOCK_SCAN = "SELECT pg_try_advisory_lock(hashtextextended(%(scan_id)s, 491))"
 
 # With the scan's lock held, a running run of the scan with no queued or running job is one
-# whose process died, such as a python -m app.triage that was killed.
+# whose process died, such as a python -m app.triage that was killed, since triage_scan()
+# records a run only with the lock held. A run that start_run() recorded for a later
+# run_triage() without a job would be ended too, which is why the worker's runs are recorded
+# with their job by queue_triage().
 INTERRUPTED_RUNS = """
 UPDATE triage_runs t
 SET status = 'failed', error = 'interrupted', finished_at = now(),
@@ -175,11 +182,11 @@ def insert_run(
 ) -> TriageRun:
     """Records a running triage run of the scan in the caller's transaction. Raises LookupError
     for a scan that doesn't exist, and ValueError for a scan that hasn't ended as completed or
-    partial, a budget that isn't above 0, or anything but one or two different models."""
+    partial, a budget below MIN_BUDGET, or anything but one or two different models."""
     if not 1 <= len(models) <= 2 or len(set(models)) != len(models):
         raise ValueError(f"a triage run has one model or two different ones, not {models}")
-    if budget_usd <= 0:
-        raise ValueError(f"a triage run's budget is above 0, not {budget_usd}")
+    if budget_usd < MIN_BUDGET:
+        raise ValueError(f"a triage run's budget is at least US${MIN_BUDGET}, not {budget_usd}")
     check_scan(conn, scan_id)
     second = models[1] if len(models) == 2 else None
     params = {
@@ -239,25 +246,29 @@ def triage_scan(
     progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
 ) -> TriageResult:
     """Records a triage run of the scan within budget_usd and runs it with run_triage().
-    Raises before it records the run as check_scan() does, and when the checkout is gone, a
-    model is unknown or has no provider, or workers is below 1."""
+    It takes the scan's lock before it records the run, so no other run of the scan can end
+    the new one as interrupted before it starts. Raises before it records the run as
+    check_scan() does, ScanBusy when another run of the scan holds the lock, and when the
+    checkout is gone, a model is unknown or has no provider, or workers is below 1."""
     with psycopg.connect(conninfo) as conn:
         check_scan(conn, scan_id)
     catalog = catalog if catalog is not None else load_catalog()
     providers = providers if providers is not None else providers_from_env(catalog)
     _check_setup(scan_id, models, data_dir, providers, catalog, workers)
-    run = start_run(conninfo, scan_id, budget_usd, models)
-    return run_triage(
-        conninfo,
-        run,
-        data_dir=data_dir,
-        providers=providers,
-        catalog=catalog,
-        effort=effort,
-        cvss_v31=cvss_v31,
-        workers=workers,
-        progress=progress,
-    )
+    with _lock_scan(conninfo, scan_id) as lock:
+        run = start_run(conninfo, scan_id, budget_usd, models)
+        return run_triage(
+            conninfo,
+            run,
+            data_dir=data_dir,
+            providers=providers,
+            catalog=catalog,
+            effort=effort,
+            cvss_v31=cvss_v31,
+            workers=workers,
+            progress=progress,
+            scan_lock=lock,
+        )
 
 
 def run_triage(
@@ -272,13 +283,17 @@ def run_triage(
     cvss_v31: bool = False,
     workers: int = 1,
     progress: Callable[[TriageItem, Verdict, Severity | None], None] | None = None,
+    scan_lock: psycopg.Connection | None = None,
 ) -> TriageResult:
     """Groups the run's scan, unless it was grouped before, and checks and scores each item
     that no earlier run decided, saving each verdict with its severity. The scan's checkout is
     in data_dir/scans/<scan ID>/src, where the worker keeps it. Without providers, the ones
     whose API keys are set are used. cvss_v31 asks for v3.1 metrics too, for evaluation runs.
     workers is how many items are triaged at a time. progress, if given, gets each item with
-    its verdict and severity as soon as it is done, in the caller's thread."""
+    its verdict and severity as soon as it is done, in the caller's thread. scan_lock is a
+    connection that holds the scan's lock already, as triage_scan() takes it before it records
+    the run. Without one, the run takes the lock itself, and fails with ScanBusy when another
+    run of the scan holds it."""
     models = [model for model in (run.model, run.second_model) if model]
     scan_id = run.scan_id
     items: list[TriageItem] = []
@@ -287,11 +302,11 @@ def run_triage(
     decided: set[str] = set()
     groups: list[Group] | None = None
     status, error = "finished", None
-    lock = psycopg.connect(conninfo, autocommit=True)
+    lock = scan_lock
     try:
         try:
-            if not lock.execute(LOCK_SCAN, {"scan_id": scan_id}).fetchone()[0]:
-                raise ScanBusy(f"another triage run of scan {scan_id} is running")
+            if lock is None:
+                lock = _lock_scan(conninfo, scan_id)
             lock.execute(INTERRUPTED_RUNS, {"scan_id": scan_id, "run_id": run.id})
             catalog = catalog if catalog is not None else load_catalog()
             providers = providers if providers is not None else providers_from_env(catalog)
@@ -339,7 +354,8 @@ def run_triage(
             raise
         run = _finish(conninfo, run, status, error)
     finally:
-        lock.close()
+        if scan_lock is None and lock is not None:
+            lock.close()
     return TriageResult(
         run, items, verdicts, severities, decided & {i.item_id for i in items}, groups
     )
@@ -437,6 +453,19 @@ def _check_setup(
     checkout = Path(data_dir) / "scans" / scan_id / "src"
     if not checkout.is_dir():
         raise FileNotFoundError(f"the checkout of scan {scan_id} is gone, no {checkout}")
+
+
+def _lock_scan(conninfo: str, scan_id: str) -> psycopg.Connection:
+    """A connection that holds the scan's lock until it is closed. Raises ScanBusy when another
+    run of the scan holds it."""
+    lock = psycopg.connect(conninfo, autocommit=True)
+    try:
+        if not lock.execute(LOCK_SCAN, {"scan_id": scan_id}).fetchone()[0]:
+            raise ScanBusy(f"another triage run of scan {scan_id} is running")
+    except BaseException:
+        lock.close()
+        raise
+    return lock
 
 
 def _lines(lines) -> dict:

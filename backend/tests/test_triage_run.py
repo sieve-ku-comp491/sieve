@@ -19,6 +19,7 @@ import psycopg
 import pytest
 from psycopg.rows import dict_row
 
+import app.triage.__main__ as command_module
 import app.triage.run as run_module
 from app.adapters import Location
 from app.adapters.gitleaks import REDACTED
@@ -412,6 +413,7 @@ def test_a_queued_run_whose_checkout_is_gone_fails(database, tmp_path, scan, mod
         (None, "1.00", ["first", "first"], ValueError),
         (None, "1.00", [], ValueError),
         (None, "0", ["first"], ValueError),
+        (None, "0.00004", ["first"], ValueError),
         (str(uuid.uuid4()), "1.00", ["first"], LookupError),
     ],
 )
@@ -463,6 +465,27 @@ def test_a_failed_run_needs_its_error(database, scan):
 
 def test_the_budget_of_a_scan_is_its_findings_times_the_budget_per_finding(database, scan):
     assert scan_budget(database, scan) == 9 * BUDGET_PER_FINDING
+
+
+def test_the_budget_of_a_scan_leaves_out_its_hidden_findings(database, tmp_path, scan):
+    """A finding is hidden with a review carried from an earlier scan, here another one."""
+    earlier = load(database, tmp_path / "earlier")
+    with psycopg.connect(database) as conn:
+        reviewed = conn.execute(
+            "SELECT id FROM findings WHERE scan_id = %s LIMIT 1", (earlier,)
+        ).fetchone()[0]
+        review = conn.execute(
+            "INSERT INTO reviews (finding_id, decision, reviewer) VALUES (%s, 'reject', 'Ali')"
+            " RETURNING id",
+            (reviewed,),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE findings SET hidden = true, carried_review_id = %s"
+            " WHERE id = (SELECT id FROM findings WHERE scan_id = %s LIMIT 1)",
+            (review, scan),
+        )
+
+    assert scan_budget(database, scan) == 8 * BUDGET_PER_FINDING
 
 
 def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_path, scan, models):
@@ -570,6 +593,15 @@ def test_effort_reaches_every_call_and_the_cost_is_written_after_each_item(
     assert len(costs) == ITEMS and costs[0] > 0 and costs == sorted(costs)
 
 
+@pytest.mark.parametrize("budget", ["0", "0.00009", "nan"])
+def test_the_command_refuses_a_budget_below_the_smallest_a_run_records(capsys, budget):
+    """triage_runs keeps 4 decimals, so a smaller budget would be recorded as 0, or more."""
+    with pytest.raises(SystemExit) as stopped:
+        main([str(uuid.uuid4()), "--budget", budget])
+
+    assert stopped.value.code == 2 and "the budget is at least US$0.0001" in capsys.readouterr().err
+
+
 def test_the_command_refuses_a_scan_id_that_is_not_one(capsys):
     with pytest.raises(SystemExit) as stopped:
         main(["not-a-uuid"])
@@ -622,17 +654,78 @@ def test_a_queued_run_and_its_job_are_recorded_together(database, scan, models, 
     assert count == 0
 
 
+def queued_run(database, tmp_path, scan, models):
+    """Records a run with its job and runs it, as the worker does."""
+    queued, _ = queue_triage(database, scan, Decimal("1.00"), models[:1])
+    providers, models_catalog = {"fake": Judge()}, catalog(*models)
+    run_triage(database, queued, data_dir=tmp_path, providers=providers, catalog=models_catalog)
+    return queued
+
+
 def test_a_scan_another_run_is_triaging_is_refused(database, tmp_path, scan, models):
+    """triage_scan() records nothing then, and a queued run fails with the error."""
     with psycopg.connect(database, autocommit=True) as other:
         other.execute("SELECT pg_advisory_lock(hashtextextended(%s, 491))", (scan,))
         with pytest.raises(ScanBusy, match="another triage run"):
             run(database, tmp_path, scan, models[:1])
+        with pytest.raises(ScanBusy, match="another triage run"):
+            queued_run(database, tmp_path, scan, models)
 
     with psycopg.connect(database) as conn:
-        status, error = conn.execute(
+        ((status, error),) = conn.execute(
             "SELECT status, error FROM triage_runs WHERE scan_id = %s", (scan,)
-        ).fetchone()
+        ).fetchall()
     assert status == "failed" and error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_started_during_another_is_refused_and_the_first_goes_on(
+    database, tmp_path, scan, models
+):
+    """The second run, a queued one, finds the lock taken and ends nothing. The first run has
+    no job, so a second run that ended interrupted runs before it took the lock would end it."""
+    refused = []
+
+    def start_another(item, verdict, severity):
+        if not refused:
+            with pytest.raises(ScanBusy):
+                queued_run(database, tmp_path, scan, models)
+            refused.append(item)
+
+    first = run(database, tmp_path, scan, models[:1], progress=start_another)
+
+    assert len(refused) == 1
+    assert first.run.status == row(database, first.run.id)["status"] == "finished"
+    assert len(saved(database, first.run.id)) == ITEMS
+    with psycopg.connect(database) as conn:
+        ((error,),) = conn.execute(
+            "SELECT error FROM triage_runs WHERE scan_id = %s AND id <> %s", (scan, first.run.id)
+        ).fetchall()
+    assert error.startswith("ScanBusy: another triage run")
+
+
+def test_a_run_takes_the_scan_lock_before_it_is_recorded(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """Otherwise a run that started in between would take the lock, end the recorded run as
+    interrupted, since it has no job, and leave it ended."""
+    record, refused, started = run_module.start_run, [], []
+
+    def record_then_start_another(*args):
+        recorded = record(*args)
+        if not started:
+            started.append(recorded)
+            try:
+                run(database, tmp_path, scan, models[:1])
+            except ScanBusy as busy:
+                refused.append(busy)
+        return recorded
+
+    monkeypatch.setattr(run_module, "start_run", record_then_start_another)
+    first = run(database, tmp_path, scan, models[:1])
+
+    assert len(refused) == 1
+    assert row(database, first.run.id)["status"] == "finished"
+    assert len(saved(database, first.run.id)) == ITEMS
 
 
 def test_a_run_ends_the_runs_of_the_scan_whose_process_died(database, tmp_path, scan, models):
@@ -760,3 +853,105 @@ def test_the_command_passes_the_workers_on(database, tmp_path, scan, monkeypatch
 
     assert main([scan, "--workers", "0"]) == 1
     assert "at least one worker, not 0" in capsys.readouterr().err
+
+
+def command(database, tmp_path, monkeypatch, model, provider, *args) -> int:
+    """python -m app.triage with the test's model and fake provider."""
+    monkeypatch.setenv("DATABASE_URL", database)
+    monkeypatch.setenv("SIEVE_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(command_module, "load_catalog", lambda: catalog(model))
+    monkeypatch.setattr(run_module, "providers_from_env", lambda catalog: {"fake": provider})
+    return main([*args, "--model", model])
+
+
+def test_the_command_says_why_it_left_items_and_exits_0_after_a_finished_run(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    assert command(database, tmp_path, monkeypatch, models[0], CutsOffTheCheckOf(), scan) == 0
+
+    out = capsys.readouterr().out
+    assert "1 checked but not saved, left for the next run: 1 without a usable answer, 0" in out
+
+
+def test_the_command_exits_1_after_a_run_that_stopped_at_its_budget(
+    database, tmp_path, scan, models, monkeypatch, capsys
+):
+    costly = Judge(usage=Usage(input_tokens=1000, output_tokens=10000))
+
+    assert (
+        command(database, tmp_path, monkeypatch, models[0], costly, scan, "--budget", "0.10") == 1
+    )
+    assert ": stopped_at_budget," in capsys.readouterr().out
+
+
+class UnsureOfPairs(Judge):
+    """The first model is unsure whether two findings are one issue."""
+
+    def complete(self, request):
+        response = super().complete(request)
+        if request.model.startswith("first") and "first" in data(request):
+            unsure = {"same_issue": "unsure", "reason": "Can't tell."}
+            return replace(response, text=json.dumps(unsure))
+        return response
+
+
+def test_the_llm_step_asks_the_runs_second_model_with_its_effort(
+    database, tmp_path, scan, models, monkeypatch
+):
+    """With every pair unclear, so the fixture asks the LLM step."""
+    monkeypatch.setattr(run_module, "LLMStep", functools.partial(LLMStep, ask_from=0.0))
+    provider = UnsureOfPairs()
+
+    run(database, tmp_path, scan, models, provider=provider, effort="low")
+
+    pairs = [request for request in provider.requests if "first" in data(request)]
+    assert {r.model for r in pairs} == set(models) and {r.effort for r in pairs} == {"low"}
+
+
+def test_a_run_ended_while_it_ran_stays_ended(database, tmp_path, scan, models):
+    """As when a worker that started again marks the run of its interrupted job failed."""
+
+    def end(item, verdict, severity):
+        with psycopg.connect(database) as conn:
+            conn.execute(
+                "UPDATE triage_runs SET status = 'failed', error = 'interrupted',"
+                " finished_at = now() WHERE scan_id = %s",
+                (scan,),
+            )
+
+    result = run(database, tmp_path, scan, models[:1], progress=end)
+
+    ended = row(database, result.run.id)
+    assert (ended["status"], ended["error"]) == ("failed", "interrupted")
+
+
+class Unsure(Judge):
+    """Each model whose name starts with `model` is unsure about every item, in a whole answer,
+    and each model gives each item a severity."""
+
+    def __init__(self, model: str = ""):
+        super().__init__()
+        self.model = model
+
+    def complete(self, request):
+        response = super().complete(request)
+        if VERDICT_PROMPT in request.messages[0].content and request.model.startswith(self.model):
+            unsure = {"verdict": "unsure", "reasoning": "Not enough code.", "cited_lines": []}
+            return replace(response, text=json.dumps(unsure))
+        return response
+
+
+def test_a_models_own_unsure_is_saved(database, tmp_path, scan, models):
+    """Only the check's own unsure, when no model answered, is left for the next run."""
+    result = run(database, tmp_path, scan, models[:1], provider=Unsure())
+
+    rows = saved(database, result.run.id)
+    assert len(rows) == ITEMS and {r["verdict"] for r in rows} == {"unsure"}
+
+
+def test_a_verdict_is_saved_with_the_model_that_gave_it(database, tmp_path, scan, models):
+    """The second model decides the check, and the first model scores the item."""
+    result = run(database, tmp_path, scan, models, provider=Unsure("first"))
+
+    assert {r["model_version"] for r in saved(database, result.run.id)} == {f"{models[1]}-fake"}
+    assert {s.model for s in result.severities.values()} == {f"{models[0]}-fake"}
