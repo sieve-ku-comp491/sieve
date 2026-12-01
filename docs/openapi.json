@@ -482,6 +482,35 @@
         }
       }
     },
+    "/scope": {
+      "get": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "List Scope",
+        "description": "The repositories of the scope file in its order, each with the reason it may be scanned\n(requirement F2). The file is read again on every request, as POST /scans reads it, so the\nlist is what a scan request is checked against.",
+        "operationId": "list_scope_scope_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ScopeRepository"
+                  },
+                  "type": "array",
+                  "title": "Response List Scope Scope Get"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "the scope file can't be loaded"
+          }
+        }
+      }
+    },
     "/findings/{finding_id}": {
       "get": {
         "tags": [
@@ -3449,6 +3478,29 @@
           "status"
         ],
         "title": "ScanStarted"
+      },
+      "ScopeRepository": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "the repository URL, normalized as in the scope check, which POST /scans takes as repo_url",
+            "examples": [
+              "https://github.com/adeyosemanputra/pygoat"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason",
+            "description": "why Sieve may scan it, as the scope file gives it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "reason"
+        ],
+        "title": "ScopeRepository"
       },
       "StartScan": {
         "properties": {

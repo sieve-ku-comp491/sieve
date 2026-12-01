@@ -2,8 +2,10 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import './shell.css'
 import { useApi } from './api.js'
 import FindingDetail from './FindingDetail.jsx'
+import NewScan from './NewScan.jsx'
 import Queue from './Queue.jsx'
 import ReportPreview from './ReportPreview.jsx'
+import ScanProgress from './ScanProgress.jsx'
 import { plural, repoName, when } from './format.js'
 import { Dot, Eyebrow } from './ui.jsx'
 
@@ -11,6 +13,8 @@ import { Dot, Eyebrow } from './ui.jsx'
 // docs/ui-mockups.md. The address after # says what is shown:
 //   #/                         the review queue of the latest scan
 //   #/scans/<id>?status=...    the review queue of one scan, with its filters
+//   #/scans/<id>/progress      the progress of one scan, from the queue to triage
+//   #/scan                     the scan page, which starts a scan
 //   #/findings/<id>            one finding
 //   #/findings/<id>/report     the report preview of a finding
 
@@ -55,7 +59,17 @@ export default function App() {
   const api = health.loading ? 'checking' : health.data?.status === 'ok' ? 'up' : 'down'
   const [page, id, sub] = route.parts
   const onFinding = page === 'findings' && Boolean(id)
-  const view = !onFinding ? 'Review queue' : sub === 'report' ? 'Report preview' : 'Finding'
+  const onNewScan = page === 'scan'
+  const onProgress = page === 'scans' && Boolean(id) && sub === 'progress'
+  const view = onNewScan
+    ? 'Start a scan'
+    : onProgress
+      ? 'Scan progress'
+      : !onFinding
+        ? 'Review queue'
+        : sub === 'report'
+          ? 'Report preview'
+          : 'Finding'
 
   useEffect(() => {
     document.title = `${view} · Sieve`
@@ -66,6 +80,15 @@ export default function App() {
   const scanId = onFinding ? seenScan : (routeScan ?? scans.data?.[0]?.id ?? null)
   const scan = useApi(scanId ? `/scans/${scanId}` : null)
 
+  // A scan started after the list was read, such as from the scan page, isn't
+  // in it yet, so the queue's scan picker reads the list again.
+  const unlisted =
+    Boolean(routeScan) && Boolean(scans.data) && !scans.data.some((item) => item.id === routeScan)
+  const reloadScans = scans.reload
+  useEffect(() => {
+    if (unlisted) reloadScans()
+  }, [unlisted, routeScan, reloadScans])
+
   return (
     <div className="app">
       <header className="top">
@@ -73,6 +96,9 @@ export default function App() {
           Sieve
         </a>
         <ScanCell scan={scan.data} />
+        <a className="top-new" href="#/scan" aria-current={onNewScan ? 'page' : undefined}>
+          New scan
+        </a>
         <label className={`who ${reviewer.trim() ? '' : 'is-empty'}`}>
           <Eyebrow>Researcher</Eyebrow>
           <input
@@ -94,7 +120,11 @@ export default function App() {
       </header>
 
       <main className="page">
-        {onFinding && sub === 'report' ? (
+        {onNewScan ? (
+          <NewScan />
+        ) : onProgress ? (
+          <ScanProgress key={id} scan={scan} scanId={id} />
+        ) : onFinding && sub === 'report' ? (
           <ReportPreview key={id} findingId={id} reviewer={reviewer.trim()} onScan={setSeenScan} />
         ) : onFinding ? (
           <FindingDetail
