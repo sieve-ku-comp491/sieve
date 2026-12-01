@@ -15,8 +15,8 @@ from psycopg.rows import dict_row
 STATES = ("new", "grouped", "triaged", "edited", "approved", "rejected", "reported")
 
 SCAN_COLUMNS = """
-s.id, s.repo_url, s.commit_sha, s.requested_ref, s.status, s.error, s.languages, s.created_at,
-s.started_at, s.finished_at
+s.id, s.repo_url, s.commit_sha, s.requested_ref, s.status, s.error, s.languages, s.plugins,
+s.created_at, s.started_at, s.finished_at
 """
 
 LIST_SCANS = f"""

@@ -13,10 +13,12 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import Settings
 from app.main import create_app
+from app.store.runs import PostgresRunStore
 
 TOKEN = "test-token"
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
 NO_DATABASE = "postgresql://nobody@127.0.0.1:9/nothing?connect_timeout=1"
+PLUGINS = Path(__file__).resolve().parents[2] / "plugins"
 
 
 def scope(tmp_path: Path, text: str | None = None) -> Path:
@@ -29,7 +31,11 @@ def scope(tmp_path: Path, text: str | None = None) -> Path:
 
 def client(scope_file: Path, database_url: str | None = NO_DATABASE) -> TestClient:
     settings = Settings(
-        token=TOKEN, database_url=database_url, data_dir=Path("/data"), scope_file=scope_file
+        token=TOKEN,
+        database_url=database_url,
+        data_dir=Path("/data"),
+        scope_file=scope_file,
+        plugins_dir=PLUGINS,
     )
     return TestClient(
         create_app(settings),
@@ -184,3 +190,32 @@ def test_f2_1_a_refused_scan_leaves_no_scan_and_no_job(database, tmp_path):
     assert response.status_code == 403
     assert count(database, "SELECT count(*) FROM scans") == scans_before
     assert count(database, "SELECT count(*) FROM jobs") == jobs_before
+
+
+@pytest.mark.parametrize(
+    ("plugins", "problem"),
+    [
+        ([], "at least 1 item"),
+        (["semgrep", "nosuch"], "no plug-in named 'nosuch'. The plug-ins are bandit, eslint,"),
+    ],
+)
+def test_an_empty_or_unknown_choice_of_plugins_is_refused_before_anything_is_stored(
+    tmp_path, plugins, problem
+):
+    response = client(scope(tmp_path)).post("/scans", json={"repo_url": PYGOAT, "plugins": plugins})
+    assert response.status_code == 422
+    assert problem in response.text
+
+
+def test_the_chosen_plugins_are_stored_once_each_in_the_order_given(database, tmp_path):
+    test_client = client(scope(tmp_path), database)
+    chosen = test_client.post(
+        "/scans", json={"repo_url": PYGOAT, "plugins": ["semgrep", "bandit", "semgrep"]}
+    )
+    every = test_client.post("/scans", json={"repo_url": PYGOAT})
+    assert (chosen.status_code, every.status_code) == (202, 202), chosen.text
+    store = PostgresRunStore(database)
+    assert store.get_scan(chosen.json()["scan_id"]).plugins == ("semgrep", "bandit")
+    assert store.get_scan(every.json()["scan_id"]).plugins is None
+    scan = test_client.get(f"/scans/{chosen.json()['scan_id']}").json()
+    assert scan["plugins"] == ["semgrep", "bandit"]

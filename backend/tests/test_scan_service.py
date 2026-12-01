@@ -27,6 +27,7 @@ from app.runner import (
     RunStatus,
 )
 from app.scan import CheckoutExporter, ExportError, ScanService, ScopeEntry
+from app.scan.service import PluginChoiceError
 from app.store.runs import ScanRequest
 
 FIXTURE = Path(__file__).parent / "adapter_fixture"
@@ -43,7 +44,7 @@ class MemoryStore(InMemoryRunStore):
         self.scans: dict[str, dict] = {}
         self.findings: dict[str, list] = {}
 
-    def add_scan(self, repo_url: str, commit_sha=None, requested_ref=None) -> str:
+    def add_scan(self, repo_url: str, commit_sha=None, requested_ref=None, plugins=None) -> str:
         scan_id = str(uuid.uuid4())
         self.scans[scan_id] = {
             "repo_url": repo_url,
@@ -52,12 +53,20 @@ class MemoryStore(InMemoryRunStore):
             "status": "queued",
             "error": None,
             "languages": [],
+            "plugins": plugins,
         }
         return scan_id
 
     def get_scan(self, scan_id: str) -> ScanRequest:
         s = self.scans[scan_id]
-        return ScanRequest(scan_id, s["repo_url"], s["commit_sha"], s["requested_ref"], s["status"])
+        return ScanRequest(
+            scan_id,
+            s["repo_url"],
+            s["commit_sha"],
+            s["requested_ref"],
+            s["status"],
+            plugins=s["plugins"],
+        )
 
     def update_scan(self, scan_id, status, *, error=None, languages=None, commit_sha=None):
         scan = self.scans[scan_id]
@@ -177,6 +186,61 @@ def test_a_scan_runs_the_plugins_for_its_languages_and_stores_the_findings(tmp_p
     assert len(store.findings[run.run_id]) == 9
     log = (tmp_path / "data" / run.log_path).read_text(encoding="utf-8")
     assert "adapter semgrep: 9 findings, 0 results dropped" in log
+
+
+def test_a_scan_runs_only_the_chosen_plugins_that_read_its_languages(tmp_path):
+    store = MemoryStore()
+    scan_id = store.add_scan(PYGOAT, requested_ref="HEAD", plugins=("semgrep", "spotbugs"))
+    engine = FakeEngine({SEMGREP.image: FIXTURE / "semgrep-pygoat.sarif"})
+    plugins = [SEMGREP, SPOTBUGS, SECRETS]
+    scans = service(tmp_path, store, FakeExporter(FIXTURE / "pygoat"), engine, plugins)
+
+    assert scans.run_scan(scan_id) == "completed"
+    # SECRETS reads every file but wasn't chosen, and SpotBugs reads no Python.
+    assert [spec.image for spec in engine.specs] == [SEMGREP.image]
+    assert [run.plugin for run in store.runs.values()] == ["semgrep"]
+
+
+def test_a_scan_whose_chosen_plugins_read_none_of_its_languages_fails_naming_them(tmp_path):
+    store = MemoryStore()
+    scan_id = store.add_scan(PYGOAT, requested_ref="HEAD", plugins=("spotbugs",))
+    engine = FakeEngine({})
+    scans = service(tmp_path, store, FakeExporter(FIXTURE / "pygoat"), engine, [SEMGREP, SPOTBUGS])
+
+    assert scans.run_scan(scan_id) == "failed"
+    assert store.scans[scan_id]["error"] == (
+        "none of the chosen plug-ins (spotbugs) reads the languages of the checkout (python)"
+    )
+    assert engine.specs == []
+    assert store.runs == {}
+
+
+class RecordingQueue:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+
+    def create_scan(self, repo_url, commit_sha, requested_ref, plugins=None):
+        self.calls.append((repo_url, commit_sha, requested_ref, plugins))
+        return "scan", "job"
+
+
+def test_a_scan_request_names_each_chosen_plugin_once_or_nothing_is_queued(tmp_path):
+    queue = RecordingQueue()
+    registry = PluginRegistry([SEMGREP, SPOTBUGS])
+    scans = ScanService(scope_file(tmp_path), queue=queue, plugins=registry)
+
+    with pytest.raises(PluginChoiceError, match="no plug-in named 'bandit'"):
+        scans.start_scan(PYGOAT, None, ["semgrep", "bandit"])
+    with pytest.raises(PluginChoiceError, match="at least one"):
+        scans.start_scan(PYGOAT, None, [])
+    assert queue.calls == []
+
+    scans.start_scan(PYGOAT, None, ["spotbugs", "semgrep", "spotbugs"])
+    scans.start_scan(PYGOAT)
+    assert queue.calls == [
+        (PYGOAT, None, "HEAD", ["spotbugs", "semgrep"]),
+        (PYGOAT, None, "HEAD", None),
+    ]
 
 
 def test_failed_runs_make_the_scan_partial_and_the_others_still_run(tmp_path):

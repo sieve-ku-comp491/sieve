@@ -5,13 +5,17 @@ without a job. The worker claims the oldest waiting job with SELECT ... FOR UPDA
 and commits before it starts the work. Payloads hold IDs only.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import psycopg
 from psycopg.types.json import Jsonb
 
-from app.store.runs import INSERT_SCAN
+INSERT_QUEUED_SCAN = """
+INSERT INTO scans (repo_url, commit_sha, requested_ref, plugins) VALUES (%s, %s, %s, %s)
+RETURNING id
+"""
 
 INSERT_JOB = "INSERT INTO jobs (kind, payload) VALUES (%s, %s) RETURNING id"
 
@@ -68,11 +72,19 @@ class PostgresJobQueue:
         self._conninfo = conninfo
 
     def create_scan(
-        self, repo_url: str, commit_sha: str | None, requested_ref: str | None
+        self,
+        repo_url: str,
+        commit_sha: str | None,
+        requested_ref: str | None,
+        plugins: Sequence[str] | None = None,
     ) -> tuple[str, str]:
-        """A queued scan and the job that runs it, in one transaction. Returns both IDs."""
+        """A queued scan and the job that runs it, in one transaction. Returns both IDs.
+        plugins, if given, are the names of the plug-ins the scan asked for."""
+        chosen = list(plugins) if plugins is not None else None
         with psycopg.connect(self._conninfo) as conn:
-            scan_id = conn.execute(INSERT_SCAN, (repo_url, commit_sha, requested_ref)).fetchone()[0]
+            scan_id = conn.execute(
+                INSERT_QUEUED_SCAN, (repo_url, commit_sha, requested_ref, chosen)
+            ).fetchone()[0]
             job = conn.execute(INSERT_JOB, ("scan", Jsonb({"scan_id": str(scan_id)}))).fetchone()
         return str(scan_id), str(job[0])
 
