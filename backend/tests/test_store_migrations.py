@@ -43,7 +43,7 @@ def documented_tables() -> dict[str, dict[str, str]]:
 
 def test_the_er_diagram_is_read():
     tables = documented_tables()
-    assert len(tables) == 16
+    assert len(tables) == 18
     assert tables["locations"]["id"] == "bigint"
     assert tables["scans"]["languages"] == "ARRAY"
 
@@ -59,6 +59,7 @@ def test_every_table_and_column_in_docs_database_md_exists(database):
         actual.setdefault(table, {})[column] = data_type
     actual.pop("schema_migrations")
     actual.pop("finding_states")
+    actual.pop("poc_status")
     assert actual == documented_tables()
 
 

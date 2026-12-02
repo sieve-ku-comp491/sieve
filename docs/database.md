@@ -38,6 +38,10 @@ erDiagram
   reports ||--o{ report_findings : "covers"
   findings ||--o{ report_findings : "covered by"
   reviews |o--o{ report_findings : "approved"
+  reports ||--o{ poc_guides : "has PoC versions"
+  llm_calls |o--o{ poc_guides : "drafted"
+  poc_guides ||--o{ poc_checks : "run in"
+  jobs |o--o{ poc_checks : "ran"
 
   scans {
     uuid id PK
@@ -260,6 +264,35 @@ erDiagram
     uuid finding_id PK
     uuid review_id FK
   }
+  poc_guides {
+    uuid id PK
+    uuid report_id FK
+    int version
+    text source
+    uuid llm_call_id FK
+    text author
+    text target
+    text_array steps
+    jsonb poc
+    text approved_by
+    timestamptz approved_at
+    timestamptz created_at
+  }
+  poc_checks {
+    uuid id PK
+    uuid guide_id FK
+    uuid job_id FK
+    text status
+    text reason
+    text target
+    text target_image
+    text target_image_id
+    text runner_image
+    text runner_image_id
+    text log
+    timestamptz started_at
+    timestamptz finished_at
+  }
   jobs {
     uuid id PK
     text kind
@@ -452,9 +485,9 @@ The queue of background jobs (docs/architecture.md, deployment view). Like `anal
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
 | `id` | uuid | no | primary key, returned by the API when it starts a job |
-| `kind` | text | no | `scan`, `triage` or `report_draft` |
+| `kind` | text | no | `scan`, `triage`, `report_draft`, `poc_guide` or `poc_check` |
 | `status` | text | no | `queued`, `running`, `succeeded` or `failed` |
-| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group. Never image names, paths or flags (docs/architecture.md). |
+| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group, and `{"report_id": "..."}` for a PoC guide or a PoC check (docs/poc.md). Never image names, paths or flags (docs/architecture.md). |
 | `error` | text | yes | why the job failed |
 | `created_at` | timestamptz | no | |
 | `started_at` | timestamptz | yes | |
@@ -666,6 +699,44 @@ The findings a report covers. For a group, these are the members whose latest re
 
 `(report_id, finding_id)` is the primary key.
 
+### poc_guides
+
+Every version of a report's PoC guide (docs/poc.md, requirement S1), like `report_texts`: the PoC service writes a version from the LLM's draft or from the reviewer's hand, and a person approves a version before its PoC runs in the sandbox or goes into the export. A new version has no approval.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key |
+| `report_id` | uuid | no | references `reports` |
+| `version` | integer | no | 1, 2, 3 and so on. `(report_id, version)` is unique, and the highest version is the current guide. |
+| `source` | text | no | `llm_draft` or `reviewer_edit` |
+| `llm_call_id` | uuid | yes | the call that drafted it, references `llm_calls`. Set exactly when `source` is `llm_draft`. |
+| `author` | text | yes | the reviewer who wrote it. Set exactly when `source` is `reviewer_edit`. |
+| `target` | text | no | the name of the local copy in `backend/app/poc/targets.toml` that the PoC runs against |
+| `steps` | text[] | no | the steps a person follows, at least one |
+| `poc` | jsonb | no | the PoC the sandbox runs: `requests` and `success` (docs/poc.md) |
+| `approved_by` | text | yes | who approved this version |
+| `approved_at` | timestamptz | yes | when. Set together with `approved_by`. |
+| `created_at` | timestamptz | no | |
+
+### poc_checks
+
+Every run of a guide's PoC in the sandbox. A row is written when the run ends, and the job says whether one is waiting or running.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key, also in the names of the run's Docker network and containers |
+| `guide_id` | uuid | no | the version that ran, references `poc_guides` |
+| `job_id` | uuid | yes | the `poc_check` job, references `jobs`. Empty for a check run from the command line. |
+| `status` | text | no | `verified`, `not_verified`, or `error` when the PoC couldn't run to its end, such as a missing image or a target that didn't start |
+| `reason` | text | no | why, such as the marker the last answer contained |
+| `target` | text | no | the local copy's name in `targets.toml` |
+| `target_image`, `target_image_id` | text | no, yes | the image as `targets.toml` names it, and the ID of the local image that ran |
+| `runner_image`, `runner_image_id` | text | no, yes | the same for the PoC container's image |
+| `log` | text | no | the PoC container's output, then the last 100 lines of the target's |
+| `started_at`, `finished_at` | timestamptz | no | |
+
+The view `poc_status` gives each finding of `report_findings` the latest check of its report's latest guide, with `status` and `finished_at`. A finding with no row there is not checked. The review queue and the finding detail read it.
+
 ### Times
 
 `verdicts`, `finding_edits`, `reviews` and `report_texts` default `created_at` to `clock_timestamp()` instead of `now()`. `now()` is the start of the transaction, so two decisions on one finding in one transaction would get the same time, and "the latest" would be undefined.
@@ -699,3 +770,4 @@ Besides the primary keys and the unique constraints above:
 | `reports` | `(finding_id)` | the report of a finding |
 | `reports` | `(group_id)` | the report of a group |
 | `report_findings` | `(finding_id)` | whether a finding has been reported |
+| `poc_checks` | `(guide_id, finished_at)` | the latest check of a PoC guide |
