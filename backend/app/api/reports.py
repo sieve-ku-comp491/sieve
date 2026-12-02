@@ -24,6 +24,9 @@ from app.api.models import (
     TextApprovalIn,
 )
 from app.api.security import json_from_the_ui
+from app.poc.postgres import PostgresPocStore
+from app.poc.service import PocService
+from app.poc.targets import load_targets
 from app.reports import (
     MarkdownFormat,
     NotApproved,
@@ -51,7 +54,9 @@ class Reports:
         if not settings.database_url:
             raise HTTPException(503, "DATABASE_URL is not set")
         store = PostgresReportStore(settings.database_url, data_dir=settings.data_dir)
-        self.service = ReportService(store, None, settings.exports_dir)
+        # The approved PoC guide goes into the preview and the export (docs/poc.md).
+        self.pocs = PocService(PostgresPocStore(settings.database_url), store, load_targets())
+        self.service = ReportService(store, None, settings.exports_dir, proofs=self.pocs.proof)
         self.jobs = ReportJobs(settings.database_url)
         self.store = store
 
@@ -64,7 +69,8 @@ class Reports:
             refusals = self.service.export_check(report_id)
         except ReportError as error:
             refusals = _reasons(error)
-        report = Report.of(report_id, stored.finding_ids, current, stored.status)
+        proof = self.pocs.proof(report_id)
+        report = Report.of(report_id, stored.finding_ids, current, stored.status, proof=proof)
         return {
             "id": report_id,
             "finding_ids": list(stored.finding_ids),

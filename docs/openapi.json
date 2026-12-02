@@ -1030,6 +1030,237 @@
           }
         }
       }
+    },
+    "/reports/{report_id}/poc": {
+      "get": {
+        "tags": [
+          "poc"
+        ],
+        "summary": "Get Poc",
+        "description": "The report's PoC guide with every version, every check, the local copy it runs against,\nand the latest jobs.",
+        "operationId": "get_poc_reports__report_id__poc_get",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PocOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such report"
+          },
+          "409": {
+            "description": "no local copy runs the code, the guide is missing or not approved, or a newer version was saved, with why in detail"
+          },
+          "422": {
+            "description": "the steps or the PoC break the rules, with what is wrong in detail"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "poc"
+        ],
+        "summary": "Draft Poc",
+        "description": "Queues a new version of the guide from the model. Send an empty JSON object. Refused with\n409 when no local copy of the target runs the report's code.",
+        "operationId": "draft_poc_reports__report_id__poc_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PocQueued"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such report"
+          },
+          "409": {
+            "description": "no local copy runs the code, the guide is missing or not approved, or a newer version was saved, with why in detail"
+          },
+          "422": {
+            "description": "the steps or the PoC break the rules, with what is wrong in detail"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "poc"
+        ],
+        "summary": "Edit Poc",
+        "description": "Saves the reviewer's steps and PoC as the next version, which needs an approval before\nit runs.",
+        "operationId": "edit_poc_reports__report_id__poc_patch",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PocEditIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PocOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such report"
+          },
+          "409": {
+            "description": "no local copy runs the code, the guide is missing or not approved, or a newer version was saved, with why in detail"
+          },
+          "422": {
+            "description": "the steps or the PoC break the rules, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}/poc/approve": {
+      "post": {
+        "tags": [
+          "poc"
+        ],
+        "summary": "Approve Poc",
+        "description": "A person's approval of one version of the guide, which has to be the latest.",
+        "operationId": "approve_poc_reports__report_id__poc_approve_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PocApprovalIn"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PocOut"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such report"
+          },
+          "409": {
+            "description": "no local copy runs the code, the guide is missing or not approved, or a newer version was saved, with why in detail"
+          },
+          "422": {
+            "description": "the steps or the PoC break the rules, with what is wrong in detail"
+          }
+        }
+      }
+    },
+    "/reports/{report_id}/poc/check": {
+      "post": {
+        "tags": [
+          "poc"
+        ],
+        "summary": "Check Poc",
+        "description": "Queues a run of the approved guide's PoC in the sandbox. Send an empty JSON object.\nRefused with 409 when there is no guide, the latest version isn't approved, or no local copy\nruns the report's code.",
+        "operationId": "check_poc_reports__report_id__poc_check_post",
+        "parameters": [
+          {
+            "name": "report_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Report Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PocQueued"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such report"
+          },
+          "409": {
+            "description": "no local copy runs the code, the guide is missing or not approved, or a newer version was saved, with why in detail"
+          },
+          "422": {
+            "description": "the steps or the PoC break the rules, with what is wrong in detail"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1836,6 +2067,23 @@
                 "type": "null"
               }
             ]
+          },
+          "poc_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "not_verified",
+                  "error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poc Status",
+            "description": "the result of the latest sandbox check of the PoC guide of the finding's report (docs/poc.md): verified, not_verified, or error when the PoC couldn't run. Null when the report's latest guide has no check, or there is no guide."
           }
         },
         "type": "object",
@@ -2213,6 +2461,23 @@
             ],
             "title": "Group States",
             "description": "the number of those members in each state. Null when it has no group."
+          },
+          "poc_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "not_verified",
+                  "error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Poc Status",
+            "description": "the result of the latest sandbox check of the PoC guide of the finding's report (docs/poc.md): verified, not_verified, or error when the PoC couldn't run. Null when the report's latest guide has no check, or there is no guide."
           }
         },
         "type": "object",
@@ -2668,6 +2933,461 @@
           "languages"
         ],
         "title": "PluginInfo"
+      },
+      "PocApprovalIn": {
+        "properties": {
+          "approver": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Approver"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Version",
+            "description": "the version the reviewer read"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "approver",
+          "version"
+        ],
+        "title": "PocApprovalIn"
+      },
+      "PocCheckOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "guide_version": {
+            "type": "integer",
+            "title": "Guide Version"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "not_verified",
+              "error"
+            ],
+            "title": "Status"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "target_image": {
+            "type": "string",
+            "title": "Target Image"
+          },
+          "target_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Image Id"
+          },
+          "runner_image": {
+            "type": "string",
+            "title": "Runner Image"
+          },
+          "runner_image_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Runner Image Id"
+          },
+          "log": {
+            "type": "string",
+            "title": "Log"
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Started At"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "guide_version",
+          "status",
+          "reason",
+          "target",
+          "target_image",
+          "target_image_id",
+          "runner_image",
+          "runner_image_id",
+          "log",
+          "started_at",
+          "finished_at"
+        ],
+        "title": "PocCheckOut",
+        "description": "One run of a guide's PoC in the sandbox."
+      },
+      "PocEditIn": {
+        "properties": {
+          "editor": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Editor"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Version",
+            "description": "the version the reviewer changed, 0 for none"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "minItems": 1,
+            "title": "Steps"
+          },
+          "poc": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Poc"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "editor",
+          "version",
+          "steps",
+          "poc"
+        ],
+        "title": "PocEditIn",
+        "description": "A guide written or changed by hand, saved as the next version."
+      },
+      "PocGuideOut": {
+        "properties": {
+          "version": {
+            "type": "integer",
+            "title": "Version"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "llm_draft",
+              "reviewer_edit"
+            ],
+            "title": "Source"
+          },
+          "llm_call_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Llm Call Id"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "poc": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Poc",
+            "description": "requests and success, as docs/poc.md describes"
+          },
+          "approved_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved By"
+          },
+          "approved_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "version",
+          "source",
+          "llm_call_id",
+          "author",
+          "target",
+          "steps",
+          "poc",
+          "approved_by",
+          "approved_at",
+          "created_at"
+        ],
+        "title": "PocGuideOut",
+        "description": "One version of a report's PoC guide."
+      },
+      "PocJobOut": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "succeeded",
+              "failed"
+            ],
+            "title": "Status"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "why a failed job stopped, such as the budget"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "error"
+        ],
+        "title": "PocJobOut",
+        "description": "The latest job that drafts a PoC guide, or runs its check, for the report."
+      },
+      "PocOut": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Report Id"
+          },
+          "target": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PocTargetOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "null when no local copy runs the code"
+          },
+          "target_problem": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Problem",
+            "description": "why there is no target, else null"
+          },
+          "guide": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PocGuideOut"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the current version, null before a guide"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/PocGuideOut"
+            },
+            "type": "array",
+            "title": "Versions",
+            "description": "every version, oldest first"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/PocCheckOut"
+            },
+            "type": "array",
+            "title": "Checks",
+            "description": "every check, newest first"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "verified",
+                  "not_verified",
+                  "error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status",
+            "description": "the latest check of the current version, null when it has none"
+          },
+          "guide_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PocJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "check_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PocJobOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "target",
+          "target_problem",
+          "guide",
+          "versions",
+          "checks",
+          "status",
+          "guide_job",
+          "check_job"
+        ],
+        "title": "PocOut"
+      },
+      "PocQueued": {
+        "properties": {
+          "report_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Report Id"
+          },
+          "job": {
+            "$ref": "#/components/schemas/PocJobOut"
+          }
+        },
+        "type": "object",
+        "required": [
+          "report_id",
+          "job"
+        ],
+        "title": "PocQueued"
+      },
+      "PocTargetOut": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "image": {
+            "type": "string",
+            "title": "Image"
+          },
+          "commit": {
+            "type": "string",
+            "title": "Commit"
+          },
+          "base_url": {
+            "type": "string",
+            "title": "Base Url",
+            "description": "where the PoC container reaches it in the sandbox"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "image",
+          "commit",
+          "base_url"
+        ],
+        "title": "PocTargetOut",
+        "description": "The local copy of the target that the report's PoC runs against (docs/poc.md)."
       },
       "ReportEditIn": {
         "properties": {
