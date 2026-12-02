@@ -1,0 +1,77 @@
+{
+  "count": 4,
+  "next": null,
+  "previous": null,
+  "results": [
+    {
+      "id": 4465,
+      "test": 9,
+      "title": "Avoiding SQL String Concatenation: Untrusted Input Concatenated With Raw SQL Query Can Result in SQL Injection. Data Replacement or Data Binding [...]",
+      "cwe": 89,
+      "line": 5,
+      "file_path": "/src/data/static/codefixes/dbSchemaChallenge_1.ts",
+      "vuln_id_from_tool": "javascript.sequelize.security.audit.sequelize-raw-query",
+      "unique_id_from_tool": null,
+      "hash_code": "b9fbb78f3f8abd343f098128fd8c2f98d5582960fa407b8c357862a76deeec0c",
+      "duplicate": false,
+      "duplicate_finding": null,
+      "tags": [
+        "CWE-89:_Improper_Neutralization_of_Special_Elements_used_in_an_SQL_Command_(_SQL_Injection_)",
+        "LOW_CONFIDENCE",
+        "OWASP-A01:2017_-_Injection",
+        "OWASP-A03:2021_-_Injection",
+        "OWASP-A05:2025_-_Injection",
+        "security",
+        "sieve-5e0f73d8-046b-4b00-9d6b-b60301d6db50"
+      ]
+    },
+    {
+      "id": 4626,
+      "test": 10,
+      "title": "Generic Object Injection Sink",
+      "cwe": 0,
+      "line": 2,
+      "file_path": "file:///src/frontend/src/assets/private/dat.gui.min.js",
+      "vuln_id_from_tool": "security/detect-object-injection",
+      "unique_id_from_tool": null,
+      "hash_code": "f2f34c8c45a625f25701446c41c8763d51bfa605d1573c3ec1c33d53d00ec05a",
+      "duplicate": false,
+      "duplicate_finding": null,
+      "tags": [
+        "sieve-0639d499-b0af-49f0-b9d6-77453513d0db"
+      ]
+    },
+    {
+      "id": 4627,
+      "test": 10,
+      "title": "Generic Object Injection Sink",
+      "cwe": 0,
+      "line": 2,
+      "file_path": "file:///src/frontend/src/assets/private/dat.gui.min.js",
+      "vuln_id_from_tool": "security/detect-object-injection",
+      "unique_id_from_tool": null,
+      "hash_code": "f2f34c8c45a625f25701446c41c8763d51bfa605d1573c3ec1c33d53d00ec05a",
+      "duplicate": true,
+      "duplicate_finding": 4626,
+      "tags": [
+        "sieve-f7fbba6b-ddab-4131-b8dd-c72bfa81c311"
+      ]
+    },
+    {
+      "id": 4629,
+      "test": 10,
+      "title": "Generic Object Injection Sink",
+      "cwe": 0,
+      "line": 2,
+      "file_path": "file:///src/frontend/src/assets/private/dat.gui.min.js",
+      "vuln_id_from_tool": "security/detect-object-injection",
+      "unique_id_from_tool": null,
+      "hash_code": "f2f34c8c45a625f25701446c41c8763d51bfa605d1573c3ec1c33d53d00ec05a",
+      "duplicate": true,
+      "duplicate_finding": 4626,
+      "tags": [
+        "sieve-d973627d-40b7-4b4d-bd9d-31fc30b68677"
+      ]
+    }
+  ]
+}

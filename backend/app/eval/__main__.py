@@ -9,6 +9,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.eval import (
+    defectdojo,
     duplicates,
     expected,
     findings,
@@ -96,6 +97,21 @@ def main(argv: list[str] | None = None) -> int:
     regroup_run.add_argument(
         "--dir", type=Path, help="the folder to write to, default eval-data/grouping/<model>"
     )
+
+    dojo = commands.add_parser("defectdojo", help="DefectDojo's deduplication of the labeled scans")
+    dojo_steps = dojo.add_subparsers(dest="step", required=True)
+    tag = dojo_steps.add_parser(
+        "tag", help="copy a plug-in run's SARIF file with each result's finding ID as a tag"
+    )
+    tag.add_argument("sarif", type=Path)
+    tag.add_argument("--run-id", required=True, help="the plug-in run, read from DATABASE_URL")
+    tag.add_argument("--out", type=Path, required=True)
+    dojo_groups = dojo_steps.add_parser(
+        "groups", help="a product's duplicates as groups, with the API token in DD_API_TOKEN"
+    )
+    dojo_groups.add_argument("--url", required=True, help="DefectDojo, such as http://localhost")
+    dojo_groups.add_argument("--product", required=True)
+    dojo_groups.add_argument("--out", type=Path, required=True)
 
     pick = commands.add_parser("draw", help="draw the findings of a labeled sample from a scan")
     pick.add_argument("--findings", type=Path, required=True, help="the scan's findings as JSON")
@@ -330,6 +346,29 @@ def _grouping_clients(model: str):
     return lambda budget, log: LLMClient(providers, catalog, Budget(budget), log, cache)
 
 
+def run_defectdojo(args: argparse.Namespace) -> int:
+    variable = "DATABASE_URL" if args.step == "tag" else "DD_API_TOKEN"
+    secret = os.environ.get(variable)
+    if not secret:
+        print(f"{variable} is not set", file=sys.stderr)
+        return 2
+    try:
+        if args.step == "tag":
+            sarif = json.loads(args.sarif.read_text(encoding="utf-8"))
+            count = defectdojo.tag_sarif(sarif, defectdojo.read_raw(secret, args.run_id))
+            args.out.write_text(json.dumps(sarif), encoding="utf-8")
+            print(f"{count} results tagged in {args.out}")
+            return 0
+        found = defectdojo.groups(defectdojo.fetch_findings(args.url, secret, args.product))
+    except defectdojo.DefectDojoError as error:
+        print(error, file=sys.stderr)
+        return 1
+    defectdojo.write_groups(found, args.out)
+    grouped = sum(1 for group in found.values() if group)
+    print(f"{len(found)} findings, {grouped} of them in groups, in {args.out}")
+    return 0
+
+
 def run_draw(args: argparse.Namespace) -> int:
     every, manifest = labeled_sample.read_scan(args.findings, args.manifest)
     chosen = labeled_sample.draw(every, args.tool, args.size, random.Random(args.seed))
@@ -510,6 +549,7 @@ COMMANDS = {
     "findings": run_findings,
     "duplicates": run_duplicates,
     "grouping": run_grouping,
+    "defectdojo": run_defectdojo,
     "draw": run_draw,
     "cves": run_cves,
     "metrics": run_metrics,
