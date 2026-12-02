@@ -502,3 +502,42 @@ pre + .r-line {
     padding-left: 0;
   }
 }
+
+/* The proof of concept of the report (PocPanel.jsx, docs/poc.md): the steps of
+   its guide as rows of the export check, then the guide and the log of the
+   latest sandbox check in sections that open on request. */
+.poc-say {
+  padding: var(--sp-4) var(--pad);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t3);
+  overflow-wrap: anywhere;
+}
+
+.poc-err {
+  background: var(--err-band);
+  color: var(--torch-ink);
+}
+
+.poc-steps {
+  display: grid;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--pad) 0 calc(var(--pad) + 2ch);
+  font-size: var(--fs-small);
+  line-height: var(--lh-small);
+  color: var(--t2);
+}
+
+.poc-code {
+  max-height: 360px;
+  margin: var(--sp-4) var(--pad) var(--sp-6);
+  padding: var(--sp-4);
+  overflow: auto;
+  background: var(--well);
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  line-height: var(--lh-small);
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
