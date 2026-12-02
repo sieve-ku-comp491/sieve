@@ -18,7 +18,7 @@ flowchart TB
 
   subgraph services [Back end services]
     scan[Scan service]
-    triage[Triage agent]
+    triage["Triage stage: grouping, false-positive check, severity"]
     report[Report service]
     platform[Platform module]
     poc[PoC check]
@@ -35,10 +35,14 @@ flowchart TB
     h1[HackerOne API]
   end
 
-  clients -->|REST| api
+  web -->|REST| api
+  cli -->|REST| api
+  harness -->|Python calls| services
+  harness -->|SQL| db
   api -->|Python calls| services
   api -->|SQL| db
   services -->|SQL| db
+  scan -->|"scan ends: triage job"| triage
   scan -->|plug-in contract| analyzers
   triage -->|provider interface| provider
   report -->|provider interface| provider
@@ -53,22 +57,32 @@ flowchart TB
 
 | Component | What it does | Interfaces | Task |
 |---|---|---|---|
-| Review web app | Shows the review queue and each finding with the AI's verdict, reasoning and cited code. A person approves, rejects or edits each finding and previews its report. | REST | T5.1 |
-| Command-line interface | Starts a scan of a repository and lists its findings. | REST | T2.4 |
-| Evaluation harness | Runs the benchmarks and computes the metrics. | REST | T6.1 |
-| REST API | One API for all three clients. FastAPI generates its OpenAPI specification. It refuses to export a report for a finding that is not approved. | REST, Python calls, SQL | T2.3 |
-| Scan service | Checks the scope file, runs one container per analyzer, converts each SARIF file to our finding format with that tool's adapter, and stores the findings. | plug-in contract, SQL | T2.1, T2.2 |
-| Triage agent | Groups duplicates, checks each finding for false positives and scores its severity. | triage API (docs/interfaces.md), provider interface, SQL | T3.2 to T3.4 |
-| Report service | Writes reports for approved findings and exports them as Markdown. | report schema (docs/interfaces.md), provider interface, SQL | T4.1 |
+| Review web app | The scan page lists the repositories of the scope file (`GET /scope`) and the analyzers (`GET /plugins`), and starts a scan of one repository with the ticked analyzers (`POST /scans`). The progress page follows the scan and its triage run (`GET /scans/{id}`). The review queue and the finding detail show each finding with the AI's verdict, reasoning, cited code and CVSS score. A person approves, rejects or edits each finding, and drafts, edits, approves and exports its report on the report preview. | REST | T5.1, T5.2 |
+| Command-line interface | Starts a scan of a repository in the scope file, follows it until it ends, and lists its findings (`python -m app.cli`). | REST | T2.4 |
+| Evaluation harness | Fetches the datasets, makes the neutral Benchmark copies and computes the metrics (`python -m app.eval`). Its runs store SARIF files with `python -m app.store load-sarif` and triage them with `python -m app.triage`, which call the back end's modules and the findings store directly, not through the REST API. | Python calls, SQL | T6.1 |
+| REST API | One API for the web app and the CLI, listed in docs/interfaces.md, REST API. FastAPI generates its OpenAPI specification. It checks the scope file before a scan is queued, and refuses to export a report for a finding that is not approved. | REST, Python calls, SQL | T2.3 |
+| Scan service | Checks the scope file and the chosen analyzers and queues the scan. In the worker, it exports the commit, runs one container per analyzer, converts each SARIF file to our finding format with that tool's adapter, and stores the findings. | plug-in contract, SQL | T2.1, T2.2 |
+| Triage stage | One triage run per scan, in one budget: groups duplicates, checks each finding or group for false positives and scores its severity, and saves each verdict with its severity (#94). The worker queues the run when the scan ends. | triage API (docs/interfaces.md), provider interface, SQL | T3.2 to T3.4 |
+| Report service | Drafts reports for approved findings in worker jobs, keeps every version of the text, and exports approved text as Markdown. | report schema (docs/interfaces.md), provider interface, SQL | T4.1 |
 | Provider interface | The only way to reach an LLM. It renders prompt templates, answers repeated requests from the cache, tracks cost, enforces the run's budget and logs every call. | provider interface (docs/class-diagrams.md), HTTPS | T3.1 |
-| Findings store | PostgreSQL tables for scans, findings, locations, duplicate groups, verdicts, reviews, reports and LLM calls. | SQL (docs/database.md) | T2.3 |
+| Findings store | PostgreSQL tables for scans, analyzer runs, findings, locations, duplicate groups, triage runs, verdicts, finding edits, reviews, reports, LLM calls and the job queue. | SQL (docs/database.md) | T2.3 |
 | Analyzer containers | One container per analyzer, with no network access except the build step of the Java plug-in. | plug-in contract | T2.1 |
 | Platform module (stretch) | Imports a program's scope through the HackerOne Hacker API, and submits reports only to a mock server. | HTTPS, HTTP | T5.3, T5.4 |
 | PoC check (stretch) | Runs a PoC against a local Docker copy of the target and marks the finding as verified. | Docker | T4.3 |
 
-The REST API and the services are modules of one Python back end (proposal, Table 2), so they call each other directly. Scans and triage runs take minutes, so the API starts them as background jobs and returns right away, and the clients read each job's status. The deployment view shows where these jobs run.
+The REST API and the services are modules of one Python back end (proposal, Table 2), so they call each other directly. Scans, triage runs and report drafts take minutes, so they run as background jobs in the worker, and the clients read their status. The deployment view shows where these jobs run.
 
-Only two kinds of data leave the researcher's machine: requests to the hosted LLM APIs, which all go through the provider interface, and, as a stretch goal, requests to the HackerOne API. Analyzer containers have no network access. The data flow diagram (docs/data-flow.md) lists exactly what each request contains.
+A scan started from the web app goes through these steps, all inside Sieve:
+
+1. The scan page reads `GET /scope` and `GET /plugins`. Both read the scope file and the plug-in manifests again on every request, so they list what a scan request is checked against.
+2. `POST /scans` takes the repository URL, an optional commit and the ticked analyzers. The scan service checks the URL against the scope file and the analyzers against the manifests, and only then records the scan and its `scan` job in one transaction. The answer is 202 with the scan's ID, and the page moves to the progress page.
+3. The worker takes the job, checks the scope file again, clones and exports the commit, and runs the chosen plug-ins that read the checkout's languages, at most two at a time.
+4. When the scan ends as `completed` or `partial` with findings, the worker records its triage run and the run's `triage` job, with a budget of US$0.02 for each finding that isn't hidden. The triage job groups the scan, then checks and scores each item.
+5. The progress page reads `GET /scans/{id}` every 2 seconds while the scan or its triage run is still going, and offers the review queue once the scan has findings. The queue shows each verdict as soon as the triage run saves it.
+
+The CLI starts a scan through the same `POST /scans`, without `plugins`, so the scan runs every plug-in for the checkout's languages.
+
+Besides the clone of the scanned repository and the Java build's requests to Maven Central, only two kinds of data leave the researcher's machine: requests to the hosted LLM APIs, which all go through the provider interface, and, as a stretch goal, requests to the HackerOne API. Analyzer containers have no network access. The evaluation harness also downloads its datasets and looks up CVEs in the NVD. The data flow diagram (docs/data-flow.md) lists exactly what each request contains.
 
 ## Deployment view
 
