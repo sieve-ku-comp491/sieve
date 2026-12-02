@@ -4,6 +4,7 @@ Markdown is the core format. A platform format, such as HackerOne's, is one more
 needs no change to the report service (requirement N5, test 4; docs/class-diagrams.md).
 """
 
+import re
 from typing import Protocol
 
 from app.reports.models import Location, Report
@@ -46,6 +47,7 @@ class MarkdownFormat:
                 for number, step in enumerate(report.steps_to_reproduce, 1)
             ),
             "",
+            *_proof(report),
             "## Fix",
             "",
             report.fix.strip(),
@@ -66,6 +68,31 @@ def _where(location: Location) -> str:
     if location.start_line == location.end_line:
         return f"{_line(location.file)}, line {location.start_line}"
     return f"{_line(location.file)}, lines {location.start_line} to {location.end_line}"
+
+
+def _proof(report: Report) -> list[str]:
+    """The approved PoC guide, when the report has one (docs/poc.md): its steps, how its latest
+    check ended, and the PoC in a fence longer than any run of backticks in it."""
+    proof = report.proof
+    if proof is None:
+        return []
+    fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", proof.poc)), default=0) + 1)
+    return [
+        "## Proof of concept",
+        "",
+        f"These steps reproduce the issue on a local copy of {_line(proof.target)}.",
+        "",
+        *(f"{number}. {_indent(step)}" for number, step in enumerate(proof.steps, 1)),
+        "",
+        *([_line(proof.checked), ""] if proof.checked else []),
+        "The same steps as HTTP requests, where {{nonce}} is a random text for each run and the "
+        "last answer contains success.body_contains when the issue is there:",
+        "",
+        f"{fence}json",
+        proof.poc.strip(),
+        fence,
+        "",
+    ]
 
 
 def _line(text: str) -> str:
