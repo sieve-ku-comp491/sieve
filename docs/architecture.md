@@ -64,7 +64,7 @@ flowchart TB
 | Findings store | PostgreSQL tables for scans, findings, locations, duplicate groups, verdicts, reviews, reports and LLM calls. | SQL (docs/database.md) | T2.3 |
 | Analyzer containers | One container per analyzer, with no network access except the build step of the Java plug-in. | plug-in contract | T2.1 |
 | Platform module (stretch) | Imports a program's scope through the HackerOne Hacker API, and submits reports only to a mock server. | HTTPS, HTTP | T5.3, T5.4 |
-| PoC check (stretch) | Runs a PoC against a local Docker copy of the target and marks the finding as verified. | Docker | T4.3 |
+| PoC check (stretch) | Writes a PoC guide for an approved finding's report, runs its PoC against a local Docker copy of the target on a network of its own, and marks the finding as verified or not (docs/poc.md). | provider interface, Docker, SQL | T4.3 |
 
 The REST API and the services are modules of one Python back end (proposal, Table 2), so they call each other directly. Scans and triage runs take minutes, so the API starts them as background jobs and returns right away, and the clients read each job's status. The deployment view shows where these jobs run.
 
@@ -136,7 +136,7 @@ The `pgdata` volume, the Maven cache volumes, the scope file and the `./exports`
 |---|---|---|---|---|
 | `web` | the React app, built at image build time and served by nginx. nginx forwards `/api` to `api` and adds the API token. It answers only requests whose `Host` is `localhost` or `127.0.0.1`. | 8080, bound to 127.0.0.1 | `frontend` | the API token from `.env` |
 | `api` | the FastAPI back end: the REST API, the scope check, the review workflow and the Markdown export. It reads and writes the database, puts long tasks in the job queue, and reads checkouts to show cited code on the review screen. | 8000, bound to 127.0.0.1 | `frontend`, `backend` | `./exports` on the host, the scope file and `sieve-data` read-only, and the API token from `.env` |
-| `worker` | the same image as `api`, started with a different command. It takes jobs from the queue and runs scans, triage runs and report drafts. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the scope file read-only, and the LLM API keys from `.env` |
+| `worker` | the same image as `api`, started with a different command. It takes jobs from the queue and runs scans, triage runs, report drafts, PoC guides and PoC checks. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the scope file read-only, and the LLM API keys from `.env` |
 | `maven-proxy` | Squid, a forward proxy that allows only tunnels to `repo.maven.apache.org`, Maven Central's host name, for the Java build step (docs/interfaces.md). Built from `maven-proxy/`. | none | `sieve-build`, `egress` | none |
 | `db` | PostgreSQL. The version is pinned in T1.3. | none | `backend` | `pgdata` |
 | `mock-platform` (stretch) | the mock submission server (T5.4), started only with the `stretch` Compose profile | none | `backend` | none |
@@ -171,6 +171,7 @@ Scans and triage runs take minutes, so the API only records a job and returns it
 | `egress` | `worker`, `maven-proxy` | yes | clones of public repositories, calls to the LLM APIs, and Maven downloads through the proxy |
 | `sieve-build` | `maven-proxy`, and one build container at a time | no (`internal: true`, and no host address on the bridge) | the build container can reach only the proxy. `test_runner_docker.py` checks that it reaches neither the internet nor the host through a gateway address, on Docker Desktop and on Linux in CI. |
 | none | every analyzer container | no | `--network none` (docs/interfaces.md) |
+| `sieve-poc-<check>` | the target and the PoC container of one PoC check | no (`internal: true`, and no host address on the bridge) | the PoC reaches only the local copy of the target. The worker creates it for each check, checks that it is internal and holds only the target, and removes it afterwards (docs/poc.md). |
 
 `sieve-build` gets the fixed name `sieve-build` with Compose's `name:` key, so the worker can attach build containers to it.
 
@@ -213,5 +214,5 @@ The trade-off: access to the Docker socket is the same as root access on the hos
 - The worker has no ports, so nothing can connect to it.
 - The worker never runs code from the scanned repository. It does read the checkout: the adapters read the flagged lines, and the triage agent reads code for its prompts. The export contains no symbolic links (docs/interfaces.md), and every read goes through one checkout reader that refuses any path that leaves the checkout.
 - Cloning can't run code from the repository either. Git doesn't run hooks from a cloned repository, the worker clones without submodules, and the worker image pins a Git release that fixes the known clone-time attacks through submodules (CVE-2024-32002, CVE-2025-48384): 2.50.1 or later, or a maintenance release with the same fixes. The image has Debian 13's Git 2.47.3, released together with 2.50.1, because Debian 13 has no newer Git package.
-- The worker starts only images named in plug-in manifests, with the flags fixed in the runner's code. Requests from the API pass only IDs, never image names, paths or flags. A scan that chooses its analyzers stores their plug-in names, which the API checks against the manifests, and the worker runs only manifests of its own whose names are on that list.
+- The worker starts only images named in plug-in manifests, with the flags fixed in the runner's code, and for a PoC check the images of `backend/app/poc/targets.toml` and the PoC image fixed in `app/poc/sandbox.py`. A PoC is data, a list of HTTP requests to paths on the target, never code that the worker runs. Requests from the API pass only IDs, never image names, paths or flags. A scan that chooses its analyzers stores their plug-in names, which the API checks against the manifests, and the worker runs only manifests of its own whose names are on that list.
 - Sieve runs on the researcher's own machine, listens only on 127.0.0.1, and its API requires a token.
