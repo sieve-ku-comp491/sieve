@@ -1,13 +1,15 @@
 """The worker: takes jobs from the queue and runs them (docs/architecture.md, "Background jobs").
 
 python -m app.worker runs until it is stopped. It handles scan jobs, triage jobs, which run
-a triage run that app.triage.run.queue_triage() recorded, and report_draft jobs, which the API
-queues through app.reports.jobs. When a scan job ends with the scan completed or partial, the
+a triage run that app.triage.run.queue_triage() recorded, report_draft jobs, which the API
+queues through app.reports.jobs, and poc_guide and poc_check jobs, which it queues through
+app.poc.jobs (docs/poc.md). When a scan job ends with the scan completed or partial, the
 worker queues the scan's triage run, with a budget of US$0.02 for each finding that isn't hidden
 (requirement N1), so a scan goes on to triage without a step outside Sieve (T5.2). Sieve runs
 exactly one worker. When it starts, every job still marked as running was interrupted: the job
 is marked failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
-and the scan's containers are removed.
+and the scan's containers are removed, together with the containers and networks of any PoC
+check that was running.
 
 Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DIR, the runner's
 SIEVE_DATA_DIR, SIEVE_DATA_VOLUME, SIEVE_BUILD_NETWORK and DOCKER_SOCKET (plugins/README.md),
@@ -28,6 +30,8 @@ from pathlib import Path
 
 from app.adapters import AdapterRegistry
 from app.llm.catalog import load_catalog
+from app.poc.jobs import GUIDE, run_check_job, run_guide_job
+from app.poc.sandbox import DockerSandbox
 from app.reports.jobs import run_draft_job
 from app.runner import DockerEngine, PluginRegistry, PluginRunner, RunnerSettings
 from app.scan.scope import DEFAULT_SCOPE_FILE
@@ -45,7 +49,7 @@ from app.triage.run import (
 
 log = logging.getLogger("app.worker")
 
-KINDS = ["scan", "triage", "report_draft"]
+KINDS = ["scan", "triage", "report_draft", "poc_guide", "poc_check"]
 POLL_SECONDS = 2.0
 
 # The scan statuses that triage takes (app.dedup.store.GROUPABLE).
@@ -92,10 +96,11 @@ def triage_job(conninfo: str, job: Job, *, data_dir: Path, workers: int) -> str:
 
 
 class Worker:
-    """triage runs a triage job and returns its run's status, and draft runs a report_draft job
-    and returns what the log says about it. Without them, those jobs fail. after_scan gets the ID
-    of each scan whose job ended with the scan completed or partial, to queue its triage. An
-    error there is logged and leaves the scan and its job as they are."""
+    """triage runs a triage job and returns its run's status, draft runs a report_draft job and
+    poc runs a poc_guide or poc_check job, and both return what the log says about it. Without
+    them, those jobs fail. after_scan gets the ID of each scan whose job ended with the scan
+    completed or partial, to queue its triage. An error there is logged and leaves the scan and
+    its job as they are. sandbox, when given, removes what an interrupted PoC check left."""
 
     def __init__(
         self,
@@ -105,6 +110,8 @@ class Worker:
         triage: Callable[[Job], str] | None = None,
         after_scan: Callable[[str], None] | None = None,
         draft: Callable[[Job], str] | None = None,
+        poc: Callable[[Job], str] | None = None,
+        sandbox: DockerSandbox | None = None,
     ):
         self.queue = queue
         self.service = service
@@ -112,11 +119,15 @@ class Worker:
         self.triage = triage
         self.after_scan = after_scan
         self.draft = draft
+        self.poc = poc
+        self.sandbox = sandbox
 
     def recover(self) -> None:
         for scan_id in self.queue.recover_interrupted():
             log.warning("scan %s was interrupted, removing its containers", scan_id)
             self.runner.remove_leftovers(scan_id)
+        if self.sandbox is not None:
+            self.sandbox.remove()
 
     def run_next(self) -> bool:
         """Runs the oldest queued job, if there is one. Returns whether there was."""
@@ -155,6 +166,10 @@ class Worker:
             if self.draft is None:
                 raise RuntimeError("this worker drafts no reports")
             return self.draft(job)
+        if job.kind in ("poc_guide", "poc_check"):
+            if self.poc is None:
+                raise RuntimeError("this worker runs no PoC jobs")
+            return self.poc(job)
         return self.service.run_scan(str(job.payload["scan_id"]))
 
     def _fail_scan(self, job: Job, message: str) -> None:
@@ -232,6 +247,13 @@ def main() -> int:
         )
         return f"drafted as {report_id}"
 
+    sandbox = DockerSandbox.from_env()
+
+    def poc(job: Job) -> str:
+        if job.kind == GUIDE:
+            return run_guide_job(conninfo, job.id, job.payload, data_dir=settings.data_dir)
+        return run_check_job(conninfo, job.id, job.payload, sandbox=sandbox)
+
     def after_scan(scan_id: str) -> None:
         queued = queue_scan_triage(conninfo, scan_id, models)
         if queued is not None:
@@ -245,6 +267,8 @@ def main() -> int:
             triage,
             after_scan=after_scan,
             draft=draft,
+            poc=poc,
+            sandbox=sandbox,
         ).forever()
     except KeyboardInterrupt:
         return 0
