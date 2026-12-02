@@ -91,19 +91,20 @@ Sieve is one Docker Compose project with five services. The analyzer and build c
 ```mermaid
 flowchart LR
   browser[Browser]
-  cli[CLI and evaluation harness]
+  cli[CLI]
 
   subgraph host [Researcher's machine]
     subgraph compose [Docker Compose project]
       web["web: React app on nginx"]
-      api["api: FastAPI back end"]
-      db[("db: PostgreSQL")]
+      api["backend: FastAPI back end"]
+      db[("db: PostgreSQL 17")]
       worker["worker: runs background jobs"]
       proxy["maven-proxy: only CONNECT to repo.maven.apache.org:443"]
       mock[mock-platform]
     end
     docker[Host Docker Engine]
     data[("Volume sieve-data")]
+    config[("Folders scope/ and plugins/")]
     subgraph perrun [Started by the worker for each plug-in run]
       build["Build container, Java only"]
       analyzer["Analyzer container, no network"]
@@ -124,10 +125,12 @@ flowchart LR
   api -->|SQL| db
   worker -->|SQL| db
   api ---|read-only mount| data
+  api ---|"read-only mount: scope/, plugins/"| config
   worker -->|Docker API, docker.sock| docker
   docker -->|starts| build
   docker -->|starts| analyzer
   worker ---|mount at /data| data
+  worker ---|"read-only mount: scope/, plugins/"| config
   build -->|reads /src, writes /build| data
   analyzer -->|plug-in contract| data
   build -->|HTTPS via sieve-build| proxy
@@ -142,33 +145,35 @@ flowchart LR
   class mock,target,h1 stretch
 ```
 
-The `pgdata` volume, the Maven cache volumes, the scope file and the `./exports` folder are left out of the diagram to keep it readable. The tables below list them.
+The `db-data` volume, the Maven cache volumes and the `./exports` folder are left out of the diagram to keep it readable. The tables below list them. The Compose service of the back end is called `backend`. The rest of this document calls it the API.
+
+The evaluation harness, `python -m app.store load-sarif` and `python -m app.triage` are not in the diagram either. They run from `backend/` in a Python environment of their own, with a `DATABASE_URL` and LLM API keys of their own (docs/evaluation.md, Running it), and reach the database and the LLM APIs directly.
 
 ### Services
 
 | Service | What runs in it | Ports | Networks | Volumes and secrets |
 |---|---|---|---|---|
-| `web` | the React app, built at image build time and served by nginx. nginx forwards `/api` to `api` and adds the API token. It answers only requests whose `Host` is `localhost` or `127.0.0.1`. | 8080, bound to 127.0.0.1 | `frontend` | the API token from `.env` |
-| `api` | the FastAPI back end: the REST API, the scope check, the review workflow and the Markdown export. It reads and writes the database, puts long tasks in the job queue, and reads checkouts to show cited code on the review screen. | 8000, bound to 127.0.0.1 | `frontend`, `backend` | `./exports` on the host, the scope file and `sieve-data` read-only, and the API token from `.env` |
-| `worker` | the same image as `api`, started with a different command. It takes jobs from the queue and runs scans, triage runs and report drafts. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the scope file read-only, and the LLM API keys from `.env` |
+| `web` | the React app, built at image build time and served by nginx. nginx forwards `/api` to `backend` and adds the API token. It answers only requests whose `Host` is `localhost` or `127.0.0.1`. | 8080, bound to 127.0.0.1 | `frontend` | the API token from `.env` |
+| `backend` | the FastAPI back end: the REST API, the scope check, the list of plug-ins, the review workflow, report edits and approvals, and the Markdown export. It reads and writes the database, puts long tasks in the job queue, and reads checkouts to show cited code on the review screen. | 8000, bound to 127.0.0.1 | `frontend`, `backend` | `./exports` on the host, the `./scope` folder, the `./plugins` folder and `sieve-data` read-only, and from `.env` only `DATABASE_URL` and the API token |
+| `worker` | the same image as `backend`, started with a different command. It takes jobs from the queue and runs scans, triage runs and report drafts. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the `./scope` and `./plugins` folders read-only, and the whole `.env`, with the LLM API keys |
 | `maven-proxy` | Squid, a forward proxy that allows only tunnels to `repo.maven.apache.org`, Maven Central's host name, for the Java build step (docs/interfaces.md). Built from `maven-proxy/`. | none | `sieve-build`, `egress` | none |
-| `db` | PostgreSQL. The version is pinned in T1.3. | none | `backend` | `pgdata` |
-| `mock-platform` (stretch) | the mock submission server (T5.4), started only with the `stretch` Compose profile | none | `backend` | none |
+| `db` | PostgreSQL 17 (`postgres:17`). | none | `backend` | `db-data` |
+| `mock-platform` (stretch) | the mock submission server (T5.4, #133), to be started only with the `stretch` Compose profile. Not in the Compose file yet. | none | `backend` | none |
 
 Ports are bound to 127.0.0.1, so Sieve can't be reached from other machines on the network.
 
-Secrets come from an `.env` file that Git ignores (requirement N4). The installation script creates it, with a random API token:
+Secrets come from an `.env` file that Git ignores (requirement N4). For now the researcher makes it from `.env.example`, as the README says, with a random API token. The installation guide of T7.1 (#137) will cover it.
 
-- Only `worker` gets the LLM API keys, because only the worker calls LLMs.
-- The API requires the token on every request, and checks the `Host` header. Only nginx and the CLI have the token. A container started by Sieve can't reach the API (docs/interfaces.md), and a web page that the researcher visits can't use it through DNS rebinding, because its requests carry another `Host`.
+- Only `worker` gets the LLM API keys, because only the worker calls LLMs. It gets them with the rest of `.env`, which also holds the API token, but the worker never calls the API.
+- The API requires the token on every request, and checks the `Host` header. Only nginx, the CLI and the worker's environment have the token. A container started by Sieve can't reach the API (docs/interfaces.md), and a web page that the researcher visits can't use it through DNS rebinding, because its requests carry another `Host`.
 
-`api` is on the `frontend` network, which has outside access, because Docker doesn't publish ports from an internal network. That the API makes no outside calls is a rule in its code, not something the network enforces.
+`backend` is on the `frontend` network, which has outside access, because Docker doesn't publish ports from an internal network. That the API makes no outside calls is a rule in its code, not something the network enforces.
 
-On Linux, `api` runs as the researcher's own user (`user: "${UID}:${GID}"`), and the installation guide creates `./exports` before the first start. Otherwise Docker creates the folder as root, and the researcher can't edit or delete the exported reports without `sudo`.
+On Linux, `backend` should run as the researcher's own user (`user: "${UID}:${GID}"`), and the installation guide should create `./exports` before the first start. Otherwise Docker creates the folder as root, and the researcher can't edit or delete the exported reports without `sudo`. The Compose file doesn't set `user:` yet, so on Linux `backend` runs as root and the exported files belong to root.
 
 ### Background jobs
 
-Scans and triage runs take minutes, so the API only records a job and returns its ID, and the clients read the job's status. The queue is a `jobs` table in PostgreSQL, so we need no other queue service such as Redis.
+Scans, triage runs and report drafts take minutes, so they run as jobs of the kinds `scan`, `triage` and `report_draft`. The API only records a scan or draft job and returns its ID, the worker records a scan's triage job when the scan ends, and the clients read the status. The queue is a `jobs` table in PostgreSQL, so we need no other queue service such as Redis.
 
 - Sieve runs exactly one worker, which is enough for one researcher. It runs up to two analyzer containers at a time.
 - The worker claims the oldest waiting job with `SELECT ... FOR UPDATE SKIP LOCKED`, sets it to running and commits, before it starts the work.
@@ -180,8 +185,8 @@ Scans and triage runs take minutes, so the API only records a job and returns it
 
 | Network | Members | Outside access | Why |
 |---|---|---|---|
-| `frontend` | `web`, `api` | yes, Docker's default | the browser reaches `web`, and `web` forwards to `api` |
-| `backend` | `api`, `worker`, `db`, `mock-platform` | no (`internal: true`) | the database can't be reached from outside the project and can't reach out |
+| `frontend` | `web`, `backend` | yes, Docker's default | the browser reaches `web`, and `web` forwards to `backend` |
+| `backend` | `backend`, `worker`, `db`, `mock-platform` | no (`internal: true`) | the database can't be reached from outside the project and can't reach out |
 | `egress` | `worker`, `maven-proxy` | yes | clones of public repositories, calls to the LLM APIs, and Maven downloads through the proxy |
 | `sieve-build` | `maven-proxy`, and one build container at a time | no (`internal: true`, and no host address on the bridge) | the build container can reach only the proxy. `test_runner_docker.py` checks that it reaches neither the internet nor the host through a gateway address, on Docker Desktop and on Linux in CI. |
 | none | every analyzer container | no | `--network none` (docs/interfaces.md) |
@@ -192,11 +197,12 @@ Scans and triage runs take minutes, so the API only records a job and returns it
 
 | Volume | Mounted in | Contents |
 |---|---|---|
-| `pgdata` | `db` | the database files |
-| `sieve-data` | `worker` at /data, `api` read-only, and parts of it in analyzer and build containers | `scans/<scan ID>/src` for the files of the scanned commit, exported without the .git folder, `runs/<run ID>/out` for the SARIF file, `runs/<run ID>/build` for the Java build, and `runs/<run ID>/log` |
+| `db-data` | `db` | the database files |
+| `sieve-data` | `worker` at /data, `backend` read-only, and parts of it in analyzer and build containers | `scans/<scan ID>/src` for the files of the scanned commit, exported without the .git folder, `runs/<run ID>/out` for the SARIF file, `runs/<run ID>/build` for the Java build, and `runs/<run ID>/log` |
 | `m2-<repository key>` | build containers at /cache/m2 | Maven's local repository, one volume per scanned repository (docs/interfaces.md). Docker creates each one the first time a build mounts it. |
-| scope file | `api` and `worker`, read-only | the repositories Sieve may scan (requirement F2), edited by the researcher |
-| `./exports` | `api` | exported reports, as a folder on the host so the researcher can open them |
+| `./scope` | `backend` and `worker` at /etc/sieve, read-only | `scope.toml`, the repositories Sieve may scan (requirement F2), edited by the researcher. The folder is mounted, not the file, so an edit saved as a new file is seen. |
+| `./plugins` | `backend` and `worker` at /plugins, read-only | the plug-in manifests. The worker runs the plug-ins they name, and `backend` lists them for `GET /plugins` and checks a scan's chosen plug-ins against them. |
+| `./exports` | `backend` at /exports | exported reports, as a folder on the host so the researcher can open them |
 
 `sieve-data` gets the fixed name `sieve-data` with Compose's `name:` key, so the worker can refer to it when it starts containers.
 
