@@ -5,6 +5,7 @@ This document fixes the interfaces between Sieve's components, so each of us can
 - Plug-in contract: how the scan service runs an analyzer.
 - Triage API: what the triage agent reads and writes.
 - Report schema: what the report service produces from an approved finding.
+- REST API: every endpoint of the back end, for the web app and the CLI.
 - Review screen API: what the review screen reads beyond the fields in docs/openapi.json.
 
 ## Plug-in contract
@@ -419,6 +420,27 @@ Location: dockerized_labs/sql_injection_lab/app.py, lines 46 to 57
 Each place in `locations` has its own Location line, as the report preview shows it (docs/ui-mockups.md), so a program's triager knows where the code is.
 
 The HackerOne and Bugcrowd formats are stretch goals (T4.2). They use the same fields, with HackerOne's CVSS-based severity and Bugcrowd's VRT priority.
+
+## REST API
+
+The back end's endpoints, as `backend/app/main.py` includes them. Their fields are in docs/openapi.json, generated from the code. Every request needs the API token as `Authorization: Bearer <token>` and a `Host` of `localhost` or `127.0.0.1` (docs/architecture.md). The endpoints that change data also need a JSON body, and refuse a request whose `Origin` isn't the review web app's with 403 (`json_from_the_ui` in `backend/app/api/security.py`). The CLI sends no `Origin`, so it passes.
+
+| Endpoint | Module | Does |
+|---|---|---|
+| `GET /health` | `main.py` | `{"status": "ok"}` |
+| `GET /scope` | `api/scope.py` | the repositories of the scope file, each with its normalized URL and its reason |
+| `GET /plugins` | `api/plugins.py` | the plug-ins in the plugins directory, each with its name, `tool_version` and languages |
+| `POST /scans` | `api/scans.py` | starts a scan: `repo_url`, an optional `commit` and an optional list of `plugins`. Answers 202 with `scan_id`, `job_id`, the normalized `repo_url` and `status` `queued`. 403 for a repository that isn't in the scope file, 422 for a URL, commit or plug-in list that breaks the rules, 500 for a scope file or manifest that can't be loaded, and 503 without a database. Nothing is stored when it refuses. |
+| `GET /scans` | `api/scans.py` | the scans, newest first, with `limit` and `offset` |
+| `GET /scans/{id}` | `api/scans.py` | one scan with its plug-in runs, its latest triage run in `triage_run`, its findings per state in `state_counts` and its hidden findings in `hidden_count` |
+| `GET /scans/{id}/findings` | `api/scans.py` | the review queue: the scan's findings, highest severity first, filtered by `status`, `tool`, `severity`, `verdict`, `tool_severity`, `q` and `include_hidden` |
+| `GET /scans/{id}/code` | `api/scans.py` | lines `start` to `end` of one file of the scan's checkout (below) |
+| `GET /findings/{id}` | `api/findings.py` | one finding with its locations, its code window, its verdict, edits, reviews and duplicate group |
+| `POST /findings/{id}/reviews` | `api/reviews.py` | approves or rejects the finding, with `decision`, `reviewer` and an optional `comment` (docs/finding-states.md) |
+| `POST /findings/{id}/edits` | `api/reviews.py` | saves the reviewer's changes to the verdict, the reasoning or the CVSS v4.0 vector next to the AI's verdict |
+| `GET /findings/{id}/report` and the `/reports` endpoints | `api/reports.py` | the report of an approved finding (below) |
+
+There is no triage endpoint. The worker queues a scan's triage run itself when the scan ends as `completed` or `partial` with findings that aren't hidden (Triage API, Entry point), and the clients follow the run in `triage_run` of `GET /scans/{id}`: its models, budget, cost, status, error and `grouped_at`. `python -m app.triage` starts a run from the command line.
 
 ## Review screen API
 
