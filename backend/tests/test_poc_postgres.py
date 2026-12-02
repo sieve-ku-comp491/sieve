@@ -88,6 +88,9 @@ def test_a_guide_from_draft_to_a_verified_finding_and_the_export(database, repor
         "pygoat-sql-injection-lab",
     )
     assert guide.poc == POC
+    # jsonb sorts keys by length, and the store gives them back in reading order.
+    assert list(guide.poc) == ["requests", "success"]
+    assert list(guide.poc["requests"][0])[:2] == ["method", "path"]
     with pytest.raises(NotApproved):
         service.check(report_id, uuid.uuid4().hex[:12])
     assert status_of(database, finding_id) is None

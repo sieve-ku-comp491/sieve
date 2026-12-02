@@ -6,7 +6,7 @@ import psycopg
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.poc.models import NoGuide, PocCheck, PocGuide
+from app.poc.models import NoGuide, PocCheck, PocGuide, ordered
 from app.poc.sandbox import SandboxResult
 from app.reports.models import StaleVersion, UnknownReport
 
@@ -160,7 +160,7 @@ def _guide(row: dict) -> PocGuide:
         source=row["source"],
         target=row["target"],
         steps=tuple(row["steps"]),
-        poc=row["poc"],
+        poc=ordered(row["poc"]),
         llm_call_id=row["llm_call_id"],
         author=row["author"],
         approved_by=row["approved_by"],

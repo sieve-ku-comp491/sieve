@@ -75,6 +75,27 @@ class PocCheck:
     finished_at: datetime
 
 
+REQUEST_ORDER = ("method", "path", "headers", "form", "json", "body", "extract")
+
+
+def ordered(poc: dict) -> dict:
+    """The PoC with its keys in the order a person reads them: the requests, each with its
+    method and path first, then the success condition. PostgreSQL's jsonb keeps keys sorted by
+    length, which would put success first."""
+    requests = [
+        {key: request[key] for key in REQUEST_ORDER if key in request}
+        | {key: value for key, value in request.items() if key not in REQUEST_ORDER}
+        if isinstance(request, dict)
+        else request
+        for request in poc.get("requests", [])
+    ]
+    success = poc.get("success")
+    if isinstance(success, dict):
+        success = {k: success[k] for k in ("status", "body_contains") if k in success} | success
+    rest = {key: value for key, value in poc.items() if key not in ("requests", "success")}
+    return {"requests": requests, "success": success} | rest
+
+
 def problems(steps: tuple[str, ...], poc: object) -> list[str]:
     """Why steps and a PoC can't be saved: the PoC rules of the sandbox, at least one step, no
     empty step and no control character, and the limits of a report's steps."""
