@@ -525,34 +525,58 @@ The deduplication of the SARIF parser in `dojo/settings/settings.dist.py` at 3.5
 - `HASHCODE_FIELDS_PER_SCANNER` has no entry for "SARIF", so the hash code is the legacy one of `compute_hash_code_legacy` in `dojo/finding/models.py`: title, CWE, line, file path and description, plus the service, which none of these findings have. The parser makes the title from the result's message and the description from the message, the snippet and the rule's name and descriptions.
 - `unique_id_from_tool` comes from a result's fingerprints, and only matches within one test type. Semgrep OSS writes the placeholder "requires login" as every result's fingerprint and Gitleaks writes empty partial fingerprints, and DefectDojo drops an ID that repeats within a report (`drop_repeated_unique_ids` in `dojo/tools/utils.py`). SpotBugs, Bandit and ESLint write none. So no finding here had a unique ID.
 
-Every duplicate DefectDojo found is a finding with the same hash code as an older finding in the product: the same rule on the same line with the same message and snippet. The title and description carry each tool's own message, and a unique ID only matches within one test type, so DefectDojo merged no two findings of two tools. It marked 2,228 of WebGoat's findings and 206 of Juice Shop's as duplicates, every one in the report of the finding it duplicates: 2,204 ESLint and 24 Semgrep findings on WebGoat, and 205 ESLint and 1 Gitleaks finding on Juice Shop. On PyGoat it found none. The baseline asked for in F3 is DefectDojo as it is shipped, on the SARIF files the plug-ins write. Its parsers for the tools' own report formats need files that the plug-ins don't write, so they weren't tried.
+Every duplicate DefectDojo found is a finding with the same hash code as an older finding in the product: the same rule on the same line with the same message and snippet. The title and description carry each tool's own message, and a unique ID only matches within one test type. The file path differs by tool too: Semgrep and Gitleaks write `/src/...`, ESLint and Bandit `file:///src/...`, and SpotBugs a path from its source folder, such as `org/owasp/webgoat/...`. So the hash can never match across tools, and DefectDojo merged no two findings of two tools. It marked 2,228 of WebGoat's findings and 206 of Juice Shop's as duplicates, every one in the report of the finding it duplicates: 2,204 ESLint and 24 Semgrep findings on WebGoat, and 205 ESLint and 1 Gitleaks finding on Juice Shop. On PyGoat it found none. The baseline asked for in F3 is DefectDojo as it is shipped, on the SARIF files the plug-ins write. Its parsers for the tools' own report formats need files that the plug-ins don't write, so they weren't tried.
+
+### DefectDojo with path, line and CWE
+
+To show DefectDojo at its best, it ran a second time on 3 Dec 2026 with the hash code of a SARIF finding set to its path, line and CWE alone, and with the paths and lines that Sieve's adapters read. It used the same compose file, `.env` and images of 3.5.400 with a new database, and this `docker-compose.override.yml` next to them, which sets `DD_HASHCODE_FIELDS_PER_SCANNER` in the four Django containers:
+
+    x-hash-fields: &hash-fields
+      DD_HASHCODE_FIELDS_PER_SCANNER: '{"SARIF": ["file_path", "line", "cwe"]}'
+    services:
+      uwsgi:
+        environment: *hash-fields
+      celeryworker:
+        environment: *hash-fields
+      celerybeat:
+        environment: *hash-fields
+      initializer:
+        environment: *hash-fields
+
+In the uwsgi and celeryworker containers, `HASHCODE_FIELDS_PER_SCANNER["SARIF"]` was `["file_path", "line", "cwe"]`, the algorithm still `unique_id_from_tool_or_hash_code` and `HASHCODE_ALLOWS_NULL_CWE["SARIF"]` still true. Deduplication was turned on as above, and nothing else changed. Before the import, `defectdojo locate` set each tagged result's path and lines to its finding's in the committed export: the repository-relative path, and the lines Sieve's Bandit adapter corrects in 18 of Bandit's 130 PyGoat results (`app/adapters/bandit.py`). For each tagged file of an app:
+
+    python -m app.eval defectdojo locate tagged/<run ID>.sarif --app pygoat --out located/<run ID>.sarif
+
+The import and `defectdojo groups` were the same as above, with the located files.
+
+DefectDojo reads a CWE from the SARIF files of Semgrep and Bandit only. Sieve's adapters give a CWE of their own to ESLint's and Gitleaks' findings and to 213 of SpotBugs' 219 (docs/finding-format.md), but in DefectDojo all 5,331 findings of those three tools have CWE 0, and the hash of each is its path and line. DefectDojo marked 17 of PyGoat's findings, 2,368 of WebGoat's and 256 of Juice Shop's as duplicates. 8 of them, all on PyGoat, are a Bandit finding with a Semgrep finding on the same line with the same CWE, such as B324 and `insecure-hash-algorithm-md5` (CWE-327). Every other duplicate is in the report of the finding it duplicates. Its wrong merges are all findings without a CWE: on WebGoat, 8 pairs of two SpotBugs rules on one line, such as `HTTPONLY_COOKIE` and `INSECURE_COOKIE`, and on Juice Shop, 195 pairs of ESLint findings, 192 of them in three.js and dat.gui.
 
 ### Results
 
 Precision and recall of merges over the labeled pairs, with `--sample`, and the correct pairs of the merged pairs. "None merged" means no labeled pair was merged, so precision has no value. The pooled rows add up the counts of the three apps.
 
-| Labels | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 |
-|---|---|---|---|---|---|
-| PyGoat | 115 | 0.975, 0.339 (39 of 40) | 0.942, 0.426 (49 of 52) | 0.942, 0.426 (49 of 52) | none merged, 0.0 |
-| WebGoat | 106 | 0.866, 0.792 (84 of 97) | 0.867, 0.802 (85 of 98) | 0.867, 0.802 (85 of 98) | none merged, 0.0 |
-| Juice Shop | 193 | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.420, 0.560 (108 of 257) |
-| Juice Shop without three.js | 77 | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.360, 0.351 (27 of 75) |
-| Juice Shop without `frontend/src/assets/private/` | 65 | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.955, 0.323 (21 of 22) |
-| Three apps | 414 | 0.552, 0.669 (277 of 502) | 0.559, 0.696 (288 of 515) | 0.559, 0.696 (288 of 515) | 0.420, 0.261 (108 of 257) |
-| Three apps without `frontend/src/assets/private/` | 286 | 0.920, 0.605 (173 of 188) | 0.915, 0.643 (184 of 201) | 0.915, 0.643 (184 of 201) | 0.955, 0.073 (21 of 22) |
+| Labels | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 | DefectDojo, path, line and CWE |
+|---|---|---|---|---|---|---|
+| PyGoat | 115 | 0.975, 0.339 (39 of 40) | 0.942, 0.426 (49 of 52) | 0.942, 0.426 (49 of 52) | none merged, 0.0 | 1.0, 0.183 (21 of 21) |
+| WebGoat | 106 | 0.866, 0.792 (84 of 97) | 0.867, 0.802 (85 of 98) | 0.867, 0.802 (85 of 98) | none merged, 0.0 | 0.771, 0.255 (27 of 35) |
+| Juice Shop | 193 | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.420, 0.560 (108 of 257) | 0.428, 0.756 (146 of 341) |
+| Juice Shop without three.js | 77 | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.360, 0.351 (27 of 75) | 0.416, 0.675 (52 of 125) |
+| Juice Shop without `frontend/src/assets/private/` | 65 | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.955, 0.323 (21 of 22) | 0.933, 0.646 (42 of 45) |
+| Three apps | 414 | 0.552, 0.669 (277 of 502) | 0.559, 0.696 (288 of 515) | 0.559, 0.696 (288 of 515) | 0.420, 0.261 (108 of 257) | 0.489, 0.469 (194 of 397) |
+| Three apps without `frontend/src/assets/private/` | 286 | 0.920, 0.605 (173 of 188) | 0.915, 0.643 (184 of 201) | 0.915, 0.643 (184 of 201) | 0.955, 0.073 (21 of 22) | 0.891, 0.315 (90 of 101) |
 
 Each stratum on its own, with `--stratum`, and the estimate for the whole scan that weights the single stratum by its files over its sampled files (39/10, 166/42 and 82/21, see The sample above):
 
-| App and stratum | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 |
-|---|---|---|---|---|---|
-| PyGoat, multi | 115 | 0.975, 0.339 | 0.942, 0.426 | 0.942, 0.426 | none merged, 0.0 |
-| PyGoat, single | 0 | none merged | none merged | none merged | none merged |
-| WebGoat, multi | 93 | 0.845, 0.763 | 0.847, 0.774 | 0.847, 0.774 | none merged, 0.0 |
-| WebGoat, single | 13 | 1.0, 1.0 | 1.0, 1.0 | 1.0, 1.0 | none merged, 0.0 |
-| WebGoat, whole scan | | 0.904, 0.848 | 0.905, 0.855 | 0.905, 0.855 | none merged, 0.0 |
-| Juice Shop, multi | 172 | 0.502, 0.826 | 0.502, 0.826 | 0.502, 0.826 | 0.500, 0.587 |
-| Juice Shop, single | 21 | 0.146, 0.571 | 0.146, 0.571 | 0.146, 0.571 | 0.127, 0.333 |
-| Juice Shop, whole scan | | 0.313, 0.744 | 0.313, 0.744 | 0.313, 0.744 | 0.308, 0.505 |
+| App and stratum | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 | DefectDojo, path, line and CWE |
+|---|---|---|---|---|---|---|
+| PyGoat, multi | 115 | 0.975, 0.339 | 0.942, 0.426 | 0.942, 0.426 | none merged, 0.0 | 1.0, 0.183 |
+| PyGoat, single | 0 | none merged | none merged | none merged | none merged | none merged |
+| WebGoat, multi | 93 | 0.845, 0.763 | 0.847, 0.774 | 0.847, 0.774 | none merged, 0.0 | 0.737, 0.151 |
+| WebGoat, single | 13 | 1.0, 1.0 | 1.0, 1.0 | 1.0, 1.0 | none merged, 0.0 | 0.813, 1.0 |
+| WebGoat, whole scan | | 0.904, 0.848 | 0.905, 0.855 | 0.905, 0.855 | none merged, 0.0 | 0.795, 0.453 |
+| Juice Shop, multi | 172 | 0.502, 0.826 | 0.502, 0.826 | 0.502, 0.826 | 0.500, 0.587 | 0.519, 0.779 |
+| Juice Shop, single | 21 | 0.146, 0.571 | 0.146, 0.571 | 0.146, 0.571 | 0.127, 0.333 | 0.145, 0.571 |
+| Juice Shop, whole scan | | 0.313, 0.744 | 0.313, 0.744 | 0.313, 0.744 | 0.308, 0.505 | 0.311, 0.712 |
 
 PyGoat's whole-scan estimate is its multi stratum, since its single stratum has no pair. The rows without three.js or `frontend/src/assets/private/` drop those rows from the labels, for example with `grep -v ',frontend/src/assets/private/' app/eval/data/dedup/juice-shop.csv`, and keep `--sample`. `frontend/src/assets/private/` holds the copies of three.js and dat.gui, which the usability test leaves out for the same reason (Review time and usability, below).
 
@@ -564,7 +588,7 @@ Where the merges go wrong:
 - WebGoat: 12 of the 13 wrong pairs are similarity groups of a cookie's missing HttpOnly and missing Secure flags in `JWTVotesEndpoint.java` and `SpoofCookieAssignment.java`, from SpotBugs and Semgrep, two settings with two fixes in the labels. The 13th joins SpotBugs `PATH_TRAVERSAL_IN` on line 86 of `FileServer.java` with Semgrep's `tainted-file-path` on line 95, merged by the rules, where the labels keep two issues.
 - PyGoat: deepseek-flash answered 31 questions, said yes to 12 and added 10 correct pairs, which moved recall from 0.339 to 0.426. Its 2 wrong pairs cross two lines of imports in `dockerized_labs/xxe_lab/app.py`: Bandit B409 on line 3 with Semgrep `use-defused-xml` on line 5, and Bandit B406 on line 5 with Semgrep on line 3, where the labels pair the two findings on each line. The third wrong pair, in `uninstaller.py`, is the rules'.
 
-Recall is low on PyGoat. Of the 66 labeled pairs that the grouping with deepseek-flash misses there, 55 are findings of two tools whose lines overlap but whose CWEs the rules don't relate, and 50 of those score under 0.3 in text similarity, below what the LLM step asks about, so no step looks at them again. A lower `ASK_FROM` in `app/dedup/similarity.py` could send them to the model, within its 50 questions per scan. DefectDojo as shipped merges none of them, since it can't merge two tools, and it merges no labeled pair on WebGoat. Its 2,228 WebGoat duplicates are ESLint findings, which aren't labeled, and Semgrep findings outside the sampled files. Sieve with deepseek-flash finds 2.7 times DefectDojo's correct pairs on the three apps (288 against 108), and 8.8 times without the library copies (184 against 21).
+Recall is low on PyGoat. Of the 66 labeled pairs that the grouping with deepseek-flash misses there, 55 are findings of two tools whose lines overlap but whose CWEs the rules don't relate, and 50 of those score under 0.3 in text similarity, below what the LLM step asks about, so no step looks at them again. A lower `ASK_FROM` in `app/dedup/similarity.py` could send them to the model, within its 50 questions per scan. DefectDojo as shipped merges none of them, since it can't merge two tools, and it merges no labeled pair on WebGoat. Its 2,228 WebGoat duplicates are ESLint findings, which aren't labeled, and Semgrep findings outside the sampled files. Sieve with deepseek-flash finds 2.7 times DefectDojo's correct pairs on the three apps (288 against 108), and 8.8 times without the library copies (184 against 21). With path, line and CWE, DefectDojo finds 194 correct pairs of 397 merged, and 90 of 101 without the library copies, against Sieve's 184 of 201: about the same precision there (0.891 against 0.915) with half the recall (0.315 against 0.643). It merges only 8 pairs of two tools, since three of the five tools have no CWE in DefectDojo.
 
 On WebGoat deepseek-flash got 1 question and said yes, which added 1 correct pair. Juice Shop had no pair with a similarity from 0.3 up to 0.6 that the rules left apart, so the LLM step asked nothing and its groups are those of the rules and similarity.
 
