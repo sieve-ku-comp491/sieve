@@ -160,6 +160,7 @@ Scans and triage runs take minutes, so the API only records a job and returns it
 - The worker claims the oldest waiting job with `SELECT ... FOR UPDATE SKIP LOCKED`, sets it to running and commits, before it starts the work.
 - It stores the findings of each plug-in run in one database transaction, so a crash never leaves half of a run's findings in the store.
 - When a scan job ends with the scan `completed` or `partial`, the worker queues the scan's triage run and its job, with a budget of US$0.02 for each finding that isn't hidden (requirement N1) and the models of `SIEVE_TRIAGE_MODELS`, `deepseek-flash,gpt-6-luna` by default. A scan with no findings gets no triage run, and `SIEVE_TRIAGE_MODELS=off` turns this off. The run triages 32 items at a time, or the number in `SIEVE_TRIAGE_WORKERS`, at most 32. If the run can't be queued, the error is logged and the scan stays as it ended, so `python -m app.triage` can still triage it.
+- `docker stop` sends the worker SIGTERM, which it handles like Ctrl+C: the job in progress unwinds, so its own clean-up runs, such as the removal of a plug-in's or a PoC check's containers, and the worker exits. Without the handler, Python as the container's first process would ignore SIGTERM until Docker kills it.
 - When the worker starts, it treats every job still marked as running as interrupted: it marks the job failed, marks that job's scan and its unfinished plug-in runs as failed with the reason `interrupted`, and removes every container, build and scan step alike, that is labeled with that scan.
 
 ### Networks

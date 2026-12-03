@@ -21,6 +21,7 @@ is how many items a triage job triages at a time, 32 by default and at most 32.
 
 import logging
 import os
+import signal
 import sys
 import time
 from collections.abc import Callable
@@ -186,6 +187,16 @@ class Worker:
                 time.sleep(poll_seconds)
 
 
+def stop_on_sigterm() -> None:
+    """Makes SIGTERM end the worker as Ctrl+C does. Docker stops a container with SIGTERM, and
+    Python started with exec as the container's first process would ignore it until Docker kills
+    it 10 s later, without running a finally block. As KeyboardInterrupt it unwinds the job, so
+    the job's own clean-up runs: a PoC check removes its target, PoC container and network, and
+    a plug-in run its container. The job stays marked as running, and recover() marks it failed
+    when the worker starts again."""
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+
+
 def queue_scan_triage(
     conninfo: str, scan_id: str, models: tuple[str, ...]
 ) -> tuple[str, str] | None:
@@ -259,6 +270,7 @@ def main() -> int:
         if queued is not None:
             log.info("scan %s: triage run %s queued as job %s", scan_id, *queued)
 
+    stop_on_sigterm()
     try:
         Worker(
             PostgresJobQueue(conninfo),
