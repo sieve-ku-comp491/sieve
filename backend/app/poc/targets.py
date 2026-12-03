@@ -10,6 +10,7 @@ from app.scan.scope import UrlError, normalize_url
 TARGETS_FILE = Path(__file__).with_name("targets.toml")
 COMMIT = re.compile(r"^[0-9a-f]{40}$")
 NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+USER = re.compile(r"^\d+(:\d+)?$")
 FIELDS = {
     "name",
     "repo_url",
@@ -21,6 +22,9 @@ FIELDS = {
     "ready_path",
     "ready_seconds",
     "command",
+    "user",
+    "read_only",
+    "tmpfs",
 }
 
 
@@ -44,6 +48,11 @@ class Target:
     ready_seconds: int = 120
     build: str | None = None
     command: tuple[str, ...] | None = None
+    # How the target's container runs, for an image that would run as root with a writable
+    # file system: the user, a read-only root file system, and folders kept in memory.
+    user: str | None = None
+    read_only: bool = False
+    tmpfs: tuple[str, ...] = ()
 
     @property
     def base_url(self) -> str:
@@ -73,6 +82,9 @@ def load_targets(path: Path = TARGETS_FILE) -> list[Target]:
                 ready_seconds=int(entry.get("ready_seconds", 120)),
                 build=entry.get("build"),
                 command=tuple(entry["command"]) if "command" in entry else None,
+                user=entry.get("user"),
+                read_only=entry.get("read_only", False),
+                tmpfs=tuple(entry.get("tmpfs", ())),
             )
         except (KeyError, TypeError, UrlError) as error:
             raise TargetError(f"{entry.get('name')}: {error}") from None
@@ -88,6 +100,12 @@ def load_targets(path: Path = TARGETS_FILE) -> list[Target]:
             raise TargetError(f"{target.name}: ready_path doesn't start with /")
         if not target.paths:
             raise TargetError(f"{target.name}: paths is empty")
+        if not isinstance(target.read_only, bool):
+            raise TargetError(f"{target.name}: read_only is not true or false")
+        if not all(isinstance(path, str) and path.startswith("/") for path in target.tmpfs):
+            raise TargetError(f"{target.name}: a tmpfs folder doesn't start with /")
+        if target.user is not None and not USER.match(target.user):
+            raise TargetError(f"{target.name}: user is not a user ID or user:group IDs")
         targets.append(target)
     names = [target.name for target in targets]
     if len(set(names)) != len(names):

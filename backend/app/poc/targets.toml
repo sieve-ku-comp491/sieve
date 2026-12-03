@@ -9,6 +9,10 @@
 # pinned by digest. An image built from the target's repository has no digest to pin, so build
 # gives the command that makes it from the pinned commit, and each check records the image ID
 # it ran.
+#
+# user, read_only and tmpfs set how the target's container runs. An image that runs as root,
+# such as PyGoat's lab, gets a user that is not root and a read-only file system, so a PoC of a
+# command injection doesn't get a root shell that can change the image's files.
 
 [[target]]
 name = "juice-shop"
@@ -38,5 +42,8 @@ paths = ["dockerized_labs/sql_injection_lab/"]
 image = "sieve-poc-pygoat-sqli:2aa4cc1"
 build = "docker build -t sieve-poc-pygoat-sqli:2aa4cc1 https://github.com/adeyosemanputra/pygoat.git#2aa4cc14f251e4a780e94e200aed6b36a5b15c21:dockerized_labs/sql_injection_lab"
 port = 5012
+user = "65534:65534"
+read_only = true
+tmpfs = ["/tmp"]
 ready_path = "/health"
 ready_seconds = 60

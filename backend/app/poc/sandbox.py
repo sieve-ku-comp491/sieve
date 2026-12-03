@@ -184,6 +184,9 @@ class DockerSandbox:
             "networking_config": {
                 network: self._client.api.create_endpoint_config(aliases=["target"])
             },
+            "user": target.user,
+            "read_only": target.read_only,
+            "tmpfs": {path: "" for path in target.tmpfs},
             "cap_drop": ["ALL"],
             "security_opt": ["no-new-privileges"],
             "mem_limit": "2g",
