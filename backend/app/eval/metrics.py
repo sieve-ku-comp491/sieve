@@ -5,6 +5,7 @@ run (T6.2) and the full evaluation (T6.4).
 """
 
 import csv
+import gzip
 import statistics
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -431,7 +432,10 @@ def read_costs(path: Path) -> list[dict[str, str]]:
 
 
 def _read(path: Path, columns: list[str]) -> Iterable[dict[str, str]]:
-    with path.open(encoding="utf-8", newline="") as handle:
+    """The rows of a CSV file, or of a gzipped one when its name ends in .gz, such as the
+    committed groups of T6.4."""
+    opener = gzip.open if path.suffix == ".gz" else open
+    with opener(path, "rt", encoding="utf-8", newline="") as handle:
         reader = csv.DictReader(handle)
         missing = [column for column in columns if column not in (reader.fieldnames or [])]
         if missing:
