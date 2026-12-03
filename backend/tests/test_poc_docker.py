@@ -96,6 +96,9 @@ def test_a_poc_that_works_is_verified_and_nothing_reaches_outside(client):
     assert result.target_image_id == result.runner_image_id == client.images.get(RUNNER_IMAGE).id
     for host in ("1.1.1.1", "host.docker.internal", "example.com"):
         assert f"outside {host}: unreachable" in result.log
+    # The name isn't even resolved. Older Docker Engines forwarded DNS from internal networks,
+    # where a lookup that works would leak the name even though the connection then fails.
+    assert "outside example.com: unreachable (gaierror)" in result.log
     assert "reached" not in result.log
     assert left_behind(client, check_id) == []
 
