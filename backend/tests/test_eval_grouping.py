@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+from app.checkout import CheckoutReader
+from app.context.functions import TreeSitterFunctionLookup
 from app.dedup import LLMStep, RuleStep, SimilarityStep, group_findings
 from app.eval import grouping
 from app.eval.__main__ import main
@@ -58,11 +60,23 @@ def test_an_export_with_a_finding_twice_is_refused(pygoat_findings, tmp_path):
         grouping.read_findings(path)
 
 
-def test_without_a_model_the_groups_are_the_rules_and_similarity(pygoat_findings):
+def test_without_a_model_the_groups_are_the_rules_and_similarity(pygoat_findings, monkeypatch):
+    asked = []
+
+    class Recording(TreeSitterFunctionLookup):
+        def enclosing_function(self, file, line):
+            span = super().enclosing_function(file, line)
+            asked.append((file, span is not None))
+            return span
+
+    monkeypatch.setattr(grouping, "TreeSitterFunctionLookup", Recording)
     groups, ask = grouping.group(pygoat_findings, PYGOAT, None, None)
 
     assert ask is None
-    expected = group_findings(pygoat_findings, [RuleStep(), SimilarityStep()])
+    # The steps ask the lookup on the checkout, which finds the functions of PyGoat's files.
+    assert any(found for _, found in asked)
+    lookup = TreeSitterFunctionLookup(CheckoutReader(PYGOAT))
+    expected = group_findings(pygoat_findings, [RuleStep(lookup), SimilarityStep(lookup)])
     assert sorted(sorted(m.finding_id for m in g.members) for g in groups) == sorted(
         sorted(m.finding_id for m in g.members) for g in expected
     )
