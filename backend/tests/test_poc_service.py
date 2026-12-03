@@ -177,6 +177,27 @@ def test_a_report_whose_finding_was_rejected_since_gets_no_guide(tmp_path):
         service.draft(report_id)
 
 
+def test_a_finding_rejected_after_its_guide_was_written_stops_the_guide(tmp_path):
+    """The guide is written while the finding is approved. Once it is rejected, the guide
+    can't change, be approved or run, so the finding can't be marked verified."""
+    sandbox = FakeSandbox()
+    service, _, report_id, _ = make(tmp_path, sandbox=sandbox)
+    service.edit(report_id, ["Send it."], POC, "ali", version=0)
+    service.reports.set_state("finding-1", "rejected")
+    with pytest.raises(NotApproved, match="no approved finding in the report"):
+        service.edit(report_id, ["Send it again."], POC, "ali", version=1)
+    with pytest.raises(NotApproved, match="no approved finding in the report"):
+        service.approve(report_id, 1, "riad")
+
+    service.reports.set_state("finding-1", "approved")
+    service.approve(report_id, 1, "riad")
+    service.reports.set_state("finding-1", "rejected")
+    with pytest.raises(NotApproved, match="no approved finding in the report"):
+        service.check(report_id, "c1")
+    assert sandbox.runs == []
+    assert [guide.version for guide in service.versions(report_id)] == [1]
+
+
 def test_a_hand_written_guide_is_a_new_version_and_is_checked_like_the_models(tmp_path):
     service, _, report_id, _ = make(tmp_path, replies=[json.dumps(GUIDE)])
     service.draft(report_id)

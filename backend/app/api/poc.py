@@ -175,6 +175,7 @@ def check_poc(report_id: UUID, pocs: Service):
     Refused with 409 when there is no guide, the latest version isn't approved, or no local copy
     runs the report's code."""
     try:
+        pocs.service.approved_findings(str(report_id))
         guide = pocs.service.current(str(report_id))
         if guide is None:
             raise NoGuide("the report has no PoC guide")

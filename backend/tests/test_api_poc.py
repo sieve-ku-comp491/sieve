@@ -152,3 +152,19 @@ def test_a_report_whose_code_no_local_copy_runs_has_no_poc(api, report, monkeypa
     refused = api.post(f"/reports/{report_id}/poc", {})
     assert refused.status_code == 409
     assert api.client.get("/reports/00000000-0000-4000-8000-000000000000/poc").status_code == 404
+
+
+def test_a_finding_rejected_after_its_guide_was_approved_gets_no_check(api, report):
+    report_id, finding_id = report
+    api.patch(
+        f"/reports/{report_id}/poc",
+        {"editor": "Ali", "version": 0, "steps": ["Send the form."], "poc": POC},
+    )
+    api.post(f"/reports/{report_id}/poc/approve", {"approver": "Ali", "version": 1})
+    assert decide(api.client, finding_id, "reject", comment="not reachable").status_code == 201
+    refused = api.post(f"/reports/{report_id}/poc/check", {})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409,
+        "no approved finding in the report",
+    )
+    assert api.client.get(f"/reports/{report_id}/poc").json()["check_job"] is None

@@ -15,7 +15,7 @@ from app.poc.models import NoGuide, PocCheck, PocDraftError, PocGuide, PocInvali
 from app.poc.sandbox import Sandbox
 from app.poc.store import PocStore
 from app.poc.targets import Target, target_for
-from app.reports.models import NotApproved, ProofOfConcept, StaleVersion
+from app.reports.models import FindingContext, NotApproved, ProofOfConcept, StaleVersion
 from app.reports.store import ReportStore
 
 # deepseek-flash thinks before it answers, as for a report's draft (app.reports.service).
@@ -64,14 +64,21 @@ class PocService:
     def checks(self, report_id: str) -> list[PocCheck]:
         return self.store.checks(report_id)
 
-    def draft(self, report_id: str) -> PocGuide:
-        """A new guide from the model, as the next version. Raises NotApproved when no finding
-        of the report is approved, NoTarget when no local copy runs its code, and PocDraftError
-        when the model's answers aren't a guide the sandbox runs. Nothing is saved then."""
+    def approved_findings(self, report_id: str) -> FindingContext:
+        """The context of the report's findings. Raises NotApproved when none of them is
+        approved now, such as when the finding was rejected after its report was written, so
+        that no guide is drafted, saved, approved or run for it."""
         stored = self.reports.get_report(report_id)
         context = self.reports.finding_context(stored.finding_ids)
         if "approved" not in context.states.values():
             raise NotApproved(["no approved finding in the report"])
+        return context
+
+    def draft(self, report_id: str) -> PocGuide:
+        """A new guide from the model, as the next version. Raises NotApproved when no finding
+        of the report is approved, NoTarget when no local copy runs its code, and PocDraftError
+        when the model's answers aren't a guide the sandbox runs. Nothing is saved then."""
+        context = self.approved_findings(report_id)
         target = self.target(report_id)
         text = self.reports.current_text(report_id)
         previous = self.current(report_id)
@@ -88,7 +95,9 @@ class PocService:
     ) -> PocGuide:
         """The reviewer's guide, written or changed by hand, as the next version. version is
         the one the reviewer changed, 0 for a first guide. Raises PocInvalid for steps or a PoC
-        that break the rules, and StaleVersion when a newer version was saved."""
+        that break the rules, StaleVersion when a newer version was saved, and NotApproved when
+        no finding of the report is approved."""
+        self.approved_findings(report_id)
         target = self.target(report_id)
         previous = self.current(report_id)
         newest = previous.version if previous else 0
@@ -110,15 +119,18 @@ class PocService:
 
     def approve(self, report_id: str, version: int, approver: str) -> PocGuide:
         """A person's approval of the version they read, which has to be the latest. Only an
-        approved PoC runs in the sandbox and goes into the exported report."""
+        approved PoC runs in the sandbox and goes into the exported report. Raises NotApproved
+        when no finding of the report is approved."""
+        self.approved_findings(report_id)
         return self.store.approve_guide(report_id, version, approver, self.now())
 
     def check(self, report_id: str, check_id: str, job_id: str | None = None) -> PocCheck:
         """Runs the PoC of the latest version in the sandbox and records the result. Raises
-        NoGuide when there is no guide, NotApproved when the latest version isn't approved, and
-        NoTarget when no local copy runs the report's code."""
+        NoGuide when there is no guide, NotApproved when the latest version isn't approved or no
+        finding of the report is, and NoTarget when no local copy runs the report's code."""
         if self.sandbox is None:
             raise RuntimeError("this PoC service has no sandbox, so it can't run a check")
+        self.approved_findings(report_id)
         guide = self.current(report_id)
         if guide is None:
             raise NoGuide(f"report {report_id} has no PoC guide")
