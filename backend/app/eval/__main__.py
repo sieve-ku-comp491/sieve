@@ -106,6 +106,12 @@ def main(argv: list[str] | None = None) -> int:
     tag.add_argument("sarif", type=Path)
     tag.add_argument("--run-id", required=True, help="the plug-in run, read from DATABASE_URL")
     tag.add_argument("--out", type=Path, required=True)
+    place = dojo_steps.add_parser(
+        "locate", help="set each tagged result's path and lines to its finding's in the export"
+    )
+    place.add_argument("sarif", type=Path)
+    place.add_argument("--app", required=True, choices=sorted(duplicates.APPS))
+    place.add_argument("--out", type=Path, required=True)
     dojo_groups = dojo_steps.add_parser(
         "groups", help="a product's duplicates as groups, with the API token in DD_API_TOKEN"
     )
@@ -347,6 +353,20 @@ def _grouping_clients(model: str):
 
 
 def run_defectdojo(args: argparse.Namespace) -> int:
+    if args.step == "locate":
+        found = {
+            f.finding_id: (f.file, f.start_line, f.end_line)
+            for f in grouping.read_findings(grouping.findings_file(args.app))
+        }
+        sarif = json.loads(args.sarif.read_text(encoding="utf-8"))
+        try:
+            count = defectdojo.locate(sarif, found)
+        except defectdojo.DefectDojoError as error:
+            print(error, file=sys.stderr)
+            return 1
+        args.out.write_text(json.dumps(sarif), encoding="utf-8")
+        print(f"{count} results located in {args.out}")
+        return 0
     variable = "DATABASE_URL" if args.step == "tag" else "DD_API_TOKEN"
     secret = os.environ.get(variable)
     if not secret:

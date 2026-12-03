@@ -8,6 +8,12 @@ as the finding's tags, which neither its hash_code nor its unique_id_from_tool r
 change nothing in its deduplication. `groups` reads a product's findings back through DefectDojo's
 API and puts each duplicate in one group with the finding it duplicates, as the CSV that
 `python -m app.eval metrics dedup` reads.
+
+`locate` is for DefectDojo with the hash fields of SARIF set to path, line and CWE. The plug-ins'
+SARIF files name a file in a way of each tool's own, such as /src/app.py, file:///src/app.py or a
+path from SpotBugs' source folder, and Bandit's lines are sometimes off by one or two
+(app.adapters.bandit). `locate` sets each tagged result's path and lines to its finding's in the
+export of the scan, the repository-relative path and lines that Sieve's adapters read.
 """
 
 import csv
@@ -56,6 +62,31 @@ def tag_sarif(sarif: dict, findings: list[tuple[str, dict]]) -> int:
     left = sum(len(rest) for rest in ids.values())
     if left:
         raise DefectDojoError(f"{left} findings have no result in the SARIF file")
+    return count
+
+
+def locate(sarif: dict, findings: dict[str, tuple[str, int, int]]) -> int:
+    """Sets the one location of each tagged result to the file, start line and end line that
+    findings gives its finding. Returns the count of results."""
+    count = 0
+    for run in sarif.get("runs", []):
+        for result in run.get("results", []):
+            tags = [
+                tag for tag in result.get("properties", {}).get("tags", []) if tag.startswith(TAG)
+            ]
+            if len(tags) != 1 or tags[0].removeprefix(TAG) not in findings:
+                raise DefectDojoError(
+                    f"a result of rule {result.get('ruleId')} has the tags {tags}"
+                )
+            locations = result.get("locations", [])
+            if len(locations) != 1:
+                raise DefectDojoError(f"{tags[0]}: {len(locations)} locations, not one")
+            file, start, end = findings[tags[0].removeprefix(TAG)]
+            physical = locations[0].setdefault("physicalLocation", {})
+            physical["artifactLocation"] = {"uri": file}
+            region = physical.setdefault("region", {})
+            region["startLine"], region["endLine"] = start, end
+            count += 1
     return count
 
 

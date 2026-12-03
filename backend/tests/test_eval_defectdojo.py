@@ -87,6 +87,34 @@ def test_a_result_or_finding_left_over_is_refused():
         defectdojo.tag_sarif({"runs": [{"results": []}]}, [("f1", result("r1", 3))])
 
 
+def test_each_tagged_result_gets_its_findings_path_and_lines():
+    found = result("B105", 18)
+    found["locations"][0]["physicalLocation"]["artifactLocation"] = {
+        "uri": "file:///src/app.py",
+        "uriBaseId": "%SRCROOT%",
+    }
+    found["properties"] = {"tags": ["security", "sieve-f1"]}
+    sarif = {"runs": [{"results": [found]}]}
+
+    assert defectdojo.locate(sarif, {"f1": ("labs/app.py", 20, 21)}) == 1
+
+    physical = found["locations"][0]["physicalLocation"]
+    assert physical["artifactLocation"] == {"uri": "labs/app.py"}
+    assert (physical["region"]["startLine"], physical["region"]["endLine"]) == (20, 21)
+    assert physical["region"]["snippet"] == {"text": "s"}
+
+
+def test_locate_refuses_an_untagged_result_or_several_locations():
+    untagged = {"runs": [{"results": [result("r1", 3)]}]}
+    with pytest.raises(defectdojo.DefectDojoError, match="tags"):
+        defectdojo.locate(untagged, {})
+    twice = result("r1", 3)
+    twice["locations"] *= 2
+    twice["properties"] = {"tags": ["sieve-f1"]}
+    with pytest.raises(defectdojo.DefectDojoError, match="2 locations"):
+        defectdojo.locate({"runs": [{"results": [twice]}]}, {"f1": ("a.py", 3, 3)})
+
+
 def test_groups_command_reads_the_product_through_the_api(tmp_path, monkeypatch, capsys):
     asked = []
 
