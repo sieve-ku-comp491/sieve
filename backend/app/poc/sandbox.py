@@ -225,10 +225,8 @@ class DockerSandbox:
             cpus=1.0,
             pids_limit=64,
         )
-        arguments = create_arguments(spec) | {
-            "name": f"{network}-poc",
-            "command": ["python", "-I", "-c", RUNNER_SOURCE.read_text(encoding="utf-8")],
-        }
+        command = ["python", "-I", "-c", RUNNER_SOURCE.read_text(encoding="utf-8")]
+        arguments = create_arguments(spec, command) | {"name": f"{network}-poc"}
         container = self._client.containers.create(**arguments)
         container.start()
         timeout = target.ready_seconds + REQUESTS_SECONDS
