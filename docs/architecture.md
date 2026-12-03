@@ -147,7 +147,7 @@ flowchart LR
 
 The `db-data` volume, the Maven cache volumes and the `./exports` folder are left out of the diagram to keep it readable. The tables below list them. The Compose service of the back end is called `backend`. The rest of this document calls it the API.
 
-The evaluation harness, `python -m app.store load-sarif` and `python -m app.triage` are not in the diagram either. They run from `backend/` in a Python environment of their own, with a `DATABASE_URL` and LLM API keys of their own (docs/evaluation.md, Running it), and reach the database and the LLM APIs directly.
+The evaluation harness, `python -m app.store load-sarif` and `python -m app.triage` are not in the diagram either. `db` publishes no port and is only on the `backend` network, so they can't reach it from the host. Against the Compose database they run in the worker container, as `docker compose run --rm worker python -m ...`, as the README does for `load-sarif`. From a Python environment on the host, in `backend/` (docs/evaluation.md, Running it), they need a PostgreSQL of their own in `DATABASE_URL`, and LLM API keys of their own for the calls they make.
 
 ### Services
 
