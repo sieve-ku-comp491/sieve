@@ -1,6 +1,8 @@
 # Class diagrams
 
-Four interfaces let us add an analyzer, a model provider or a report format without changing the core (requirement N5). Each diagram shows the interface and at least one implementation.
+Four interfaces let us add an analyzer, a model provider or a report format without changing the core (requirement N5). Each diagram shows the interface and at least one implementation. The triage stage has no interface of that kind, but its diagrams show how one triage run groups a scan, checks each item and scores it.
+
+The names are those of the code in `backend/app` on main after #126. The diagrams leave out private helpers, except a few of the runner's that the text below refers to.
 
 ## Plug-in and SARIF adapter
 
@@ -12,64 +14,137 @@ Two interfaces keep the analyzers out of the core. A plug-in is a Docker image d
 classDiagram
   direction LR
   class ScanService {
-    +start_scan(repo_url: str, commit: str) Scan
-    +run_scan(scan_id: str) Scan
+    +start_scan(repo_url: str, commit: str, plugins: list~str~) StartedScan
+    +run_scan(scan_id: str) str
+  }
+  class StartedScan {
+    +scan_id: str
+    +job_id: str
+    +repo_url: str
+  }
+  class ScanQueue {
+    <<interface>>
+    +create_scan(repo_url: str, commit_sha: str, requested_ref: str, plugins: list~str~) tuple
+  }
+  class PostgresJobQueue {
+    +create_scan(repo_url: str, commit_sha: str, requested_ref: str, plugins: list~str~) tuple
+    +claim(kinds: list~str~) Job
+    +finish(job_id: str, error: str)
+    +recover_interrupted() list~str~
+  }
+  class ScanStore {
+    <<interface>>
+    +get_scan(scan_id: str) ScanRequest
+    +update_scan(scan_id: str, status: str, error: str, languages: list~str~, commit_sha: str)
+    +create_run(scan_id: str, plugin: PluginManifest) PluginRun
+    +update(run: PluginRun)
+    +save_findings(run: PluginRun, result: AdapterResult) list~str~
+  }
+  class PostgresRunStore {
+    +create_scan(repo_url: str, commit_sha: str, requested_ref: str) str
+    +get_scan(scan_id: str) ScanRequest
+    +update_scan(scan_id: str, status: str, error: str, languages: list~str~, commit_sha: str)
+    +create_run(scan_id: str, plugin: PluginManifest) PluginRun
+    +update(run: PluginRun)
+    +save_findings(run: PluginRun, result: AdapterResult) list~str~
+  }
+  class ScanRequest {
+    +scan_id: str
+    +repo_url: str
+    +commit_sha: str
+    +requested_ref: str
+    +status: str
+    +plugins: tuple~str~
   }
   class ScopeFile {
+    +path: Path
+    +entries: list~ScopeEntry~
     +load(path: Path)$ ScopeFile
     +allows(repo_url: str) ScopeEntry
   }
+  class ScopeEntry {
+    +url: str
+    +reason: str
+    +normalized_url: str
+  }
   class CheckoutExporter {
-    +export(entry: ScopeEntry, commit: str, dest: Path) str
+    +export(entry: ScopeEntry, ref: str, dest: Path) str
   }
   class CheckoutReader {
-    +is_file(file: str) bool
-    +read_lines(file: str) list~str~
+    +root: Path
+    +resolve(relative: str) Path
+    +is_file(relative: str) bool
+    +read_lines(relative: str) list~str~
   }
   class PluginRegistry {
     +load(plugins_dir: Path)$ PluginRegistry
     +get(name: str) PluginManifest
+    +all() list~PluginManifest~
     +for_languages(languages: set~str~) list~PluginManifest~
   }
   class PluginManifest {
     +name: str
     +image: str
-    +languages: list~str~
+    +languages: tuple~str~
     +adapter: str
-    +timeout_seconds: int
     +tool_version: str
     +rules_version: str
+    +timeout_seconds: int
     +build: BuildStep
     +load(path: Path)$ PluginManifest
+    +from_dict(data: dict)$ PluginManifest
+    +scans_every_file() bool
   }
   class BuildStep {
     +image: str
   }
+  class ScanTarget {
+    +scan_id: str
+    +repo_url: str
+  }
   class PluginRunner {
-    +run(scan: Scan, plugin: PluginManifest, run: PluginRun) PluginRun
+    +engine: ContainerEngine
+    +store: RunStore
+    +settings: RunnerSettings
+    +run(scan: ScanTarget, plugin: PluginManifest, run: PluginRun) PluginRun
     +remove_leftovers(scan_id: str)
-    -prepare_dirs(run: PluginRun)
-    -read_scan_info(out_dir: Path) int
-    -files_in_languages(scan: Scan, plugin: PluginManifest) int
+    -_prepare_dirs(run: PluginRun, plugin: PluginManifest) tuple
+    -_build_spec(scan: ScanTarget, plugin: PluginManifest, run: PluginRun) ContainerSpec
+    -_scan_spec(scan: ScanTarget, plugin: PluginManifest, run: PluginRun, with_build: bool) ContainerSpec
+    -_check_output(checkout: Path, out_dir: Path, plugin: PluginManifest, run: PluginRun) PluginRun
+  }
+  class RunnerSettings {
+    +data_dir: Path
+    +data_volume: str
+    +build_network: str
+    +memory: str
+    +cpus: float
+    +scan_pids_limit: int
+    +build_pids_limit: int
+    +from_env(environ: dict)$ RunnerSettings
   }
   class RunStore {
+    <<interface>>
     +create_run(scan_id: str, plugin: PluginManifest) PluginRun
     +update(run: PluginRun)
-    +save_findings(run: PluginRun, findings: list~Finding~)
   }
   class RunLog {
+    +path(run_id: str) Path
     +append(run_id: str, text: str)
   }
   class ContainerEngine {
     <<interface>>
-    +run(spec: ContainerSpec, timeout_seconds: int) ContainerResult
+    +run(spec: ContainerSpec, timeout_seconds: float) ContainerResult
     +image_digest(image: str) str
     +remove_labeled(label: str, value: str)
+    +network_is_internal(name: str) bool
   }
   class DockerEngine {
-    +run(spec: ContainerSpec, timeout_seconds: int) ContainerResult
+    +from_env()$ DockerEngine
+    +run(spec: ContainerSpec, timeout_seconds: float) ContainerResult
     +image_digest(image: str) str
     +remove_labeled(label: str, value: str)
+    +network_is_internal(name: str) bool
   }
   class ContainerSpec {
     +image: str
@@ -88,10 +163,11 @@ classDiagram
     +sysctls: dict
   }
   class Mount {
-    +volume: str
-    +subpath: str
     +target: str
     +read_only: bool
+    +volume: str
+    +subpath: str
+    +host_path: str
   }
   class ContainerResult {
     +exit_code: int
@@ -116,7 +192,7 @@ classDiagram
     +tool_version: str
     +rules_version: str
     +status: RunStatus
-    +reason: str
+    +reason: Reason
     +exit_code: int
     +started_at: datetime
     +finished_at: datetime
@@ -136,41 +212,69 @@ classDiagram
     failed
     timed_out
   }
+  class Reason {
+    <<enumeration>>
+    exit_code
+    missing_sarif
+    nothing_scanned
+    invalid_sarif
+    out_of_memory
+    build_failed
+    runner_error
+    interrupted
+  }
 
+  ScanService ..> StartedScan : returns
+  ScanService --> ScanQueue
+  ScanService --> ScanStore
   ScanService --> ScopeFile
   ScanService --> CheckoutExporter
   ScanService --> PluginRegistry
   ScanService --> PluginRunner
-  ScanService --> RunStore
   ScanService --> AdapterRegistry
+  ScanService --> SarifValidator
+  ScanService --> RunLog
+  ScanService ..> CheckoutReader
+  ScanQueue <|.. PostgresJobQueue
+  ScanStore <|.. PostgresRunStore
+  RunStore <|.. PostgresRunStore
+  ScanStore ..> ScanRequest
+  ScopeFile o-- ScopeEntry
+  CheckoutExporter ..> ScopeEntry
   PluginRegistry o-- PluginManifest
   PluginManifest *-- BuildStep
   PluginRunner --> ContainerEngine
   PluginRunner --> SarifValidator
   PluginRunner --> RunStore
   PluginRunner --> RunLog
+  PluginRunner --> RunnerSettings
+  PluginRunner ..> ScanTarget
   ContainerEngine <|.. DockerEngine
   ContainerEngine ..> ContainerSpec
   ContainerEngine ..> ContainerResult
   ContainerSpec *-- Mount
   RunStore ..> PluginRun : stores
   PluginRun --> RunStatus
+  PluginRun --> Reason
   SarifValidator ..> InvalidSarif : raises
   note for PluginManifest "Example: the Semgrep plug-in<br>name = semgrep, adapter = semgrep<br>image = sieve-plugin-semgrep:1.183.0-16b9e6d<br>languages = python, java, javascript, typescript<br>timeout_seconds = 600, no build step"
 ```
 
 How `ScanService` works:
 
-1. `start_scan()` runs in the API. It checks the repository with `ScopeFile.allows()`, which returns the matching scope entry or refuses the scan before anything else (requirement F2). It then creates the scan and puts a job in the queue, and the worker calls `run_scan()`.
-2. `run_scan()` calls `CheckoutExporter.export()`. The exporter clones the URL from the scope entry without credentials, redirects or submodules, refuses a commit that isn't on a branch or tag of that repository, and exports the files into `sieve-data` without the .git folder, symbolic links or the tools' ignore files. It returns the full commit hash, which the scan stores. `run_scan()` then finds the languages in the checkout and asks `PluginRegistry.for_languages()` for the plug-ins to run.
-3. For each plug-in, `RunStore.create_run()` stores a `PluginRun` as `pending`, so the run's ID exists before any container starts: the containers' labels and folders use it. `PluginRunner.run()` creates the run's folders and gives them to user 10001, and updates the status through `RunStore.update()` at every change: `building`, `running`, and the end status.
-4. The runner builds a `ContainerSpec` with every flag from docs/interfaces.md as a field, for the build container and then the scan container, within one time limit. Because the flags are fields, the runner's tests can check them with a fake engine. `ContainerEngine.run()` waits until the container exits or the limit passes, and removes the container in every case, including when it was created but failed to start. `RunLog` keeps both steps' output in the run's log, up to 5 MB.
-5. The runner turns the result into a status and reason. It uses the exit code, `timed_out`, `out_of_memory` and `start_failed` from `ContainerResult`; `SarifValidator.validate()`, whose `InvalidSarif` carries the reason `missing_sarif` or `invalid_sarif`; and `read_scan_info()` with `files_in_languages()` for `nothing_scanned`. It records the image digest and the versions in the `PluginRun`.
-6. For each succeeded run, `ScanService` passes the SARIF file to the plug-in's adapter (below), and `RunStore.save_findings()` stores all of the run's findings in one transaction, together with the run's result and dropped counts. The adapter's warnings go to `RunLog`. A failed run doesn't stop the others.
+1. `start_scan()` runs in the API, where the service has a `ScanQueue` and the plug-in registry but no `ScanStore` or runner. It checks the repository with `ScopeFile.allows()`, which returns the matching scope entry or refuses the scan before anything else (requirement F2), and `split_ref()` turns the commit into a full hash or a branch, tag or short hash. When the request names plug-ins, each has to be in the `PluginRegistry`, or `PluginChoiceError` refuses it. Only then does `ScanQueue.create_scan()` store the scan, with its chosen plug-ins, and its `scan` job in one transaction. It returns a `StartedScan`, and the worker calls `run_scan()` when it takes the job.
+2. `run_scan()` loads the scope file again, so a repository taken out of it after the scan was queued is not cloned, and calls `CheckoutExporter.export()`. The exporter clones the URL from the scope entry without credentials, redirects or submodules, refuses a commit that isn't on a branch or tag of that repository, and exports the files into `sieve-data` without the .git folder, symbolic links or the tools' ignore files. It returns the full commit hash, which the scan stores. `run_scan()` then finds the languages in the checkout with `detect_languages()` and asks `PluginRegistry.for_languages()` for the plug-ins to run. A scan that chose its plug-ins keeps only those of them, and fails with an error naming them when none reads a language of the checkout.
+3. For each plug-in, `ScanStore.create_run()` stores a `PluginRun` as `pending`, so the run's ID exists before any container starts: the containers' labels and folders use it. A plug-in whose adapter isn't in the `AdapterRegistry` fails as `runner_error` before its container starts. The others run at most two at a time, each through `PluginRunner.run()` with a `ScanTarget` of the scan's ID and repository URL. The runner creates the run's folders with `_prepare_dirs()` and gives them to user 10001, and updates the status through `RunStore.update()` at every change: `building`, `running`, and the end status.
+4. The runner builds a `ContainerSpec` with every flag from docs/interfaces.md as a field, with `_build_spec()` for the build container and then `_scan_spec()` for the scan container, within one time limit. Because the flags are fields, the runner's tests can check them with a fake engine. Before a build step, `ContainerEngine.network_is_internal()` has to confirm that the build network is internal and has no address of the host. `ContainerEngine.run()` waits until the container exits or the limit passes, and removes the container in every case, including when it was created but failed to start. `RunLog` keeps both steps' output in the run's log, up to 5 MB.
+5. The runner turns the result into a status and a `Reason`. It uses the exit code, `timed_out`, `out_of_memory` and `start_failed` from `ContainerResult`, and then, in `_check_output()`, `SarifValidator.validate()`, whose `InvalidSarif` carries the reason `missing_sarif` or `invalid_sarif`, and the functions `read_scan_info()` and `count_files()` for `nothing_scanned`. It records the image digest and the versions in the `PluginRun`.
+6. As each succeeded run ends, `ScanService` validates its SARIF file, passes it to the plug-in's adapter (below), and `ScanStore.save_findings()` stores all of the run's findings and the run with its dropped count in one transaction, which also matches the findings to earlier scans of the repository. The adapter's warnings go to `RunLog`. A run whose findings can't be stored fails as `runner_error`, and a failed run doesn't stop the others.
+7. When every run has ended, `scan_status()` gives the scan `completed`, `partial` or `failed` by the rules in docs/interfaces.md, and `run_scan()` returns it. The worker then queues the scan's triage run (Triage stage, below).
+
+`PostgresJobQueue` and `PostgresRunStore` implement the queue and the stores on the `jobs`, `scans`, `analyzer_runs`, `findings` and `locations` tables of docs/database.md. `PostgresRunStore.create_scan()` is used only by `python -m app.store load-sarif`, which stores a saved run without a job.
 
 `ContainerEngine` is an interface so that the runner's tests can use a fake engine without Docker, and so that Podman could be added later. `DockerEngine` uses the Docker SDK for Python, version 7.2.0 or later. `remove_leftovers()` removes containers labeled with a scan's ID, for scans that were running when the worker stopped.
 
-`CheckoutReader` is the one way to read a checkout. It resolves every path and refuses any that leaves the checkout. The adapters use it, and so can the triage agent's context collector and tools, so that no read can follow a path out of the checkout.
+`CheckoutReader` is the one way to read a checkout. It resolves every path and refuses any that leaves the checkout. The adapters use it, and so do the triage stage's `ContextCollector` and `AgentTools` and the report store, so that no read can follow a path out of the checkout.
 
 ### SARIF adapter
 
@@ -210,6 +314,7 @@ classDiagram
   }
   class SpotBugsAdapter {
     +tool: str
+    +to_findings(sarif: dict, run: PluginRun, reader: CheckoutReader) AdapterResult
     #normalize_path(uri: str, base_id: str, base_ids: dict) str
   }
   class EslintAdapter {
@@ -228,11 +333,11 @@ classDiagram
     +findings: list~Finding~
     +dropped: dict
     +warnings: list~str~
+    +more_warnings: int
+    +dropped_count: int
   }
   class Fingerprinter {
     +assign(findings: list~Finding~, file_lines: dict)
-    +fingerprint(tool: str, rule_id: str, file: str, lines: list~str~, occurrence: int)$ str
-    +context_hash(file_lines: list~str~, start_line: int, end_line: int)$ str
   }
   class Finding {
     +finding_id: str
@@ -287,7 +392,7 @@ classDiagram
   Location <|-- FlowStep
 ```
 
-`BaseSarifAdapter` does the mapping that is the same for every tool, as described in docs/finding-format.md: it finds each result's rule, keeps only results that `keep()` accepts, normalizes paths, reads CWEs from tags, relationships and taxa, applies the default level, marks suppressed results, maps locations and code flows, and takes `tool_version` from the plug-in run. It reads each flagged file once through `CheckoutReader`, applies `mask()`, and passes the masked lines of all files to `Fingerprinter.assign()`. The fingerprinter computes the fingerprints, the context hashes and the `fingerprint_ambiguous` flags for all findings of the run at once, since the occurrence numbers depend on the other findings. Because it only gets lines that `mask()` has already handled, no secret that an adapter masks can reach a hash.
+`BaseSarifAdapter` does the mapping that is the same for every tool, as described in docs/finding-format.md: it finds each result's rule, keeps only results that `keep()` accepts, normalizes paths, reads CWEs from tags, relationships and taxa, applies the default level, marks suppressed results, maps locations and code flows, and takes `tool_version` from the plug-in run. It reads each flagged file once through `CheckoutReader`, applies `mask()`, and passes the masked lines of all files to `Fingerprinter.assign()`. The fingerprinter computes the fingerprints and the context hashes with the functions `fingerprint()` and `context_hash()` of `app.adapters.fingerprint`, and the `fingerprint_ambiguous` flags for all findings of the run at once, since the occurrence numbers depend on the other findings. Because it only gets lines that `mask()` has already handled, no secret that an adapter masks can reach a hash.
 
 `to_findings()` returns an `AdapterResult` with the findings, the number of results dropped for each reason, and the warnings for the run's log. It fills `finding_id` only when the findings store saves the finding.
 
@@ -295,7 +400,7 @@ A tool's adapter overrides only what its tool does differently:
 
 - `SemgrepAdapter.confidence()` reads the `HIGH CONFIDENCE`, `MEDIUM CONFIDENCE` and `LOW CONFIDENCE` rule tags, and `tool_fingerprint()` returns nothing, because Semgrep without a login writes `requires login` instead of a fingerprint.
 - `BanditAdapter.confidence()` reads each result's `issue_confidence` property. `region()` moves the location to the line Bandit reports when the SARIF region starts above it, and `snippet()` returns nothing, so the snippet is read from the checkout, because Bandit's own snippet can come from the wrong line (docs/finding-format.md).
-- `SpotBugsAdapter.normalize_path()` also tries the source folders the Java build step listed, because SpotBugs writes paths relative to a source folder when it doesn't know the folder.
+- `SpotBugsAdapter.normalize_path()` also tries the source folders the Java build step listed, because SpotBugs writes paths relative to a source folder when it doesn't know the folder. Its `to_findings()` keeps the run's `CheckoutReader` for that while it maps the run.
 - `EslintAdapter.cwes()` maps the rules of eslint-plugin-security to CWEs with the table in docs/finding-format.md, because the plug-in gives none.
 - `GitleaksAdapter.cwes()` returns `CWE-798`, and `mask()` replaces every flagged line with `REDACTED`. In other adapters `mask()` returns the lines unchanged.
 
@@ -563,9 +668,244 @@ DeepSeek, Qwen, GLM and Kimi serve OpenAI's Chat Completions format, so they ext
 
 Temperature 0 goes only to models that accept it, as marked in models.json. `LLMClient` doesn't choose between models: a call that names none goes to `default_model`, deepseek-flash, and the triage agent asks the run's model about every item and its second model, if it has one, only when the first is unsure.
 
+## Triage stage
+
+Grouping, the false-positive check and the score step run as one stage: a triage run of one scan, with one budget and one `LLMClient` (#94). The run itself is a set of functions in `backend/app/triage/run.py`, shown below as the module `triage_run`, and the steps are classes. docs/interfaces.md, Triage API, has the inputs and outputs of each step.
+
+### Triage run and grouping
+
+```mermaid
+classDiagram
+  direction LR
+  class triage_run {
+    <<module>>
+    +triage_scan(conninfo: str, scan_id: str, budget_usd: Decimal, models: list~str~, data_dir: Path, workers: int, cvss_v31: bool) TriageResult
+    +queue_triage(conninfo: str, scan_id: str, budget_usd: Decimal, models: list~str~) tuple
+    +run_triage(conninfo: str, run: TriageRun, data_dir: Path, job_id: str, workers: int, cvss_v31: bool) TriageResult
+    +start_run(conninfo: str, scan_id: str, budget_usd: Decimal, models: list~str~) TriageRun
+    +load_run(conninfo: str, run_id: str) TriageRun
+    +scan_budget(conninfo: str, scan_id: str) Decimal
+    +save_verdict(conninfo: str, run_id: str, item: TriageItem, verdict: Verdict, severity: Severity) str
+  }
+  class TriageRun {
+    +id: str
+    +scan_id: str
+    +model: str
+    +second_model: str
+    +budget_usd: Decimal
+    +status: str
+    +cost_usd: Decimal
+    +error: str
+  }
+  class TriageResult {
+    +run: TriageRun
+    +items: list~TriageItem~
+    +verdicts: dict
+    +severities: dict
+    +decided_before: set~str~
+    +groups: list~Group~
+  }
+  class ScanBusy {
+    <<exception>>
+  }
+  class dedup_store {
+    <<module>>
+    +group_scan(conninfo: str, scan_id: str, lookup: FunctionLookup, later_steps: list~GroupingStep~, triage_run_id: str) list~Group~
+    +scan_findings(conn: Connection, scan_id: str) list~ScanFinding~
+    +save_groups(conn: Connection, scan_id: str, groups: list~Group~)
+  }
+  class GroupingStep {
+    <<interface>>
+    +group(findings: list~ScanFinding~, groups: list~Group~) list~Group~
+  }
+  class RuleStep {
+    +group(findings: list~ScanFinding~, groups: list~Group~) list~Group~
+  }
+  class SimilarityStep {
+    +group(findings: list~ScanFinding~, groups: list~Group~) list~Group~
+  }
+  class LLMStep {
+    +questions: int
+    +stopped: str
+    +group(findings: list~ScanFinding~, groups: list~Group~) list~Group~
+  }
+  class TextScorer {
+    +similarity(a: ScanFinding, b: ScanFinding) float
+  }
+  class ScanFinding {
+    +finding_id: str
+    +tool: str
+    +rule_id: str
+    +cwe: tuple~str~
+    +message: str
+    +tool_severity: str
+    +file: str
+    +start_line: int
+    +end_line: int
+    +rule_description: str
+    +snippet: str
+    +language: str
+  }
+  class Group {
+    +members: list~ScanFinding~
+    +method: str
+    +reason: str
+    +rule: str
+    +similarity: float
+    +llm_call_ids: list~str~
+    +group_id: str
+    +representative: ScanFinding
+    +check()
+  }
+  class FunctionLookup {
+    <<interface>>
+    +enclosing_function(file: str, line: int) FunctionSpan
+  }
+  class TreeSitterFunctionLookup {
+    +enclosing_function(file: str, line: int) FunctionSpan
+    +functions(file: str) list~FunctionSpan~
+  }
+  class NoFunctionLookup {
+    +enclosing_function(file: str, line: int) FunctionSpan
+  }
+  class FunctionSpan {
+    +name: str
+    +start_line: int
+    +end_line: int
+  }
+
+  triage_run ..> TriageRun : records
+  triage_run ..> TriageResult : returns
+  triage_run ..> ScanBusy : raises
+  triage_run ..> dedup_store : groups the scan
+  triage_run ..> LLMClient : one per run
+  triage_run ..> Budget : one per run
+  dedup_store ..> GroupingStep : runs in order
+  GroupingStep <|.. RuleStep
+  GroupingStep <|.. SimilarityStep
+  GroupingStep <|.. LLMStep
+  SimilarityStep --> TextScorer
+  LLMStep --> TextScorer
+  LLMStep --> LLMClient
+  RuleStep --> FunctionLookup
+  SimilarityStep --> FunctionLookup
+  LLMStep --> FunctionLookup
+  FunctionLookup <|.. TreeSitterFunctionLookup
+  FunctionLookup <|.. NoFunctionLookup
+  FunctionLookup ..> FunctionSpan
+  GroupingStep ..> Group
+  Group o-- ScanFinding
+  TriageResult *-- TriageRun
+```
+
+How a triage run works:
+
+1. When a scan job ends with the scan `completed` or `partial`, the worker calls `queue_scan_triage()` in `backend/app/worker.py`. It sets the budget with `scan_budget()`, US$0.02 for each finding that isn't hidden, and `queue_triage()` records a `TriageRun` as `running` together with its `triage` job, in one transaction. The worker runs that job with `load_run()` and `run_triage()`. From the command line, `python -m app.triage` calls `triage_scan()`, which takes the scan's lock, records the run with `start_run()` and calls `run_triage()` the same way.
+2. `run_triage()` takes a PostgreSQL advisory lock on the scan, or raises `ScanBusy` when another run holds it, and makes one `LLMClient` with a `Budget` of the run's `budget_usd` and the run's ID, so every call of the run is charged to it (Client, above). It reads the scan's checkout through one `CheckoutReader` and parses it with one `TreeSitterFunctionLookup`.
+3. Unless the scan has groups or a run that grouped it, `group_scan()` groups it once: `RuleStep` with the lookup, then `SimilarityStep` and `LLMStep`, which asks the run's model, and its second model when the first is unsure, about the pairs that `TextScorer` leaves unclear. The groups and the links to their calls are saved, and `grouped_at` is set on the run, in one transaction.
+4. `scan_items()` in `backend/app/context/store.py` reads the scan's items through `ContextCollector` (below). The items an earlier run of the scan decided are skipped. For each of the rest, `FalsePositiveCheck.check()` gives a `Verdict`, `SeverityScore.score()` gives a `Severity` when the verdict came from a model, and `save_verdict()` saves both with the links to their calls in `verdict_llm_calls`, in one transaction. With `workers` above 1, that many items run at a time, each in a thread of its own.
+5. The run ends as `finished`, as `stopped_at_budget` when `Budget` raises `BudgetExceeded`, or as `failed` with the error. Its `cost_usd` is the sum of its calls in `llm_calls`, written after each item and at the end. `TriageResult` gives the caller the items, the verdicts and severities by item ID, the items decided before and the groups the run made.
+
+### Check and score
+
+```mermaid
+classDiagram
+  direction LR
+  class ContextCollector {
+    +item(item_id: str, findings: list~Finding~, repo: Repo, others: list~Flagged~) TriageItem
+    +context(findings: list~Finding~, others: list~Flagged~) CodeContext
+  }
+  class InjectionScanner {
+    +lines(file: str, start_line: int, end_line: int) list~tuple~
+  }
+  class TriageItem {
+    +item_id: str
+    +findings: list~Finding~
+    +context: CodeContext
+    +repo: Repo
+  }
+  class CodeContext {
+    +code: str
+    +location: Lines
+    +function: FunctionSpan
+    +data_flow: list~FlowStep~
+    +injection_lines: list~Lines~
+    +injection_suspected: bool
+  }
+  class Repo {
+    +scan_id: str
+    +commit: str
+  }
+  class Lines {
+    +file: str
+    +start_line: int
+    +end_line: int
+  }
+  class FalsePositiveCheck {
+    +check(item: TriageItem) Verdict
+  }
+  class SeverityScore {
+    +score(item: TriageItem, verdict: Verdict) Severity
+  }
+  class AgentTools {
+    +call(request: dict, near: str) ToolResult
+    +read_file(path: str, start_line: int, end_line: int) ToolResult
+    +find_definition(symbol: str, near: str) ToolResult
+    +lines(relative: str) list~str~
+    +line_count(relative: str) int
+    +canonical(path: str) str
+  }
+  class ToolResult {
+    +values: dict
+    +code: list~CodeBlock~
+  }
+  class Verdict {
+    +verdict: str
+    +reasoning: str
+    +cited_lines: list~Lines~
+    +injection_suspected: bool
+    +injection_lines: list~Lines~
+    +model: str
+    +llm_calls: list~str~
+    +answered: bool
+  }
+  class Severity {
+    +cvss_v4: Cvss
+    +cvss_v31: Cvss
+    +model: str
+    +llm_calls: list~str~
+  }
+  class Cvss {
+    +vector: str
+    +score: float
+    +level: str
+    +justifications: dict
+  }
+
+  ContextCollector --> CheckoutReader
+  ContextCollector --> FunctionLookup
+  ContextCollector --> InjectionScanner
+  ContextCollector ..> TriageItem : builds
+  TriageItem *-- CodeContext
+  TriageItem *-- Repo
+  CodeContext *-- Lines
+  FalsePositiveCheck --> LLMClient
+  FalsePositiveCheck --> AgentTools
+  SeverityScore --> LLMClient
+  SeverityScore --> AgentTools
+  AgentTools --> CheckoutReader
+  AgentTools --> AdapterRegistry
+  AgentTools ..> ToolResult
+  FalsePositiveCheck ..> Verdict : returns
+  SeverityScore ..> Severity : returns
+  Severity *-- Cvss
+```
+
+`ContextCollector` builds each item's code, the function around its findings or the lines around them, with the lines an adapter masks still masked, and `InjectionScanner` finds the comments and strings that look like instructions to an AI. `FalsePositiveCheck` asks with the prompt `triage_verdict` and runs the model's `read_file` and `find_definition` requests through `AgentTools`, at most 5 per item. `answered` is false when no model gave an answer that could be used: the verdict is then the check's own `unsure`, the item gets no score, and it is left for the next run. `SeverityScore` asks with the prompt `triage_severity` and scores the vector with `score_v4()` in `backend/app/cvss.py`, and `score_v31()` too when the run asks for v3.1 metrics. Both try the run's models in order, and go to the second only when the first gives no usable answer, or for the check, an unsure one. docs/interfaces.md, Triage API, has the limits of each.
+
 ## Report format
 
-A report format turns a `Report` into the text of one exported file. Markdown is the core format, and the platform formats are stretch goals (T4.2). The fields of `Report` follow the report schema in docs/interfaces.md.
+A report format turns a `Report` into the text of one exported file. Markdown is the core format, and `default_formats()` gives only `MarkdownFormat`. The HackerOne and Bugcrowd formats are stretch goals (T4.2, #130) and don't exist in the code yet. The fields of `Report` follow the report schema in docs/interfaces.md. `Severity` and `Location` here are the report's own, in `backend/app/reports/models.py`, not the triage stage's.
 
 ```mermaid
 classDiagram
@@ -576,6 +916,8 @@ classDiagram
     +render(report: Report) str
   }
   class MarkdownFormat {
+    +name: str
+    +file_extension: str
     +render(report: Report) str
   }
   class HackerOneFormat {
@@ -588,38 +930,137 @@ classDiagram
   }
   class Report {
     +report_id: str
-    +finding_ids: list~str~
+    +finding_ids: tuple~str~
     +title: str
     +summary: str
     +impact: str
-    +steps_to_reproduce: list~str~
+    +steps_to_reproduce: tuple~str~
     +fix: str
-    +references: list~str~
-    +severity: CvssScore
-    +locations: list~Location~
+    +references: tuple~str~
+    +severity: Severity
+    +locations: tuple~Location~
     +version: int
     +approved_by: str
     +approved_at: datetime
     +status: str
+    +exported_at: datetime
+    +of(report_id: str, finding_ids: tuple~str~, text: ReportText, status: str, exported_at: datetime)$ Report
   }
-  class CvssScore {
+  class ReportText {
+    +version: int
+    +source: str
+    +title: str
+    +summary: str
+    +impact: str
+    +steps_to_reproduce: tuple~str~
+    +fix: str
+    +references: tuple~str~
+    +severity: Severity
+    +locations: tuple~Location~
+    +llm_call_id: str
+    +author: str
+    +approved_by: str
+    +approved_at: datetime
+    +created_at: datetime
+    +approved: bool
+    +with_fields(fields: dict) ReportText
+  }
+  class Severity {
     +vector: str
     +score: float
     +level: str
   }
+  class Location {
+    +file: str
+    +start_line: int
+    +end_line: int
+  }
+  class FindingContext {
+    +finding_ids: tuple~str~
+    +states: dict
+    +rules: tuple~RuleHit~
+    +cwes: tuple~str~
+    +locations: tuple~Location~
+    +code: tuple~CodeBlock~
+    +reasoning: str
+    +cited_lines: tuple~Location~
+    +severity: Severity
+    +justifications: dict
+    +injection_suspected: bool
+  }
   class ReportService {
-    +draft(finding_ids: list~str~) Report
+    +store: ReportStore
+    +client: LLMClient
+    +exports_dir: Path
+    +formats: dict
+    +model: str
+    +draft(finding_ids: tuple~str~) Report
     +edit(report_id: str, fields: dict, editor: str, version: int) Report
     +redraft(report_id: str) Report
     +approve_text(report_id: str, version: int, approver: str) Report
     +export(report_id: str, exported_by: str, format: str) str
     +export_check(report_id: str) list~str~
+    +get(report_id: str) Report
+    +versions(report_id: str) list~ReportText~
+  }
+  class ReportStore {
+    <<interface>>
+    +finding_context(finding_ids: tuple~str~) FindingContext
+    +report_for(finding_ids: tuple~str~) str
+    +create_report(finding_ids: tuple~str~, text: ReportText) str
+    +get_report(report_id: str) StoredReport
+    +current_text(report_id: str) ReportText
+    +texts(report_id: str) list~ReportText~
+    +add_text(report_id: str, text: ReportText, finding_ids: tuple~str~, after: int) ReportText
+    +approve_text(report_id: str, version: int, approver: str, at: datetime) ReportText
+    +export_refusals(report_id: str) list~str~
+    +mark_exported(report_id: str, version: int, path: str, exported_by: str, at: datetime, format: str)
+  }
+  class PostgresReportStore {
+    +conninfo: str
+    +data_dir: Path
+  }
+  class InMemoryReportStore {
+    +set_state(finding_id: str, state: str)
+    +change_finding(finding_id: str, fields: dict)
+  }
+  class StoredReport {
+    +report_id: str
+    +finding_ids: tuple~str~
+    +status: str
+    +exported_at: datetime
+    +exported_text_version: int
+    +export_path: str
+    +exported_by: str
+    +format: str
+  }
+  class ReportJobs {
+    +item(finding_id: str) Item
+    +queue_draft(finding_id: str) Item
+    +queue_redraft(report_id: str, finding_id: str) DraftJob
+  }
+  class Item {
+    +item_id: str
+    +approved: tuple~str~
+    +report_id: str
+    +job: DraftJob
+  }
+  class DraftJob {
+    +id: str
+    +status: str
+    +error: str
+    +report_id: str
+  }
+  class ReportError {
+    <<exception>>
   }
   class NotApproved {
     <<exception>>
+    +reasons: list~str~
   }
   class ReportInvalid {
     <<exception>>
+    +problems: list~str~
   }
   class ReportDraftError {
     <<exception>>
@@ -630,19 +1071,41 @@ classDiagram
   class StaleVersion {
     <<exception>>
   }
+  class UnknownReport {
+    <<exception>>
+  }
+  class UnknownFormat {
+    <<exception>>
+  }
 
   ReportFormat <|.. MarkdownFormat
   ReportFormat <|.. HackerOneFormat
   ReportFormat <|.. BugcrowdFormat
   ReportFormat ..> Report
-  Report --> CvssScore
+  Report --> Severity
+  Report o-- Location
+  ReportText --> Severity
+  ReportText o-- Location
+  Report ..> ReportText : made from
   ReportService --> ReportFormat
+  ReportService --> ReportStore
+  ReportService --> LLMClient
   ReportService ..> Report
-  ReportService ..> NotApproved : raises
-  ReportService ..> ReportInvalid : raises
-  ReportService ..> ReportDraftError : raises
-  ReportService ..> ReportExported : raises
-  ReportService ..> StaleVersion : raises
+  ReportService ..> FindingContext
+  ReportStore <|.. PostgresReportStore
+  ReportStore <|.. InMemoryReportStore
+  ReportStore ..> StoredReport
+  ReportStore ..> ReportText
+  ReportJobs ..> Item
+  Item --> DraftJob
+  ReportError <|-- NotApproved
+  ReportError <|-- ReportInvalid
+  ReportError <|-- ReportDraftError
+  ReportError <|-- ReportExported
+  ReportError <|-- StaleVersion
+  ReportService ..> ReportError : raises
+  ReportStore ..> UnknownReport : raises
+  ReportService ..> UnknownFormat : raises
 ```
 
 `ReportService.export()` checks that every finding in the report is approved and that a person approved the report's current text, and raises `NotApproved` with every reason otherwise, so nothing leaves Sieve without a person's approval (requirement F5). A text copies the severity and the locations of its findings when it is drafted, and an edit can't change them, so `export()` also raises `NotApproved` when they no longer match the approved findings, for example after a member is rejected or the reviewer edits the severity. The reason asks for a new draft. It writes the file to the exports folder under a temporary name, and gives it its own name only after the store marks the report exported, so an export the store refuses, such as a second click on Export, leaves the first one's file in place. It returns the file's text, and `exported_by` is who exported it. At export, the service saves which version was exported, in which format, and the review that approved each finding (requirement F5, test 4).
@@ -652,3 +1115,5 @@ classDiagram
 `edit()`, when the reviewer changes a part of the text, and `redraft()`, when the reviewer asks for a new draft, each save a new version without an approval, so the text has to be approved again with `approve_text()`. The earlier versions stay. `edit()` changes the six text parts, and raises `ReportInvalid` if the result is not a complete report. A draft and an edit are held to the same limits: a title of at most 200 characters, a summary, impact and fix of at most 10,000 each, at most 30 steps and 30 references of at most 2,000 characters each, and no control character other than tab and line breaks. An edit that changes nothing saves nothing, so it doesn't undo an approval. `redraft()` sends the earlier text and the number of the new draft as data, so it is a different request and the cache can't answer it with the same text. It drafts from the members that are approved at that time, and those become the report's findings, so after a member is rejected or approved or the reviewer edits the severity, a new draft brings the text up to date. The export refuses a member approved after the text was drafted, or one the text was drafted from that is no longer approved, and asks for a new draft. The store checks this again in the export's own transaction, under its locks, so a rejection that lands while the export file is written can't slip through. An edit's CWE check also counts only the members the text was drafted from. `approve_text()` takes the version the reviewer read, and raises `StaleVersion` if a newer one has been saved, so a newer text can't be approved unseen. An exported report is final: `edit()`, `redraft()` and `approve_text()` raise `ReportExported` for it, as the API refuses new edits on a reported finding (docs/finding-states.md).
 
 The store behind the service is an interface. The tests use an in-memory store, and the Postgres store on the tables of docs/database.md implements the same interface. Given the data folder, the Postgres store drafts from the scan's checkout: the lines around the findings and the verdict's cited lines, 20 on each side as in the triage item, with every finding of the scan in those files masked by its adapter first, so a secret Gitleaks found a few lines away stays hidden. Without the data folder, or for a file it can't read, it sends the flagged lines only. HackerOne's format maps the severity to its CVSS-based rating, and Bugcrowd's maps it to a VRT priority.
+
+A draft calls an LLM, and only the worker has the API keys. So the API makes `ReportService` without a client, for edits, approvals and exports, and `ReportJobs` in `backend/app/reports/jobs.py` queues each draft as a `report_draft` job: `queue_draft()` for the first draft of an approved finding or group, `queue_redraft()` for a new one. An `Item` is the finding or its group, with its approved members, its report and its latest `DraftJob`. The worker runs the job with `run_draft_job()`, which makes a `ReportService` with an `LLMClient` on the first model of the scan's latest triage run and what is left of that run's budget, so a draft's calls are charged to the run.

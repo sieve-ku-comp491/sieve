@@ -6,7 +6,7 @@ This document shows how a finding moves from an analyzer's SARIF output to an ex
 
 Rectangles are processes, cylinders are data stores, and rounded boxes are people and outside services. The dashed box is the boundary of the researcher's machine: every arrow that crosses it to an outside service is listed in the next section. The researcher sits at the machine, so the arrows to and from the researcher are not network traffic. Dashed arrows are stretch goals.
 
-The flow is split in two. The checkout and the findings store appear in both halves.
+The flow is split in two. The scope file, the checkout and the findings store appear in more than one place. The first half starts where the researcher starts a scan, on the web app's scan page or with the CLI, and the second half starts when the worker queues the scan's triage run. The run groups the scan, checks each item and scores it, all within one budget.
 
 ### From the repository to findings
 
@@ -16,6 +16,9 @@ flowchart TB
 
   subgraph machine [Researcher's machine]
     scope[(Scope file)]
+    manifests[(Plug-in manifests)]
+    scanpage[Scan page and progress page]
+    check[REST API: scope and plug-in check]
     clone[Clone and export the commit]
     checkout[(Checkout in sieve-data)]
     build[Java build step]
@@ -31,11 +34,20 @@ flowchart TB
   maven([Maven Central])
   h1([HackerOne API])
 
-  researcher -->|repository URL| clone
-  scope -->|allowed repositories| clone
+  scope -->|"GET /scope: allowed repositories and reasons"| scanpage
+  manifests -->|"GET /plugins: analyzers and their languages"| scanpage
+  researcher -->|repository, commit and analyzers| scanpage
+  scanpage -->|"POST /scans: repository URL, commit, analyzers"| check
+  researcher -->|"repository URL and commit, through the CLI"| check
+  scope -->|allowed repositories| check
+  manifests -->|plug-in names| check
+  check -->|"scan and its job, only after both checks pass"| store
+  store -->|scan job| clone
+  scope -->|URL of the scope entry| clone
   clone -->|"repository URL and commit"| git
   git -->|public source code| clone
   clone -->|files only, no links or .git| checkout
+  manifests -->|images of the chosen plug-ins that read the checkout's languages| analyzer
   checkout -->|source, read-only| build
   build -->|dependency requests| proxy
   proxy -->|HTTPS, CONNECT to repo.maven.apache.org:443 only| maven
@@ -46,6 +58,7 @@ flowchart TB
   sarif --> adapter
   checkout -->|flagged lines| adapter
   adapter -->|findings| store
+  store -->|"GET /scans/{id}: status, plug-in runs, triage run"| scanpage
   platform -.->|token and program handle| h1
   h1 -.->|program scope| platform
   platform -.->|in-scope assets| scope
@@ -64,9 +77,11 @@ flowchart TB
   subgraph machine [Researcher's machine]
     checkout[(Checkout in sieve-data)]
     store[(Findings store)]
-    dedup[Deduplication]
-    fp[False-positive check]
-    sev[Severity scoring]
+    subgraph triage ["Triage run, one job per scan"]
+      dedup[Grouping]
+      fp[False-positive check]
+      sev[Severity scoring]
+    end
     provider[Provider interface]
     calls[(LLM calls table and cache)]
     review[Review screen]
@@ -76,14 +91,15 @@ flowchart TB
 
   llm([Hosted LLM APIs])
 
-  store -->|findings| dedup
-  dedup -->|duplicate groups| store
-  store -->|triage items| fp
+  store -->|findings of a completed or partial scan| dedup
+  checkout -->|enclosing functions, found with tree-sitter| dedup
+  dedup -->|duplicate groups and the calls behind them| store
+  store -->|triage items, without hidden findings| fp
   checkout -->|enclosing function, code read by tools| fp
-  fp -->|verdicts| store
-  store -->|items and verdicts| sev
-  sev -->|CVSS vectors and scores| store
-  dedup -->|unclear groups| provider
+  fp -->|verdict| sev
+  checkout -->|cited lines, read by tools| sev
+  sev -->|verdict with CVSS vector and score, and the calls behind both| store
+  dedup -->|pairs text similarity leaves unclear| provider
   fp -->|finding details and code as marked data| provider
   sev -->|finding details and code as marked data| provider
   report -->|approved finding and code as marked data| provider
@@ -94,7 +110,8 @@ flowchart TB
   checkout -->|cited code| review
   researcher -->|approve, reject or edit| review
   review -->|review decisions| store
-  store -->|approved findings only| report
+  store -->|approved findings only, in a report_draft job| report
+  checkout -->|lines around the findings and cited lines, masked| report
   report -->|report drafts| store
   researcher -->|approve report text| review
   report -->|Markdown, after both approvals| exports
@@ -113,10 +130,10 @@ During a scan and its triage:
 | Source code | in | Git hosting to worker | once per scan | the repository at that commit | exported without symbolic links, the .git folder or the tools' ignore files (docs/interfaces.md) |
 | Requests from the Java build | out | Java build container to Maven Central, through `maven-proxy` | Java builds only | whatever the build sends. Maven sends the names and versions of the dependencies, but the build also runs code from the scanned project, such as Maven plug-ins named in its pom.xml, and that code can send any data it chooses, including the public source it was given. | only through a tunnel to `repo.maven.apache.org`: the build container is on an internal network, and the proxy allows no other host name. That host is on Cloudflare, so the tunnel can also reach other sites on Cloudflare (docs/interfaces.md). |
 | Dependencies | in | Maven Central to Java build container | Java builds only | JAR files | kept in the repository's own Maven cache volume |
-| Prompts for deduplication | out | provider interface to the LLM API | only for groups the rules and text similarity can't decide | for each finding in the group: tool, rule, CWEs, message, file path, line numbers and the flagged code | code only in the marked data block |
+| Prompts for deduplication | out | provider interface to the LLM API | only for pairs of findings or groups whose text similarity is from 0.3 to 0.6, at most 50 a scan, and the same again with the run's second model when the first is unsure or its answer can't be used | for each finding in the pair: tool, rule, CWEs, message, file path, line numbers and the flagged code | code only in the marked data block |
 | Prompts for the false-positive check | out | provider interface to the LLM API | once per triage item and once more per tool call, and the same again with the run's second model, if it has one, when the first is unsure | the finding details above, the enclosing function, the data-flow path when there is one, and the code the agent reads with its tools, at most 5 tool calls per item | code only in the marked data block |
-| Prompts for severity scoring | out | provider interface to the LLM API | once per triage item | the finding details, the verdict and reasoning, and the cited code | code only in the marked data block |
-| Prompts for report drafts | out | provider interface to the LLM API | once per approved finding, and again for each new draft | the approved finding, its verdict, severity and cited code, and the reviewer's edits | only after the finding is approved |
+| Prompts for severity scoring | out | provider interface to the LLM API | once per triage item whose verdict came from a model, and again with the run's second model when the first gives no usable answer | the finding details, the verdict and reasoning, and the cited code | code only in the marked data block |
+| Prompts for report drafts | out | provider interface to the LLM API | once per approved finding or group, and again for each new draft, in a `report_draft` job of the worker, charged to the scan's latest triage run | the rules, CWEs and locations of the approved findings, the verdict's reasoning and cited lines, the severity with its justifications, the code around them, and for a new draft the text before it, the reviewer's edits included | only after the finding is approved |
 | LLM responses | in | LLM API to provider interface | for every prompt | the model's text and token counts | stored in the LLM calls table with the prompt (N3) |
 | LLM API key | out | provider interface to the LLM API | with every request | the key, in the request's authentication header over HTTPS | only to the provider the key belongs to, never in the request's content |
 | HackerOne request (stretch) | out | platform module to the HackerOne API | when the researcher imports a program's scope | the researcher's HackerOne API name and token, in the authentication header, and the program's handle | stretch goal S3 |
@@ -129,6 +146,14 @@ When Sieve is installed or updated, never during a scan:
 | Data | Direction | Between | What it contains |
 |---|---|---|---|
 | Image and package downloads | out and in | Docker and the image builds to Docker Hub, GitHub, PyPI, npm and Maven Central | requests for the pinned base images, the semgrep-rules repository, and the Python, JavaScript and Java packages the images install. No code or findings from a scan. |
+
+When the evaluation harness runs (`python -m app.eval`, docs/evaluation.md), from a developer's checkout and never during a scan:
+
+| Data | Direction | Between | What it contains |
+|---|---|---|---|
+| Dataset downloads | out and in | `python -m app.eval fetch` to GitHub | a `git fetch` of each dataset and target application in `backend/app/eval/sources.toml` at its pinned commit. No code or findings from a scan. |
+| CVE lookups | out and in | `python -m app.eval cves` to the NVD API, services.nvd.nist.gov | one request for each CWE-Bench-Java CVE with a known vulnerable location, with the CVE ID, and the researcher's NVD key in the `apiKey` header when `NVD_API_KEY` is set. The answer is the CVE's published CVSS data. |
+| Pilot prompts | out and in | provider interface to the LLM API | `python -m app.eval pilot`: one prompt per sampled Benchmark finding, with its details and the case file of the neutral copy as marked data |
 
 Prompts carry no repository name or URL and no CVE IDs or CVE descriptions, so the model judges the code and not what it may remember about the project. File paths, package names and the code itself can still identify a well-known project such as WebGoat, which is why the evaluation also renames benchmark files and test names before triage, as planned in the proposal's risk analysis.
 
