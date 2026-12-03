@@ -111,6 +111,7 @@ flowchart TB
   researcher -->|approve, reject or edit| review
   review -->|review decisions| store
   store -->|approved findings only, in a report_draft job| report
+  checkout -->|lines around the findings and cited lines, masked| report
   report -->|report drafts| store
   researcher -->|approve report text| review
   report -->|Markdown, after both approvals| exports
