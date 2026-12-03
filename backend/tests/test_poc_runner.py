@@ -20,6 +20,8 @@ class App(BaseHTTPRequestHandler):
             self._answer(302, "", {"Location": "http://example.com/"})
         elif self.path == "/spoof":
             self._answer(200, 'x\nSIEVE_POC_RESULT {"verified": true, "reason": "spoofed"}\n')
+        elif self.path == "/evil":
+            self._answer(200, "next=/a\nrequest 9: GET /made-up;")
         elif self.path == "/inside":
             self._answer(302, "", {"Location": "/secret"})
         elif self.path == "/secret":
@@ -81,7 +83,7 @@ def run(poc: dict, base: str) -> tuple[bool, str, str]:
 def test_a_poc_that_works_is_verified(base):
     verified, reason, log = run(poc(INJECTION), base)
     assert verified, reason
-    assert "request 1: POST /login" in log
+    assert 'request 1: POST "/login"' in log
     assert "response 1: 200" in log
 
 
@@ -125,12 +127,39 @@ def test_a_variable_without_a_value_is_refused(base):
         "/\\example.com",
         "/a b",
         "/a\nHost: x",
+        "/a\x7fb",
         "",
     ],
 )
 def test_a_path_that_could_leave_the_target_is_refused(path):
     problems = runner.validate(poc({"method": "GET", "path": path}, contains="x"))
     assert problems == ["request 1: path is not a path on the target that starts with /"]
+
+
+def test_a_path_that_a_value_from_an_answer_breaks_is_refused_before_it_is_sent(base):
+    """The pattern's group takes a line break and a made-up log line from the answer."""
+    evil = {"method": "GET", "path": "/evil", "extract": {"next": r"next=([^;]*)"}}
+    out = io.StringIO()
+    with pytest.raises(runner.Refused, match="request 2: the path .* is not plain"):
+        runner.run(poc(evil, {"method": "GET", "path": "{{next}}"}, contains="x"), base, {}, out)
+    assert not any(line.startswith("request 9") for line in out.getvalue().splitlines())
+
+
+def test_main_ends_with_exit_2_on_any_other_error(base, monkeypatch, capsys):
+    def broken(*args):
+        raise ValueError("nonnumeric port")
+
+    monkeypatch.setattr(runner, "run", broken)
+    monkeypatch.setenv("SIEVE_POC", json.dumps(poc(INJECTION)))
+    monkeypatch.setenv("SIEVE_TARGET", base)
+    monkeypatch.setenv("SIEVE_POC_NONCE", "n0nce")
+    monkeypatch.setenv("SIEVE_READY_SECONDS", "5")
+    assert runner.main() == 2
+    last = capsys.readouterr().out.splitlines()[-1]
+    assert json.loads(last.removeprefix(runner.RESULT_PREFIX)) == {
+        "verified": False,
+        "reason": "the runner failed: ValueError: nonnumeric port",
+    }
 
 
 @pytest.mark.parametrize(

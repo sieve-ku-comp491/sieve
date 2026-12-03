@@ -109,12 +109,14 @@ def _request_problems(request: object) -> list[str]:
 
 
 def _plain_path(path: str) -> bool:
-    """A path such as /rest/user/login?x=1, with no scheme, host or backslash, so the request
-    can only go to the target."""
+    """A path such as /rest/user/login?x=1, with no scheme, host, backslash, space or control
+    character, so the request can only go to the target."""
     if not path.startswith("/") or path.startswith("//") or "\\" in path:
         return False
+    if any(ord(c) < 0x21 or ord(c) == 0x7F for c in path):
+        return False
     parts = urllib.parse.urlsplit(path)
-    return not parts.scheme and not parts.netloc and not any(ord(c) < 0x21 for c in path)
+    return not parts.scheme and not parts.netloc
 
 
 def _text_map(value: object) -> bool:
@@ -214,7 +216,11 @@ def run(poc: dict, base: str, variables: dict[str, str], out) -> tuple[bool, str
     status, body = 0, ""
     for number, request in enumerate(poc["requests"], 1):
         request = substitute(request, variables)
-        print(f"request {number}: {request['method']} {request['path']}", file=out)
+        # A value extracted from an answer can change the path, so it is checked again, and it
+        # goes into the log as a JSON string, so it can't add a line of its own.
+        if not _plain_path(request["path"]):
+            raise Refused(f"request {number}: the path {json.dumps(request['path'])} is not plain")
+        print(f"request {number}: {request['method']} {json.dumps(request['path'])}", file=out)
         status, body = send(opener, base, request)
         print(f"response {number}: {status}, {len(body)} characters", file=out)
         print(f"  body: {json.dumps(body[:SHOWN_BODY_CHARS])}", file=out)
@@ -254,6 +260,9 @@ def main() -> int:
         return _result(out, False, f"refused: {error}", 2)
     except OSError as error:
         return _result(out, False, f"the request failed: {error}", 2)
+    except Exception as error:
+        # Such as the InvalidURL of http.client. Whatever it is, the PoC didn't run to its end.
+        return _result(out, False, f"the runner failed: {type(error).__name__}: {error}", 2)
     return _result(out, verified, reason, 0 if verified else 1)
 
 
