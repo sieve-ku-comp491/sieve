@@ -89,9 +89,10 @@ The runner starts every scan container like this:
       --label sieve.scan_id=<scan ID> --label sieve.run_id=<run ID> --label sieve.step=scan
       --mount <checkout>:/src,readonly --mount <run output>:/out
       -e SIEVE_SRC=/src -e SIEVE_OUT=/out -e HOME=/tmp
-      <image>
+      --entrypoint /bin/sh <image> -c <OOM check> oom-check <the image's entry point and command>
 
 - No network, so the container can't send code or findings anywhere (requirement N4), and the same image gives the same results on the same commit.
+- The image's own entry point runs under a short shell script, `OOM_CHECK` in `backend/app/runner/docker_engine.py`. When the entry point ends, the script reads `/sys/fs/cgroup/memory.events`, where the kernel counts the container's processes it killed at the memory limit, and exits with 137 if the count isn't 0. So a run whose analyzer the kernel killed fails with `out_of_memory`, even when `run.sh` then exits with 1. Docker's own `OOMKilled` flag isn't enough: Docker sets it when containerd reports the kill, and containerd misses the kill when the container's cgroup is removed before it reads the count (containerd issue 8893). CI hit this once in 40 runs. The script needs `/bin/sh` in the image, which `run.sh` needs anyway.
 - Only the variables above are passed. The container never sees API keys or the host's environment.
 - The labels let the worker find and remove containers left behind if it crashes in the middle of a scan.
 - The memory, CPU and process limits are defaults in the back end's settings, not in the manifest.
@@ -118,9 +119,9 @@ SpotBugs analyzes compiled classes, so the Java plug-in builds the project first
       --mount <checkout>:/src,readonly --mount <run build folder>:/build
       --mount m2-<repository key>:/cache/m2
       -e SIEVE_SRC=/src -e SIEVE_BUILD=/build -e HOME=/tmp
-      <build image>
+      --entrypoint /bin/sh <build image> -c <OOM check> oom-check <the image's entry point and command>
 
-The build image's entry point:
+The OOM check is the same as in the scan container. The build image's entry point:
 
 1. copies /src to /build/work, because Maven writes into the project folder
 2. runs Maven 3.9.16 once in /build/work, with the image's Maven settings and `/cache/m2` as Maven's local repository: `mvn -B -DskipTests package org.apache.maven.plugins:maven-dependency-plugin:3.11.0:copy-dependencies -DincludeScope=compile -DoutputDirectory=/build/deps`. `package` builds the app, and `copy-dependencies` copies the libraries it is compiled against, including `provided` ones such as the servlet API. Both run in one Maven run because in a project with several modules, a module can depend on another module of the same project, and Maven finds that module only when it was packaged earlier in the same run.
@@ -174,6 +175,7 @@ The Gitleaks plug-in runs Gitleaks with `--redact`, so its SARIF file doesn't co
 |---|---|---|
 | 0 | the analyzer finished and wrote `results.sarif` | `succeeded` if the checks below pass |
 | 3 | nothing to scan: no files the analyzer supports | `skipped` if the checkout really has no files in the plug-in's languages |
+| 137 | the kernel killed a process of the container at the memory limit. The runner's OOM check exits with it, `run.sh` never does. | `failed` |
 | any other | the analyzer failed | `failed` |
 
 Tools use their own exit codes. Bandit, for example, exits with 1 when it finds issues. `run.sh` maps them to the codes above.
@@ -186,11 +188,11 @@ A plug-in run goes through `pending`, then `building` for plug-ins with a build 
 |---|---|---|
 | `succeeded` | exit code 0, a valid SARIF file, and `files_scanned` above 0 when the checkout has files in the plug-in's languages | |
 | `skipped` | exit code 3, and the checkout has no files in the plug-in's languages | |
-| `failed` | exit code other than 0 or 3 | `exit_code` |
+| `failed` | exit code other than 0, 3 or 137 | `exit_code` |
 | `failed` | `results.sarif` or `scan-info.json` is missing | `missing_sarif` |
 | `failed` | `files_scanned` is 0, or the exit code is 3, while the checkout has files in the plug-in's languages | `nothing_scanned` |
 | `failed` | the file is not JSON, its version is not 2.1.0, it fails the SARIF 2.1.0 JSON schema, or it is larger than 100 MB | `invalid_sarif` |
-| `failed` | the container ran out of memory | `out_of_memory` |
+| `failed` | the container ran out of memory: exit code 137, or Docker's `OOMKilled` flag | `out_of_memory` |
 | `failed` | the build step failed | `build_failed` |
 | `failed` | the image is missing, Docker can't be reached, or the container can't be created or started | `runner_error` |
 | `failed` | the worker stopped during the run. Set when the worker starts again. | `interrupted` |

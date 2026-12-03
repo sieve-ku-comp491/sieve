@@ -21,6 +21,24 @@ OOM_FLAG_WAIT_SECONDS = 2.0
 # The exit codes of a plug-in that finished: results written, or nothing to scan
 # (docs/interfaces.md, Exit codes).
 FINISHED_EXIT_CODES = (0, 3)
+# 128 + SIGKILL, the signal the kernel kills with at the memory limit.
+KILLED_EXIT_CODE = 137
+# The shell every container starts with. It runs the image's own entry point, given as its
+# arguments, then reads memory.events, where the kernel counts the processes of the container it
+# killed at the memory limit. The kernel counts a kill before it sends the signal, so the count
+# already includes any process that died before the entry point ended.
+OOM_CHECK = """\
+"$@"
+status=$?
+if [ -r /sys/fs/cgroup/memory.events ]; then
+  while read -r key count; do
+    if [ "$key" = oom_kill ] && [ "$count" != 0 ]; then
+      status=137
+    fi
+  done < /sys/fs/cgroup/memory.events
+fi
+exit "$status"
+"""
 
 
 class DockerEngine(ContainerEngine):
@@ -79,7 +97,9 @@ class DockerEngine(ContainerEngine):
 
     def run(self, spec: ContainerSpec, timeout_seconds: float) -> ContainerResult:
         try:
-            container = self._client.containers.create(**create_arguments(spec))
+            config = self._client.images.get(spec.image).attrs["Config"]
+            command = (config.get("Entrypoint") or []) + (config.get("Cmd") or [])
+            container = self._client.containers.create(**create_arguments(spec, command))
         except (docker.errors.DockerException, requests.exceptions.RequestException) as error:
             return ContainerResult(
                 None, start_failed=True, log=f"can't create the container: {error}"
@@ -120,10 +140,17 @@ class DockerEngine(ContainerEngine):
     def _out_of_memory(self, container, exit_code: int | None) -> bool:
         """Whether the kernel killed a process of the container at its memory limit.
 
-        Docker sets OOMKilled when containerd's OOM event reaches it, and that event can arrive
-        after the exit event that ended the wait. A plug-in whose analyzer was killed usually
-        exits with a failure code, so a container that failed gets a short while for the flag.
+        The container then exits with 137: OOM_CHECK exits with it after any such kill, and so
+        does the container when the kernel kills OOM_CHECK itself. Nothing in the container can
+        send SIGKILL to its first process, and the runner sends it only at the time limit.
+
+        Docker's OOMKilled flag covers hosts without cgroup v2's memory.events. Docker sets it
+        when containerd's OOM event reaches it, which can be after the exit event that ended the
+        wait, or never, when the container's cgroup is removed before containerd reads the count
+        (containerd issue 8893). So a container that failed gets a short while for the flag.
         """
+        if exit_code == KILLED_EXIT_CODE:
+            return True
         wait = 0.0 if exit_code in FINISHED_EXIT_CODES else self._oom_flag_wait_seconds
         deadline = time.monotonic() + wait
         while not container.attrs["State"].get("OOMKilled"):
@@ -148,10 +175,13 @@ class DockerEngine(ContainerEngine):
         return text
 
 
-def create_arguments(spec: ContainerSpec) -> dict:
-    """The Docker SDK arguments for a spec: the docker run flags in docs/interfaces.md."""
+def create_arguments(spec: ContainerSpec, command: list[str]) -> dict:
+    """The Docker SDK arguments for a spec: the docker run flags in docs/interfaces.md. `command`
+    is the image's own entry point and command, which run under OOM_CHECK."""
     return {
         "image": spec.image,
+        "entrypoint": ["/bin/sh", "-c", OOM_CHECK, "oom-check"],
+        "command": command,
         "network_mode": spec.network,
         "user": spec.user,
         "read_only": spec.read_only,
