@@ -486,10 +486,13 @@ They hold the findings of every plug-in, ESLint's on PyGoat and WebGoat too, bec
     python -m app.eval grouping run pygoat webgoat juice-shop
     python -m app.eval grouping run pygoat webgoat juice-shop --model deepseek-flash --budget 0.25
     python -m app.eval grouping run pygoat webgoat juice-shop --model gpt-6-luna --budget 0.25
-    python -m app.eval metrics dedup --labeled app/eval/data/dedup/pygoat.csv \
-        --predicted ../eval-data/grouping/deepseek-flash/pygoat-groups.csv --sample
 
 deepseek-flash ran on 2 Dec 2026 from 17:41 to 17:42 UTC, outside DeepSeek's peak hours, so at half price, on the code that `5b6f1bf` committed. On `a9527be`, the run without a model gave the same pairs again, and a second deepseek-flash run, from 18:01 to 18:02 UTC with `--dir ../eval-data/grouping/deepseek-flash-run2`, gave the same groups as the first. The gpt-6-luna run waits for an OpenAI API key: Riad runs the fourth command and sends the folder `eval-data/grouping/gpt-6-luna/`.
+
+The groups of every run are committed gzipped in `backend/app/eval/data/dedup/groups/<run>/<app>-groups.csv.gz`, with each LLM run's `summary.json` and `calls.jsonl.gz`. The runs are `no-llm`, `deepseek-flash`, `deepseek-flash-run2`, `gpt-6-luna`, `defectdojo-3.5.400` and `defectdojo-3.5.400-path-line-cwe`. `metrics dedup` reads them as they are, so every table below can be checked from the branch, for example:
+
+    python -m app.eval metrics dedup --labeled app/eval/data/dedup/pygoat.csv \
+        --predicted app/eval/data/dedup/groups/deepseek-flash/pygoat-groups.csv.gz --sample
 
 ### DefectDojo
 
