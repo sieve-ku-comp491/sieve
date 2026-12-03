@@ -21,6 +21,20 @@ function madeBy(guide) {
     : `written by ${guide.author ?? 'a reviewer'}`
 }
 
+// What has to be in the last answer for a check to say verified. The approval
+// is where a person makes sure that only the attack can produce it.
+function Success({ poc }) {
+  const success = poc?.success ?? {}
+  return (
+    <>
+      Verified means the last answer
+      {success.status != null && ` has status ${success.status} and`} contains{' '}
+      <code className="poc-mark">{success.body_contains}</code>. Read the guide below and approve
+      it only if a normal answer can&apos;t contain that.
+    </>
+  )
+}
+
 // One step of the PoC as a row of the export check: a mark, what it is, and the
 // button that does what is missing.
 function Row({ ok, note, action, children }) {
@@ -110,11 +124,9 @@ export default function PocPanel({ report, reviewer }) {
                 ok={Boolean(guide)}
                 note={guideNote}
                 action={
-                  !guide && (
-                    <Button disabled={locked} busy={busy === 'write'} onClick={write}>
-                      Write PoC guide
-                    </Button>
-                  )
+                  <Button disabled={locked} busy={busy === 'write'} onClick={write}>
+                    {guide ? 'Draft again' : 'Write PoC guide'}
+                  </Button>
                 }
               >
                 The report has a PoC guide
@@ -122,9 +134,13 @@ export default function PocPanel({ report, reviewer }) {
               <Row
                 ok={Boolean(guide?.approved_by)}
                 note={
-                  guide?.approved_by
-                    ? `approved by ${guide.approved_by}, ${when(guide.approved_at)}`
-                    : 'only an approved guide runs and goes into the export'
+                  guide?.approved_by ? (
+                    `approved by ${guide.approved_by}, ${when(guide.approved_at)}`
+                  ) : guide ? (
+                    <Success poc={guide.poc} />
+                  ) : (
+                    'only an approved guide runs and goes into the export'
+                  )
                 }
                 action={
                   guide &&
@@ -168,7 +184,12 @@ export default function PocPanel({ report, reviewer }) {
         )}
       </Panel>
       {guide && (
-        <Section id="poc-guide" label="PoC guide" summary={`version ${guide.version}`}>
+        <Section
+          id="poc-guide"
+          label="PoC guide"
+          summary={`version ${guide.version}`}
+          forced={!guide.approved_by}
+        >
           <ol className="poc-steps">
             {guide.steps.map((step, index) => (
               <li key={index}>{step}</li>

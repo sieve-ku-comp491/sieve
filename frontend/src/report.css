@@ -519,6 +519,14 @@ pre + .r-line {
   color: var(--torch-ink);
 }
 
+.poc-mark {
+  padding: 0 var(--sp-1);
+  background: var(--well);
+  font-family: var(--mono);
+  color: var(--t1);
+  overflow-wrap: anywhere;
+}
+
 .poc-steps {
   display: grid;
   gap: var(--sp-3);
