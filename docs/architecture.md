@@ -75,12 +75,12 @@ The REST API and the services are modules of one Python back end (proposal, Tabl
 A scan started from the web app goes through these steps, all inside Sieve:
 
 1. The scan page reads `GET /scope` and `GET /plugins`. Both read the scope file and the plug-in manifests again on every request, so they list what a scan request is checked against.
-2. `POST /scans` takes the repository URL, an optional commit and the ticked analyzers. The scan service checks the URL against the scope file and the analyzers against the manifests, and only then records the scan and its `scan` job in one transaction. The answer is 202 with the scan's ID, and the page moves to the progress page.
+2. `POST /scans` takes the repository URL, an optional commit and the ticked analyzers in `plugins`, or `null` when every analyzer is ticked, so a full choice runs like a scan from the CLI. The scan service checks the URL against the scope file and a partial choice against the manifests, and only then records the scan and its `scan` job in one transaction. The answer is 202 with the scan's ID, and the page moves to the progress page.
 3. The worker takes the job, checks the scope file again, clones and exports the commit, and runs the chosen plug-ins that read the checkout's languages, at most two at a time.
 4. When the scan ends as `completed` or `partial` with findings, the worker records its triage run and the run's `triage` job, with a budget of US$0.02 for each finding that isn't hidden. The triage job groups the scan, then checks and scores each item.
 5. The progress page reads `GET /scans/{id}` every 2 seconds while the scan or its triage run is still going, and offers the review queue once the scan has findings. The queue shows each verdict as soon as the triage run saves it.
 
-The CLI starts a scan through the same `POST /scans`, without `plugins`, so the scan runs every plug-in for the checkout's languages.
+The CLI starts a scan through the same `POST /scans`, without `plugins`. Without a choice, the scan runs every plug-in for the checkout's languages.
 
 Besides the clone of the scanned repository and the Java build's requests to Maven Central, only two kinds of data leave the researcher's machine: requests to the hosted LLM APIs, which all go through the provider interface, and, as a stretch goal, requests to the HackerOne API. Analyzer containers have no network access. The evaluation harness also downloads its datasets and looks up CVEs in the NVD. The data flow diagram (docs/data-flow.md) lists exactly what each request contains.
 
