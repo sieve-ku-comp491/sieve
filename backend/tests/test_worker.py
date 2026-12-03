@@ -1,5 +1,8 @@
 """The worker loop on the test database, with a scan service that only records its calls."""
 
+import os
+import signal
+import time
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -259,3 +262,22 @@ def test_a_triage_job_runs_with_the_workers_of_the_setting(database, queue, monk
 
     assert triage_job(database, job, data_dir=tmp_path, workers=7) == "finished"
     assert calls == [(run_id, {"data_dir": tmp_path, "job_id": job_id, "workers": 7})]
+
+
+@pytest.mark.skipif(not hasattr(signal, "SIGTERM") or os.name == "nt", reason="needs POSIX signals")
+def test_sigterm_unwinds_the_job_so_its_finally_runs():
+    """docker stop sends SIGTERM. The job in progress unwinds as with Ctrl+C, so a PoC check
+    removes its containers instead of leaving them until the worker starts again."""
+    before = signal.getsignal(signal.SIGTERM)
+    cleaned = []
+    try:
+        worker_module.stop_on_sigterm()
+        with pytest.raises(KeyboardInterrupt):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                time.sleep(5)
+            finally:
+                cleaned.append(True)
+    finally:
+        signal.signal(signal.SIGTERM, before)
+    assert cleaned == [True]

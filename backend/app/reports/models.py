@@ -121,6 +121,17 @@ class ReportText:
 
 
 @dataclass(frozen=True)
+class ProofOfConcept:
+    """The approved PoC guide of a report (docs/poc.md), as the formats render it. poc is the
+    PoC as JSON text, and checked says how its latest sandbox check ended, None before one."""
+
+    steps: tuple[str, ...]
+    poc: str
+    target: str
+    checked: str | None = None
+
+
+@dataclass(frozen=True)
 class Report:
     """A report as the formats render it: its identity and its current text."""
 
@@ -139,6 +150,7 @@ class Report:
     approved_at: datetime | None
     status: str  # draft or exported
     exported_at: datetime | None = None
+    proof: ProofOfConcept | None = None
 
     @classmethod
     def of(
@@ -148,6 +160,7 @@ class Report:
         text: ReportText,
         status: str,
         exported_at: datetime | None = None,
+        proof: ProofOfConcept | None = None,
     ) -> "Report":
         return cls(
             report_id=report_id,
@@ -165,6 +178,7 @@ class Report:
             approved_at=text.approved_at,
             status=status,
             exported_at=exported_at,
+            proof=proof,
         )
 
 

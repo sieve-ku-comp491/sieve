@@ -20,6 +20,7 @@ from app.reports.models import (
     FindingContext,
     Location,
     NotApproved,
+    ProofOfConcept,
     Report,
     ReportDraftError,
     ReportExported,
@@ -47,9 +48,11 @@ class ReportService:
         model: str | None = None,
         max_tokens: int = DEFAULT_MAX_TOKENS,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        proofs: Callable[[str], ProofOfConcept | None] | None = None,
     ):
         """client is None where nothing is drafted, such as the API, which has no LLM keys:
-        it edits, approves and exports, and the worker drafts."""
+        it edits, approves and exports, and the worker drafts. proofs gives a report's approved
+        PoC guide (app.poc), which the export adds to the text."""
         self.store = store
         self.client = client
         self.exports_dir = exports_dir
@@ -57,6 +60,7 @@ class ReportService:
         self.model = model
         self.max_tokens = max_tokens
         self.now = now
+        self.proofs = proofs
 
     def draft(self, finding_ids: tuple[str, ...]) -> Report:
         """The report of approved findings, with the model's draft as version 1.
@@ -161,7 +165,10 @@ class ReportService:
         found = problems(text, members.cwes)
         if found:
             raise ReportInvalid(found)
-        content = report_format.render(Report.of(report_id, stored.finding_ids, text, "draft"))
+        proof = self.proofs(report_id) if self.proofs is not None else None
+        content = report_format.render(
+            Report.of(report_id, stored.finding_ids, text, "draft", proof=proof)
+        )
         path = self.exports_dir / f"{report_id}{report_format.file_extension}"
         self.exports_dir.mkdir(parents=True, exist_ok=True)
         # The file gets its name only after the store marks the report. The store checks again

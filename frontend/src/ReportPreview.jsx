@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { patchJson, postJson, useApi } from './api.js'
+import PocPanel from './PocPanel.jsx'
 import {
   findingTitle,
   levelLabel,
@@ -867,6 +868,7 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
               </p>
             </div>
           </Panel>
+          {report && <PocPanel report={report} reviewer={reviewer} />}
           {report && <Versions report={report} />}
         </div>
       </div>

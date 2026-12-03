@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import findings, plugins, reports, reviews, scans, scope
+from app.api import findings, plugins, poc, reports, reviews, scans, scope
 from app.api.deps import Settings
 from app.api.errors import validation_failed
 from app.api.models import Health
@@ -30,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(findings.router)
     app.include_router(reviews.router)
     app.include_router(reports.router)
+    app.include_router(poc.router)
 
     # The last middleware added runs first, so the Host check comes before the token check.
     app.add_middleware(TokenMiddleware, token=settings.token)

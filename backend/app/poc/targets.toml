@@ -1,0 +1,49 @@
+# The local copies of the target applications that the PoC check runs (docs/poc.md).
+#
+# A PoC runs only against a target listed here: the image of the repository and commit that
+# Sieve scanned, started on a network of its own that reaches nothing else. A target covers
+# the findings in the files under one of its paths ("" for the whole repository), so a
+# repository whose parts run as separate apps, like PyGoat's labs, has one target per part.
+#
+# image is pulled or built before a check, the check doesn't do either. A registry image is
+# pinned by digest. An image built from the target's repository has no digest to pin, so build
+# gives the command that makes it from the pinned commit, and each check records the image ID
+# it ran.
+#
+# user, read_only and tmpfs set how the target's container runs. An image that runs as root,
+# such as PyGoat's lab, gets a user that is not root and a read-only file system, so a PoC of a
+# command injection doesn't get a root shell that can change the image's files.
+
+[[target]]
+name = "juice-shop"
+repo_url = "https://github.com/juice-shop/juice-shop"
+commit = "f189f521266f42c6bd05884468292000cee852ed"
+paths = [""]
+image = "bkimminich/juice-shop:v20.3.0@sha256:cea5a4af4aacee498c491491af0408934ec81d004035c0a02ef3e54395e3bf27"
+port = 3000
+ready_path = "/rest/admin/application-version"
+ready_seconds = 120
+
+[[target]]
+name = "webgoat"
+repo_url = "https://github.com/WebGoat/WebGoat"
+commit = "7e198f39189f33e1912f7cbb60e24e42635ca06a"
+paths = [""]
+image = "webgoat/webgoat:v2026.5@sha256:95c23e70502d0e0e11a826a73889e2ca93f965171202c17c0c59353ba67be86a"
+port = 8080
+ready_path = "/WebGoat/login"
+ready_seconds = 240
+
+[[target]]
+name = "pygoat-sql-injection-lab"
+repo_url = "https://github.com/adeyosemanputra/pygoat"
+commit = "2aa4cc14f251e4a780e94e200aed6b36a5b15c21"
+paths = ["dockerized_labs/sql_injection_lab/"]
+image = "sieve-poc-pygoat-sqli:2aa4cc1"
+build = "docker build -t sieve-poc-pygoat-sqli:2aa4cc1 https://github.com/adeyosemanputra/pygoat.git#2aa4cc14f251e4a780e94e200aed6b36a5b15c21:dockerized_labs/sql_injection_lab"
+port = 5012
+user = "65534:65534"
+read_only = true
+tmpfs = ["/tmp"]
+ready_path = "/health"
+ready_seconds = 60

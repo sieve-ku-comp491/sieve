@@ -18,6 +18,12 @@ State = Literal["new", "grouped", "triaged", "edited", "approved", "rejected", "
 Verdict = Literal["true_positive", "false_positive", "unsure"]
 Level = Literal["none", "low", "medium", "high", "critical"]
 ToolSeverity = Literal["error", "warning", "note", "none"]
+PocStatus = Literal["verified", "not_verified", "error"]
+POC_STATUS = (
+    "the result of the latest sandbox check of the PoC guide of the finding's report "
+    "(docs/poc.md): verified, not_verified, or error when the PoC couldn't run. Null when the "
+    "report's latest guide has no check, or there is no guide."
+)
 
 
 class Health(BaseModel):
@@ -168,6 +174,7 @@ class FindingItem(BaseModel):
     group_states: dict[State, int] | None = Field(
         description="the number of those members in each state. Null when it has no group."
     )
+    poc_status: PocStatus | None = Field(default=None, description=POC_STATUS)
 
 
 class FindingPage(BaseModel):
@@ -321,6 +328,7 @@ class FindingDetail(BaseModel):
         "the finding when hidden is true, and is a suggestion otherwise."
     )
     group: Group | None
+    poc_status: PocStatus | None = Field(default=None, description=POC_STATUS)
 
 
 def storable(value: str) -> str:
@@ -503,3 +511,89 @@ class Exported(BaseModel):
     report_id: UUID
     path: str = Field(description="where the file was written, inside the API's exports folder")
     markdown: str
+
+
+class PocJobOut(BaseModel):
+    """The latest job that drafts a PoC guide, or runs its check, for the report."""
+
+    id: UUID
+    status: JobStatus
+    error: str | None = Field(description="why a failed job stopped, such as the budget")
+
+
+class PocTargetOut(BaseModel):
+    """The local copy of the target that the report's PoC runs against (docs/poc.md)."""
+
+    name: str
+    image: str
+    commit: str
+    base_url: str = Field(description="where the PoC container reaches it in the sandbox")
+
+
+class PocGuideOut(BaseModel):
+    """One version of a report's PoC guide."""
+
+    version: int
+    source: Literal["llm_draft", "reviewer_edit"]
+    llm_call_id: UUID | None
+    author: str | None
+    target: str
+    steps: list[str]
+    poc: dict[str, Any] = Field(description="requests and success, as docs/poc.md describes")
+    approved_by: str | None
+    approved_at: datetime | None
+    created_at: datetime | None
+
+
+class PocCheckOut(BaseModel):
+    """One run of a guide's PoC in the sandbox."""
+
+    id: UUID
+    guide_version: int
+    status: PocStatus
+    reason: str
+    target: str
+    target_image: str
+    target_image_id: str | None
+    runner_image: str
+    runner_image_id: str | None
+    log: str
+    started_at: datetime
+    finished_at: datetime
+
+
+class PocOut(BaseModel):
+    report_id: UUID
+    target: PocTargetOut | None = Field(description="null when no local copy runs the code")
+    target_problem: str | None = Field(description="why there is no target, else null")
+    guide: PocGuideOut | None = Field(description="the current version, null before a guide")
+    versions: list[PocGuideOut] = Field(description="every version, oldest first")
+    checks: list[PocCheckOut] = Field(description="every check, newest first")
+    status: PocStatus | None = Field(
+        description="the latest check of the current version, null when it has none"
+    )
+    guide_job: PocJobOut | None
+    check_job: PocJobOut | None
+
+
+class PocQueued(BaseModel):
+    report_id: UUID
+    job: PocJobOut
+
+
+class PocEditIn(BaseModel):
+    """A guide written or changed by hand, saved as the next version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    editor: Name
+    version: int = Field(ge=0, description="the version the reviewer changed, 0 for none")
+    steps: list[Part] = Field(min_length=1)
+    poc: dict[str, Any]
+
+
+class PocApprovalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    approver: Name
+    version: int = Field(ge=1, description="the version the reviewer read")
