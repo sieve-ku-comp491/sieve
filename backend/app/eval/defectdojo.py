@@ -77,7 +77,9 @@ def finding_id(finding: dict) -> str:
 def groups(findings: list[dict]) -> dict[str, str]:
     """Each finding's group by the finding ID of its tag: every duplicate with the finding it
     duplicates, named dd<that finding's DefectDojo ID>, and an empty group for a finding that
-    nothing duplicates. A duplicate of a duplicate joins the first one's group."""
+    nothing duplicates. A duplicate of a duplicate joins the first one's group. DefectDojo makes
+    one finding per location of a result and Sieve one per result, so a tag on two findings is
+    refused: their groups couldn't both be kept."""
     by_id = {finding["id"]: finding for finding in findings}
 
     def original(finding: dict) -> int:
@@ -91,10 +93,17 @@ def groups(findings: list[dict]) -> dict[str, str]:
 
     roots = {finding["id"]: original(finding) for finding in findings}
     size = Counter(roots.values())
-    return {
-        finding_id(finding): f"dd{roots[finding['id']]}" if size[roots[finding["id"]]] > 1 else ""
-        for finding in sorted(findings, key=lambda f: f["id"])
-    }
+    found: dict[str, str] = {}
+    for finding in sorted(findings, key=lambda f: f["id"]):
+        sieve_id = finding_id(finding)
+        if sieve_id in found:
+            raise DefectDojoError(
+                f"DefectDojo finding {finding['id']} has the tag of an earlier one, {sieve_id}: "
+                "a result with several locations?"
+            )
+        root = roots[finding["id"]]
+        found[sieve_id] = f"dd{root}" if size[root] > 1 else ""
+    return found
 
 
 def write_groups(found: dict[str, str], out: Path) -> None:

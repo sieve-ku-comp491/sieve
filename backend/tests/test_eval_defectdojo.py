@@ -60,6 +60,15 @@ def test_a_finding_without_its_original_or_its_tag_is_refused():
         defectdojo.groups(findings)
 
 
+def test_a_tag_on_two_findings_is_refused():
+    """As DefectDojo would have it for a result with two locations."""
+    findings = page()["results"]
+    findings[3]["tags"] = findings[2]["tags"]
+
+    with pytest.raises(defectdojo.DefectDojoError, match=f"tag of an earlier one, {ESLINT[1]}"):
+        defectdojo.groups(findings)
+
+
 def test_each_result_is_tagged_with_its_finding():
     sarif = {"runs": [{"results": [result("r1", 3), result("r1", 3), result("r2", 9, "secret")]}]}
     # Sieve masks the secret of a Gitleaks finding, so the stored message differs.
