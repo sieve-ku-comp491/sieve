@@ -487,7 +487,7 @@ They hold the findings of every plug-in, ESLint's on PyGoat and WebGoat too, bec
     python -m app.eval grouping run pygoat webgoat juice-shop --model deepseek-flash --budget 0.25
     python -m app.eval grouping run pygoat webgoat juice-shop --model gpt-6-luna --budget 0.25
 
-deepseek-flash ran on 2 Dec 2026 from 17:41 to 17:42 UTC, outside DeepSeek's peak hours, so at half price, on the code that `5b6f1bf` committed. On `a9527be`, the run without a model gave the same pairs again, and a second deepseek-flash run, from 18:01 to 18:02 UTC with `--dir ../eval-data/grouping/deepseek-flash-run2`, gave the same groups as the first. The gpt-6-luna run waits for an OpenAI API key: Riad runs the fourth command and sends the folder `eval-data/grouping/gpt-6-luna/`.
+deepseek-flash ran on 2 Dec 2026 from 17:41 to 17:42 UTC, outside DeepSeek's peak hours, so at half price, on the code that `5b6f1bf` committed. On `a9527be`, the run without a model gave the same pairs again, and a second deepseek-flash run, from 18:01 to 18:02 UTC with `--dir ../eval-data/grouping/deepseek-flash-run2`, gave the same groups as the first. Riad ran gpt-6-luna with the fourth command on 3 Dec 2026 from 06:17 to 06:18 UTC, on `3d3342a`, and sent its folder. It asked the same 32 questions as deepseek-flash and gave the same 32 answers, 13 yes and 19 no, so its groups are the same as deepseek-flash's.
 
 The groups of every run are committed gzipped in `backend/app/eval/data/dedup/groups/<run>/<app>-groups.csv.gz`, with each LLM run's `summary.json` and `calls.jsonl.gz`. The runs are `no-llm`, `deepseek-flash`, `deepseek-flash-run2`, `gpt-6-luna`, `defectdojo-3.5.400` and `defectdojo-3.5.400-path-line-cwe`. `metrics dedup` reads them as they are, so every table below can be checked from the branch, for example:
 
@@ -533,30 +533,30 @@ Precision and recall of merges over the labeled pairs, with `--sample`, and the 
 
 | Labels | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 |
 |---|---|---|---|---|---|
-| PyGoat | 115 | 0.975, 0.339 (39 of 40) | 0.942, 0.426 (49 of 52) | pending | none merged, 0.0 |
-| WebGoat | 106 | 0.866, 0.792 (84 of 97) | 0.867, 0.802 (85 of 98) | pending | none merged, 0.0 |
-| Juice Shop | 193 | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | pending | 0.420, 0.560 (108 of 257) |
-| Juice Shop without three.js | 77 | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | pending | 0.360, 0.351 (27 of 75) |
-| Juice Shop without `frontend/src/assets/private/` | 65 | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | pending | 0.955, 0.323 (21 of 22) |
-| Three apps | 414 | 0.552, 0.669 (277 of 502) | 0.559, 0.696 (288 of 515) | pending | 0.420, 0.261 (108 of 257) |
-| Three apps without `frontend/src/assets/private/` | 286 | 0.920, 0.605 (173 of 188) | 0.915, 0.643 (184 of 201) | pending | 0.955, 0.073 (21 of 22) |
+| PyGoat | 115 | 0.975, 0.339 (39 of 40) | 0.942, 0.426 (49 of 52) | 0.942, 0.426 (49 of 52) | none merged, 0.0 |
+| WebGoat | 106 | 0.866, 0.792 (84 of 97) | 0.867, 0.802 (85 of 98) | 0.867, 0.802 (85 of 98) | none merged, 0.0 |
+| Juice Shop | 193 | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.422, 0.798 (154 of 365) | 0.420, 0.560 (108 of 257) |
+| Juice Shop without three.js | 77 | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.462, 0.779 (60 of 130) | 0.360, 0.351 (27 of 75) |
+| Juice Shop without `frontend/src/assets/private/` | 65 | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.980, 0.769 (50 of 51) | 0.955, 0.323 (21 of 22) |
+| Three apps | 414 | 0.552, 0.669 (277 of 502) | 0.559, 0.696 (288 of 515) | 0.559, 0.696 (288 of 515) | 0.420, 0.261 (108 of 257) |
+| Three apps without `frontend/src/assets/private/` | 286 | 0.920, 0.605 (173 of 188) | 0.915, 0.643 (184 of 201) | 0.915, 0.643 (184 of 201) | 0.955, 0.073 (21 of 22) |
 
 Each stratum on its own, with `--stratum`, and the estimate for the whole scan that weights the single stratum by its files over its sampled files (39/10, 166/42 and 82/21, see The sample above):
 
-| App and stratum | Labeled pairs | Rules and similarity | deepseek-flash | DefectDojo 3.5.400 |
-|---|---|---|---|---|
-| PyGoat, multi | 115 | 0.975, 0.339 | 0.942, 0.426 | none merged, 0.0 |
-| PyGoat, single | 0 | none merged | none merged | none merged |
-| WebGoat, multi | 93 | 0.845, 0.763 | 0.847, 0.774 | none merged, 0.0 |
-| WebGoat, single | 13 | 1.0, 1.0 | 1.0, 1.0 | none merged, 0.0 |
-| WebGoat, whole scan | | 0.904, 0.848 | 0.905, 0.855 | none merged, 0.0 |
-| Juice Shop, multi | 172 | 0.502, 0.826 | 0.502, 0.826 | 0.500, 0.587 |
-| Juice Shop, single | 21 | 0.146, 0.571 | 0.146, 0.571 | 0.127, 0.333 |
-| Juice Shop, whole scan | | 0.313, 0.744 | 0.313, 0.744 | 0.308, 0.505 |
+| App and stratum | Labeled pairs | Rules and similarity | deepseek-flash | gpt-6-luna | DefectDojo 3.5.400 |
+|---|---|---|---|---|---|
+| PyGoat, multi | 115 | 0.975, 0.339 | 0.942, 0.426 | 0.942, 0.426 | none merged, 0.0 |
+| PyGoat, single | 0 | none merged | none merged | none merged | none merged |
+| WebGoat, multi | 93 | 0.845, 0.763 | 0.847, 0.774 | 0.847, 0.774 | none merged, 0.0 |
+| WebGoat, single | 13 | 1.0, 1.0 | 1.0, 1.0 | 1.0, 1.0 | none merged, 0.0 |
+| WebGoat, whole scan | | 0.904, 0.848 | 0.905, 0.855 | 0.905, 0.855 | none merged, 0.0 |
+| Juice Shop, multi | 172 | 0.502, 0.826 | 0.502, 0.826 | 0.502, 0.826 | 0.500, 0.587 |
+| Juice Shop, single | 21 | 0.146, 0.571 | 0.146, 0.571 | 0.146, 0.571 | 0.127, 0.333 |
+| Juice Shop, whole scan | | 0.313, 0.744 | 0.313, 0.744 | 0.313, 0.744 | 0.308, 0.505 |
 
 PyGoat's whole-scan estimate is its multi stratum, since its single stratum has no pair. The rows without three.js or `frontend/src/assets/private/` drop those rows from the labels, for example with `grep -v ',frontend/src/assets/private/' app/eval/data/dedup/juice-shop.csv`, and keep `--sample`. `frontend/src/assets/private/` holds the copies of three.js and dat.gui, which the usability test leaves out for the same reason (Review time and usability, below).
 
-With deepseek-flash, Sieve meets the precision target of F3, test 4, at least 0.9, on PyGoat (0.942), on WebGoat's whole-scan estimate (0.905) and on the three apps without the library copies (0.915), but not on the labels as drawn: WebGoat's sample gives 0.867, Juice Shop 0.422 and the three apps 0.559.
+With deepseek-flash or gpt-6-luna, which gave the same groups, Sieve meets the precision target of F3, test 4, at least 0.9, on PyGoat (0.942), on WebGoat's whole-scan estimate (0.905) and on the three apps without the library copies (0.915), but not on the labels as drawn: WebGoat's sample gives 0.867, Juice Shop 0.422 and the three apps 0.559.
 
 Where the merges go wrong:
 
@@ -564,27 +564,28 @@ Where the merges go wrong:
 - WebGoat: 12 of the 13 wrong pairs are similarity groups of a cookie's missing HttpOnly and missing Secure flags in `JWTVotesEndpoint.java` and `SpoofCookieAssignment.java`, from SpotBugs and Semgrep, two settings with two fixes in the labels. The 13th joins SpotBugs `PATH_TRAVERSAL_IN` on line 86 of `FileServer.java` with Semgrep's `tainted-file-path` on line 95, merged by the rules, where the labels keep two issues.
 - PyGoat: deepseek-flash answered 31 questions, said yes to 12 and added 10 correct pairs, which moved recall from 0.339 to 0.426. Its 2 wrong pairs cross two lines of imports in `dockerized_labs/xxe_lab/app.py`: Bandit B409 on line 3 with Semgrep `use-defused-xml` on line 5, and Bandit B406 on line 5 with Semgrep on line 3, where the labels pair the two findings on each line. The third wrong pair, in `uninstaller.py`, is the rules'.
 
-Recall is low on PyGoat. Of the 66 labeled pairs that the grouping with deepseek-flash misses there, 55 are findings of two tools whose lines overlap but whose CWEs the rules don't relate, and 50 of those score under 0.3 in text similarity, below what the LLM step asks about, so no step looks at them again. A lower `ASK_FROM` in `app/dedup/similarity.py` could send them to the model, within its 50 questions per scan. DefectDojo merges none of them, since it can't merge two tools, and it merges no labeled pair on WebGoat. Its 2,228 WebGoat duplicates are ESLint findings, which aren't labeled, and Semgrep findings outside the sampled files. Sieve with deepseek-flash finds 2.7 times DefectDojo's correct pairs on the three apps (288 against 108), and 8.8 times without the library copies (184 against 21).
+Recall is low on PyGoat. Of the 66 labeled pairs that the grouping with deepseek-flash misses there, 55 are findings of two tools whose lines overlap but whose CWEs the rules don't relate, and 50 of those score under 0.3 in text similarity, below what the LLM step asks about, so no step looks at them again. A lower `ASK_FROM` in `app/dedup/similarity.py` could send them to the model, within its 50 questions per scan. DefectDojo as shipped merges none of them, since it can't merge two tools, and it merges no labeled pair on WebGoat. Its 2,228 WebGoat duplicates are ESLint findings, which aren't labeled, and Semgrep findings outside the sampled files. Sieve with deepseek-flash finds 2.7 times DefectDojo's correct pairs on the three apps (288 against 108), and 8.8 times without the library copies (184 against 21).
 
 On WebGoat deepseek-flash got 1 question and said yes, which added 1 correct pair. Juice Shop had no pair with a similarity from 0.3 up to 0.6 that the rules left apart, so the LLM step asked nothing and its groups are those of the rules and similarity.
 
 ### Cost of the grouping questions
 
-From `eval-data/grouping/deepseek-flash/calls.jsonl` and `summary.json`: 32 calls, all complete and none cut off, with readable answers, 13 yes and 19 no, 17,374 tokens in and 5,377 out, temperature 0, template `duplicate_check` version `5240d5de851d`. They cost US$0.005847 in all at the off-peak price, US$0.00018 per question. The second run's 32 calls cost US$0.003825, less because DeepSeek served 16,768 of their input tokens from its prompt cache, against 4,992 in the first run.
+From `groups/deepseek-flash/calls.jsonl.gz` and `summary.json`: 32 calls, all complete and none cut off, with readable answers, 13 yes and 19 no, 17,374 tokens in and 5,377 out, temperature 0, template `duplicate_check` version `5240d5de851d`. They cost US$0.005847 in all at the off-peak price, US$0.00018 per question. The second run's 32 calls cost US$0.003825, less because DeepSeek served 16,768 of their input tokens from its prompt cache, against 4,992 in the first run.
 
-| App | Findings | Questions | Cost | Cost per finding |
-|---|---|---|---|---|
-| PyGoat | 294 | 31 | US$0.005134 | US$0.0000175 |
-| WebGoat | 4,170 | 1 | US$0.000713 | US$0.00000017 |
-| Juice Shop | 1,681 | 0 | US$0 | US$0 |
-| All three | 6,145 | 32 | US$0.005847 | US$0.00000095 |
+gpt-6-luna's 32 calls in `groups/gpt-6-luna/calls.jsonl.gz` were all complete, with readable answers, 21,084 tokens in and 3,580 out, no cache reads, and no temperature, which the model doesn't take. They cost US$0.003898, US$0.00012 per question, at the prices in `models.json`, which have no off-peak discount. The costs and question counts in Riad's `summary.json` match the calls and the groups files.
 
-At the peak price each would be twice as much, US$0.0103 for PyGoat's 31 questions, close to the US$0.012 of the 31 grouping questions in the PyGoat triage run (Triage of a PyGoat scan, below). That is far within the US$0.01 per finding that the grouping questions share with the severity call (Budget per finding, above).
+| App | Findings | Questions | deepseek-flash | Per finding | gpt-6-luna | Per finding |
+|---|---|---|---|---|---|---|
+| PyGoat | 294 | 31 | US$0.005134 | US$0.0000175 | US$0.003540 | US$0.0000120 |
+| WebGoat | 4,170 | 1 | US$0.000713 | US$0.00000017 | US$0.000358 | US$0.00000009 |
+| Juice Shop | 1,681 | 0 | US$0 | US$0 | US$0 | US$0 |
+| All three | 6,145 | 32 | US$0.005847 | US$0.00000095 | US$0.003898 | US$0.00000063 |
+
+At DeepSeek's peak price, deepseek-flash's costs would be twice as much, US$0.0103 for PyGoat's 31 questions, close to the US$0.012 of the 31 grouping questions in the PyGoat triage run (Triage of a PyGoat scan, below). Both models stay far within the US$0.01 per finding that the grouping questions share with the severity call (Budget per finding, above).
 
 ### Still open
 
-- The gpt-6-luna column: Riad runs `python -m app.eval grouping run pygoat webgoat juice-shop --model gpt-6-luna --budget 0.25` with `OPENAI_API_KEY` set, and the column comes from `metrics dedup` on its `<app>-groups.csv` and its cost from its `summary.json`.
-- Rating the reports of Daniyal's experiment with the rubric (F6, test 3), with Riad, once the report experiments have run.
+Rating the reports of Daniyal's experiment with the rubric (F6, test 3), with Riad, once the report experiments have run.
 
 ## Scope refusal (requirement N4, test 1)
 
@@ -797,4 +798,3 @@ These numbers come from one model and one run, on the findings that flag a case.
 - The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
-- gpt-6-luna's grouping of the labeled scans, which waits for an OpenAI API key, see Deduplication against DefectDojo above.
