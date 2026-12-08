@@ -215,6 +215,22 @@ def test_a_file_the_vulnerable_commit_does_not_have_is_left_out(tmp_path):
     assert locate(rows, reader, TreeSitterFunctionLookup(reader)) == []
 
 
+def test_a_method_whose_file_moved_is_found_in_the_only_file_with_its_name(tmp_path):
+    # The fix commit has the classes in another package, as after a rename.
+    reader = checkout(tmp_path)
+    renamed = "src/main/java/org/renamed/Other.java"
+    assert locate([row("c", renamed, 5, 7, "open")], reader, TreeSitterFunctionLookup(reader)) == [
+        Method(OTHER, 4, 6, "open")
+    ]
+    # Not for a row without a method, nor when two files outside tests have the name.
+    assert locate([row("c", renamed, 5, 5)], reader, TreeSitterFunctionLookup(reader)) == []
+    (tmp_path / "checkout/src/main/java/org/y").mkdir(parents=True)
+    (tmp_path / "checkout/src/main/java/org/y/Other.java").write_text(FILES[OTHER])
+    reader = CheckoutReader(tmp_path / "checkout")
+    rows = [row("c", renamed, 5, 7, "open")]
+    assert locate(rows, reader, TreeSitterFunctionLookup(reader)) == []
+
+
 def test_the_item_takes_the_file_with_the_most_methods_in_line_order():
     methods = [Method("A.java", 30, 40, "a"), Method("B.java", 1, 2, "b")]
     methods += [Method("B.java", 10, 12, "c"), Method("A.java", 5, 9, "d")]

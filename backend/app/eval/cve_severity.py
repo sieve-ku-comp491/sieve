@@ -9,23 +9,28 @@ published vector is a CVSS 3.0 or 3.1 one. An item that the check gets no usable
 left unscored, as a triage run leaves it. Each model runs alone, with no second model, as in the
 triage of the Benchmarks. Nothing goes to a database: the results go to a CSV that `python -m
 app.eval metrics severity` reads, and every LLM call to a JSON Lines file (N3). named_cve says
-whether the model wrote the CVE's own ID in its reasoning or justifications, which it can only
-know from training: the prompts carry no CVE ID.
+whether the model wrote the CVE's own ID in its reasoning or justifications. The item and its
+code don't have the ID, so the model knows the CVE from training, or read the ID in a file it
+opened with its tools.
 
 The locations of CWE-Bench-Java are in the fix commit (docs/evaluation.md, Expected results),
 so each method is found again by its name in the vulnerable commit, and of several methods with
 that name, the one that starts nearest the fix commit's line. Methods in test folders are left
-out, and so is a method that the vulnerable commit doesn't have because the fix added it. A row
-without a method keeps its lines, and a row without lines covers the whole file. The findings of
-a triage item are in one file (app.context.items), so the item takes the file with the most
-methods, the first such file in the dataset's order, and at most MAX_FINDINGS of its methods.
+out, and so is a method that the vulnerable commit doesn't have because the fix added it. When
+the vulnerable commit has no file at the row's path, as when a package was renamed in between,
+the method is looked for in the only file outside tests with the same name, if there is one. A
+row without a method keeps its lines, and a row without lines covers the whole file. The
+findings of a triage item are in one file (app.context.items), so the item takes the file with
+the most methods, the first such file in the dataset's order, and at most MAX_FINDINGS of its
+methods.
 """
 
 import csv
+import os
 import shutil
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, fields
@@ -133,33 +138,52 @@ def locate(
 ) -> list[Method]:
     """Where the vulnerable commit has each row's method, in the rows' order, once each."""
     found: list[Method] = []
+    by_name: dict[str, list[str]] | None = None
     for row in rows:
         if is_test(row.file):
             continue
-        lines = reader.read_lines(row.file)
+        file, lines = row.file, reader.read_lines(row.file)
+        if lines is None and row.method:
+            if by_name is None:
+                by_name = _files_by_name(reader.root)
+            others = by_name.get(PurePosixPath(row.file).name, [])
+            if len(others) == 1:
+                file, lines = others[0], reader.read_lines(others[0])
         if lines is None:
             continue
         if row.method:
             spans = [
                 span
-                for span in lookup.functions(row.file)
+                for span in lookup.functions(file)
                 if span.name.rsplit(".", 1)[-1] == row.method
             ]
             if not spans:
                 continue
             near = row.start_line or 0
             span = min(spans, key=lambda span: abs(span.start_line - near))
-            method = Method(row.file, span.start_line, span.end_line, row.method)
+            method = Method(file, span.start_line, span.end_line, row.method)
         elif row.start_line:
             end = min(row.end_line or row.start_line, len(lines))
             if end < row.start_line:
                 continue
-            method = Method(row.file, row.start_line, end, "")
+            method = Method(file, row.start_line, end, "")
         else:
-            method = Method(row.file, 1, max(1, len(lines)), "")
+            method = Method(file, 1, max(1, len(lines)), "")
         if method not in found:
             found.append(method)
     return found
+
+
+def _files_by_name(root: Path) -> dict[str, list[str]]:
+    """The checkout's files outside tests and .git, relative to it, by file name."""
+    files = defaultdict(list)
+    for folder, folders, names in os.walk(root):
+        folders[:] = [name for name in folders if name != ".git"]
+        for name in names:
+            relative = (Path(folder) / name).relative_to(root).as_posix()
+            if not is_test(relative):
+                files[name].append(relative)
+    return files
 
 
 def choose(methods: Sequence[Method]) -> list[Method]:
