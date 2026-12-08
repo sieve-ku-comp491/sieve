@@ -1,6 +1,7 @@
 """Command line of the evaluation harness. Run from backend/: python -m app.eval --help"""
 
 import argparse
+import contextlib
 import json
 import os
 import random
@@ -9,6 +10,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.eval import (
+    cve_severity,
     defectdojo,
     duplicates,
     expected,
@@ -45,6 +47,22 @@ def main(argv: list[str] | None = None) -> int:
 
     cves = commands.add_parser("cves", help="look up the NVD vector of each CWE-Bench-Java CVE")
     cves.add_argument("--out", type=Path, default=nvd.CVES_FILE)
+
+    rate = commands.add_parser("severity", help="score each CVE's vulnerable code with the triage")
+    rate.add_argument("--model", action="append", required=True, help="a model, repeatable")
+    rate.add_argument(
+        "--budget", type=Decimal, required=True, help="each model's limit in US dollars"
+    )
+    rate.add_argument("--cves", type=Path, default=nvd.CVES_FILE, help="the CVEs and vectors")
+    rate.add_argument(
+        "--locations",
+        type=Path,
+        help="the CVEs' methods, default eval-data/expected/cwe-bench-java.csv",
+    )
+    rate.add_argument("--only", action="append", metavar="CVE", help="this CVE only, repeatable")
+    rate.add_argument("--workers", type=int, default=1, help="CVEs scored at a time")
+    rate.add_argument("--keep", action="store_true", help="keep each CVE's checkout")
+    rate.add_argument("--dir", type=Path, help="the folder to write to, default eval-data/severity")
 
     tools = commands.add_parser("findings", help="turn analyzer SARIF files into a findings CSV")
     tools.add_argument(
@@ -239,6 +257,69 @@ def run_cves(args: argparse.Namespace) -> int:
     nvd.write_cves(rows, args.out)
     print(f"{len(rows)} CVEs, {sum(1 for r in rows if r.cvss_vector)} with a vector, in {args.out}")
     return 0
+
+
+def run_severity(args: argparse.Namespace) -> int:
+    if args.workers < 1:
+        print("--workers is at least 1", file=sys.stderr)
+        return 2
+    makers = {}
+    for model in dict.fromkeys(args.model):
+        client_for = _model_clients(model)
+        if client_for is None:
+            return 1
+        makers[model] = client_for
+    locations = args.locations or sources.data_dir() / "expected" / "cwe-bench-java.csv"
+    if not locations.exists():
+        print(
+            f"{locations} is missing, run: python -m app.eval fetch cwe-bench-java, "
+            "then python -m app.eval expected",
+            file=sys.stderr,
+        )
+        return 1
+    rows = expected.read_csv(locations)
+    cves = nvd.read_cves(args.cves)
+    if args.only:
+        unknown = sorted(set(args.only) - {cve.cve_id for cve in cves})
+        if unknown:
+            print(f"not in {args.cves}: {', '.join(unknown)}", file=sys.stderr)
+            return 2
+        cves = [cve for cve in cves if cve.cve_id in args.only]
+    folder = args.dir or sources.data_dir() / "severity"
+    runs = []
+    with contextlib.ExitStack() as stack:
+        for model, client_for in makers.items():
+            out = folder / model
+            out.mkdir(parents=True, exist_ok=True)
+            handle = stack.enter_context((out / "calls.jsonl").open("a", encoding="utf-8"))
+            log = cve_severity.CostLog(grouping.JsonLinesCallLog(handle))
+            results = out / "results.csv"
+            done = {result.case_id for result in cve_severity.read_results(results)}
+            client = client_for(args.budget, log)
+            runs.append(cve_severity.ModelRun(model, client, log, results, done))
+        failed = cve_severity.score_cves(
+            cves,
+            rows,
+            runs,
+            folder,
+            args.workers,
+            args.keep,
+            progress=lambda line: print(line, flush=True),
+        )
+    for run in runs:
+        summary = cve_severity.summarize(
+            run.model, cve_severity.read_results(run.results), run.stopped
+        )
+        out = run.results.parent / "summary.json"
+        out.write_text(json.dumps(summary, indent=2) + "\n", "utf-8")
+        stopped = f", stopped: {run.stopped}" if run.stopped else ""
+        print(
+            f"{run.model}: {summary['predicted']} of {summary['cves']} CVEs scored, "
+            f"US${summary['cost_usd']}{stopped}, in {run.results} and {out}"
+        )
+    if failed:
+        print(f"checkout failed: {', '.join(sorted(failed))}", file=sys.stderr)
+    return 1 if failed or any(run.stopped for run in runs) else 0
 
 
 def run_findings(args: argparse.Namespace) -> int:
@@ -573,6 +654,7 @@ COMMANDS = {
     "defectdojo": run_defectdojo,
     "draw": run_draw,
     "cves": run_cves,
+    "severity": run_severity,
     "metrics": run_metrics,
     "pilot": run_pilot,
     "usability": run_usability,

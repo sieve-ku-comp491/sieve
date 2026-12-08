@@ -26,6 +26,7 @@ From `backend/`, with the virtual environment from the README:
     python -m app.eval neutral benchmark-java      # make a neutral copy, see below
     python -m app.eval neutral benchmark-python
     python -m app.eval cves                        # look up CVSS vectors in the NVD
+    python -m app.eval severity --help             # score the CVEs with the triage, see below
     python -m app.eval findings --help             # analyzer SARIF files as a findings CSV
     python -m app.eval metrics --help              # the metric scripts
     python -m app.eval pilot --help                # the pilot triage, see below
@@ -97,6 +98,17 @@ The search also gave two Keycloak CVEs, CVE-2026-9083 (CWE-22) and CVE-2026-9086
 
 We propose the two zt-zip CVEs, whose fix commits give the vulnerable location. Only CVE-2026-63499 has a CVSS 4.0 vector. Two CVEs are too few for a severity check of their own, so before T6.4 we can also search the NVD for CVEs that GitHub hasn't reviewed, or wait for more to be published. Ali helps choose them.
 
+### Scoring the CVEs
+
+    python -m app.eval severity --model deepseek-flash --model gpt-6-luna --budget 2.00 --workers 8
+    python -m app.eval metrics severity --cases ../eval-data/severity/deepseek-flash/results.csv
+
+`severity` scores each CVE that has a published vector with the triage's own steps, so no analyzer has to find the CVE first. It checks out the CVE's project at its vulnerable commit, without history, and makes one triage item of it, with one finding of a tool called `manual` at each method that the CVE's fix changed and the CVE's CWE as the finding's rule. The check gives the item a verdict, as in a triage run, and the score step then picks its CVSS v4.0 metrics, and the v3.1 metrics too when the published vector is in CVSS 3.0 or 3.1, as all 114 are. The prediction compared with the published vector is the one in its version. As in a triage run, an item that the check gets no usable answer for isn't scored. Each model runs alone, with its own budget, as in the triage of the Benchmarks. Every CVE is a real vulnerability, so the verdicts also show how many real ones the check keeps.
+
+The methods come from the expected results, whose lines are in the fix commit, so `severity` finds each method again by its name in the vulnerable commit, and of several methods with that name, the one that starts nearest the fix commit's line. Methods in a `test` or `tests` folder are left out, and so is a method that only the fix commit has. A row without a method keeps its lines, and a row without lines covers the whole file. The findings of a triage item are all in one file, so the item takes the file with the most methods, the first such file in the dataset's order, and at most 10 of its methods. CWE-Bench-Java gives only test methods for CVE-2019-0222 and CVE-2021-29425, so they get no prediction, and 112 CVEs are scored.
+
+For each model, `eval-data/severity/<model>/results.csv` has one row per CVE: the published and the predicted vector, score and level, the v4.0 vector and score, the verdict, the file and methods of the item, `named_cve`, the calls, cost and seconds, and a `problem` when the CVE got no prediction. `named_cve` is true when the model wrote the CVE's own ID in its reasoning or justifications, which it can only know from training, since no prompt has a CVE ID. These are the columns that `metrics severity` reads. `calls.jsonl` beside it has every LLM call (N3), and `summary.json` counts the verdicts, levels and problems. A second run with the same folder scores only the CVEs that are not yet in a model's results, so a run that stopped at its budget or at a provider's error goes on where it stopped. A CVE that got no usable answer stays in the results, and removing its row tries it again. The checkouts go to `eval-data/severity/sources/` and are removed once every model has scored the CVE, unless `--keep`. `--only` scores one CVE and can be repeated.
+
 ## Neutral copies
 
 A model may have seen the OWASP Benchmarks during training and recognize a test case by its name, its category in the URL or the project's headers, instead of judging the code (docs/data-flow.md, proposal Table 6). The Benchmarks' comments also hint at the answer: in the Java Benchmark, a comment such as "which is safe" or "get the last 'safe' value" appears in 609 of the 2,740 test cases, and "which is safe" is in 131 cases that are not real and 18 that are. `python -m app.eval neutral <dataset>` makes a copy without those names:
@@ -161,7 +173,7 @@ The labels of T6.3 cover a sample of each scan, while Sieve's file has every fin
 
     python -m app.eval metrics severity --cases <cases.csv>
 
-The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version. The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages. Sieve's v4.0 scores come from the cvss package, which matches Red Hat's reference calculator at `b0930b7` on all 104,976 base vectors. The calculator code that first.org serves gives 0.1 less on 522 of them, such as 5.6 for 5.7, because it rounds 8.549999 down where the package first adds 0.000001. No level changes, but a score error of 0.1 against first.org can come from this.
+The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version, as in the results of `severity` (see Scoring the CVEs). The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages. Sieve's v4.0 scores come from the cvss package, which matches Red Hat's reference calculator at `b0930b7` on all 104,976 base vectors. The calculator code that first.org serves gives 0.1 less on 522 of them, such as 5.6 for 5.7, because it rounds 8.549999 down where the package first adds 0.000001. No level changes, but a score error of 0.1 against first.org can come from this.
 
 ### Cost and time per finding (requirements N1 and N2)
 
