@@ -23,9 +23,11 @@ from app.llm.cache import InMemoryResponseCache
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.client import LLMClient
 from app.llm.fake import FakeProvider
+from app.llm.templates import PromptTemplate
 
 PYGOAT = Path(__file__).parent / "adapter_fixture" / "pygoat"
 PRICE = Price(Decimal("1.00"), Decimal("2.00"), Decimal("0.10"), Decimal("1.25"))
+TEMPLATE = PromptTemplate("question", "1", "Answer the question.")
 # The findings of each labeled scan that grouping reads, all plug-ins' (docs/evaluation.md).
 SCAN_FINDINGS = {"pygoat": 294, "webgoat": 4170, "juice-shop": 1681}
 
@@ -104,6 +106,33 @@ def test_a_model_decides_the_unclear_pairs_and_every_call_is_logged(pygoat_findi
     summary = grouping.summarize("pygoat", "judge", unclear, groups, ask, log.records)
     assert (summary.calls, summary.findings_in_groups, summary.groups) == (1, 2, {"llm": 1})
     assert Decimal(summary.cost_usd) == Decimal(lines[0]["cost_usd"]) > 0
+
+
+def test_a_logged_answer_is_given_again_without_calling_the_model(tmp_path):
+    first = [json.dumps({"same_issue": "no", "reason": "Two queries."}), ""]
+    client, _, handle = client_with(FakeProvider(replies=first))
+    ask = [({"question": "a"}, ()), ({"question": "b"}, ()), ({"question": "a"}, ())]
+    client.ask(TEMPLATE, *ask[0], model="judge")
+    client.ask(TEMPLATE, *ask[1], model="judge")
+    log = tmp_path / "calls.jsonl"
+    log.write_text(handle.getvalue())
+    # The log also has an empty answer and a failed call, and neither is used again.
+    failing = FakeProvider(error=RuntimeError("down"))
+    broken, _, broken_log = client_with(failing)
+    with pytest.raises(RuntimeError):
+        broken.ask(TEMPLATE, {"question": "c"}, model="judge")
+    log.write_text(log.read_text() + broken_log.getvalue())
+
+    cache = InMemoryResponseCache()
+    assert grouping.replay(log, cache) == 1
+
+    nothing = FakeProvider(error=RuntimeError("no call was expected"))
+    catalog = Catalog({"judge": ModelInfo("judge", "fake", PRICE)}, checked_on="test")
+    log_again = grouping.JsonLinesCallLog(io.StringIO())
+    again = LLMClient({"fake": nothing}, catalog, Budget("1.00"), log_again, cache)
+    response = again.ask(TEMPLATE, *ask[2], model="judge")
+    assert response.cached and response.text == first[0] and not nothing.requests
+    assert response.model_version == "judge-fake" and response.usage.output_tokens == 20
 
 
 def test_the_groups_file_is_read_by_the_dedup_metric(pygoat_findings, tmp_path):
