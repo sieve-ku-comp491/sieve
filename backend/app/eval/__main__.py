@@ -291,7 +291,7 @@ def run_grouping(args: argparse.Namespace) -> int:
         return 2
     client_for = None
     if args.model:
-        client_for = _grouping_clients(args.model)
+        client_for = _model_clients(args.model)
         if client_for is None:
             return 1
     chosen = _sources(args.apps)
@@ -331,9 +331,10 @@ def run_grouping(args: argparse.Namespace) -> int:
     return 0
 
 
-def _grouping_clients(model: str):
-    """A function that makes one app's LLMClient with its own budget, or None, with a note on
-    standard error, when the model is unknown or its provider has no API key."""
+def _model_clients(model: str):
+    """A function that makes an LLMClient of the model with its own budget and call log, or
+    None, with a note on standard error, when the model is unknown or its provider has no API
+    key."""
     from app.llm import Budget, InMemoryResponseCache, LLMClient, UnknownModel, load_catalog
     from app.llm.client import load_provider_class, providers_from_env
 
