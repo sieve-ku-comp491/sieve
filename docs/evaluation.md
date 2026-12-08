@@ -756,7 +756,7 @@ Most of what is left is XML parsing (CWE-611), where 8 of the 20 cases that aren
 
 Scored per case, a real case stays flagged while one of its findings is kept, so the shares can hide findings that a reviewer would lose. Of the 400 findings that flag the 239 real cases, triage called 1 a false positive, in a case that another finding still flags. All 14 false positives left come from the check's verdicts: none is flagged only by the 26 findings without a verdict.
 
-These numbers come from one model and one run. T6.4 (#99) adds the second model and repeats part of the runs for the run-to-run variation.
+These numbers come from one model and one run. Triage of both Benchmarks with gpt-6-luna, below, adds the second model, and T6.4 (#99) repeats part of the runs for the run-to-run variation.
 
 `python -m app.triage --out` writes only the items of its own run, so the findings CSV here takes every finding of the scan from the findings store, with the latest verdict of its item, and an empty verdict where the item has none. From backend/, with the scan's ID:
 
@@ -811,11 +811,88 @@ The 16 real cases lost are 12 of command injection (CWE-78) and 4 of trust bound
 - The 12 command injection cases pass the request value as a whole entry of the environment array of `Runtime.exec`, `argsEnv = {bar}`, with a fixed script from `Utils.getInsecureOSCommandString` as the command. Each time the model reasoned that an environment variable isn't part of the command line, so nothing reaches the command. But an entry such as `FOO=...` sets the variable that the script, `src/main/resources/insecureCmd.sh`, runs with `eval $FOO`, so the value is executed. The model never read the script, which `read_file` could have shown. 43 real cases pass the request value this way, and the model kept the other 31, so it judged the same code both ways.
 - The 4 trust boundary cases store a value in the session after escaping it for HTML, and each time the model took the escaping as making the value safe to store, although escaping for HTML doesn't make a value trusted.
 
-Both are reasoning that the prompt of T3.3 can address, and T6.4 can check whether the second model makes the same mistakes.
+Both are reasoning that the prompt of T3.3 can address. The second model makes both mistakes too (Triage of both Benchmarks with gpt-6-luna, below).
 
 Of the 52 false positives left, 9 are flagged only by findings without a verdict, so the check's verdicts left 43. Most of the 52 are SQL injection, command injection and path traversal.
 
-These numbers come from one model and one run, on the findings that flag a case. T6.4 (#99) adds the second model.
+These numbers come from one model and one run, on the findings that flag a case. The next section adds the second model.
+
+## Triage of both Benchmarks with gpt-6-luna
+
+On 8 Dec 2026 gpt-6-luna, the cheaper model of the pilot (The two models, above), triaged the same findings as deepseek-flash in the two sections above, for T6.4. A run skips the items that an earlier run of the same scan decided, so the SARIF files of those runs were loaded again with `load-sarif`, on the same checkouts and commits, as `eval:benchmark-python/t6.4-gpt-6-luna-seed20261122` and `eval:benchmark-java/t6.4-gpt-6-luna-flagging-seed20261122`: the 2,009 findings of the Python scan and the 4,766 Java findings that flag a case. Grouping made the same 209 and 1,829 groups as before, so the scans have 1,751 and 2,334 items. `python -m app.triage --model gpt-6-luna --workers 16` triaged them on main at `a62b592`, with gpt-6-luna alone, as deepseek-flash ran alone, and with only the OpenAI key in the environment, so no other provider could be called:
+
+| Benchmark | Items saved | Time | Cost | deepseek-flash's cost |
+|---|---|---|---|---|
+| Python | 1,751 of 1,751 | 25 min | US$2.14 | US$6.12 |
+| Java | 2,310 of 2,334 | 33 min | US$3.05 | US$6.03 |
+
+No call failed or was cut off. The 24 Java items left got no usable answer, 21 of them an empty reply, which the next run would get again from the cache. Their 55 findings have no verdict and count as kept. deepseek-flash ran with 8 workers on Python and 32 on Java, so the times don't compare.
+
+gpt-6-luna answers unsure where deepseek-flash never did. Of the saved items, it called 1,091 Python items true positives, 500 false positives and 160 unsure, and 1,482 Java items true positives, 610 false positives and 218 unsure, about 9% unsure on both. Unsure findings stay for the review screen, so they count as kept.
+
+The check cost US$0.87 on Python and US$1.25 on Java, US$0.0004 and US$0.0003 per finding, and the score step US$1.26 and US$1.80, US$0.0006 and US$0.0004 per finding. Python's 50 grouping questions cost US$0.005, and Java asked none, since the rules made all its groups, as with deepseek-flash. Each stays within its US$0.01 share of the budget per finding, and the runs, US$0.0011 per finding on Python and US$0.0006 on Java, within the US$0.02 of N1. That is a third of deepseek-flash's cost on Python and half on Java.
+
+Scored per case as above, with the findings CSV of the query in Triage of the Python Benchmark:
+
+| | True positives | False positives | Missed | Clear | True-positive rate | False-positive rate | Score |
+|---|---|---|---|---|---|---|---|
+| Python, analyzers alone | 239 | 117 | 213 | 661 | 0.529 | 0.150 | 0.378 |
+| Python, deepseek-flash | 239 | 14 | 213 | 764 | 0.529 | 0.018 | 0.511 |
+| Python, gpt-6-luna | 239 | 22 | 213 | 756 | 0.529 | 0.028 | 0.500 |
+| Java, analyzers alone | 1,375 | 698 | 40 | 627 | 0.972 | 0.527 | 0.445 |
+| Java, deepseek-flash | 1,359 | 52 | 56 | 1,273 | 0.960 | 0.039 | 0.921 |
+| Java, gpt-6-luna | 1,311 | 190 | 104 | 1,135 | 0.927 | 0.143 | 0.783 |
+
+The two targets of F4, test 3, at least 0.5 removed and at least 0.9 kept:
+
+| Triage | Python removed | Python kept | Java removed | Java kept |
+|---|---|---|---|---|
+| deepseek-flash | 0.880 | 1.0 | 0.926 | 0.988 |
+| gpt-6-luna | 0.812 | 1.0 | 0.728 | 0.953 |
+
+gpt-6-luna removed 95 of the 117 Python false positives and 508 of the 698 Java ones, and kept all 239 Python true positives and 1,311 of the 1,375 Java ones. So both models meet both targets on both Benchmarks, where O2 asks for at least 59 removed and 216 kept in Python and 349 removed and 1,238 kept in Java (What the target of O2 means in numbers, above). On the pilot's sample, without tools and with the draft prompt, gpt-6-luna kept only 0.769 of the Java and 0.846 of the Python true positives. The sample scored one finding per case, so it doesn't compare directly, but per finding the full runs lose far fewer: gpt-6-luna called 5 of the 400 Python findings that flag a real case false positives, each in a case that another finding still flags, and 125 of the 3,349 Java ones.
+
+Both models keep every flagged real case of the Python Benchmark, so per CWE only the false positives change. The CWEs that aren't listed had none before:
+
+| CWE | Before | deepseek-flash | gpt-6-luna |
+|---|---|---|---|
+| CWE-94 | 33 | 1 | 1 |
+| CWE-611 | 20 | 8 | 5 |
+| CWE-79 | 16 | 0 | 0 |
+| CWE-614 | 15 | 3 | 14 |
+| CWE-502 | 12 | 1 | 1 |
+| CWE-89 | 11 | 0 | 0 |
+| CWE-78 | 7 | 1 | 0 |
+| CWE-22 | 2 | 0 | 1 |
+| CWE-601 | 1 | 0 | 0 |
+
+21 of gpt-6-luna's 22 are flagged by a finding called a true positive, and 1 only by findings called unsure. 14 are cases of CWE-614, a cookie without the Secure flag, where deepseek-flash left 3. These 14 do set `secure=True`, and each time gpt-6-luna called the finding a true positive because `httponly` and `samesite` are missing, which Semgrep's rule `secure-set-cookie` asks for too, while the case is about the Secure flag alone.
+
+For each Java CWE, the flagged real cases, how many each model kept, and the false positives before and after triage. CWE-327, CWE-328, CWE-330 and CWE-614 had no false positive before, and both models keep all their 473 flagged real cases.
+
+| CWE | Real cases | Kept, deepseek-flash | Kept, gpt-6-luna | False positives before | After, deepseek-flash | After, gpt-6-luna |
+|---|---|---|---|---|---|---|
+| CWE-89 | 272 | 272 | 272 | 210 | 17 | 62 |
+| CWE-79 | 246 | 246 | 246 | 144 | 7 | 33 |
+| CWE-22 | 133 | 133 | 113 | 134 | 11 | 40 |
+| CWE-78 | 126 | 114 | 89 | 125 | 13 | 34 |
+| CWE-501 | 83 | 79 | 82 | 35 | 0 | 7 |
+| CWE-90 | 27 | 27 | 21 | 31 | 3 | 10 |
+| CWE-643 | 15 | 15 | 15 | 19 | 1 | 4 |
+
+gpt-6-luna lost 64 real cases, against deepseek-flash's 16: 37 of command injection (CWE-78), 20 of path traversal (CWE-22), 6 of LDAP injection (CWE-90) and 1 trust boundary violation (CWE-501). All 125 of their findings were called false positives, and as with deepseek-flash, in no other real case was a finding called a false positive. 11 of the 64, all of command injection, were lost by deepseek-flash too, and deepseek-flash lost 5 that gpt-6-luna kept: 1 of command injection and its 4 trust boundary cases. The reasoning behind the losses:
+
+- The 37 command injection cases pass the request value as an entry of the environment array, `argsEnv = {bar}`, the mistake deepseek-flash made on 12 (Triage of the Java Benchmark, above). Of the 43 real cases that do this, gpt-6-luna lost 37.
+- 11 path traversal cases pass the request value as the parent of `new java.io.File(bar, "/Test.txt")`, and each time the model reasoned that the absolute child path decides where the file is. That is how Python's `os.path.join` works, but `java.io.File` takes an absolute child as relative to the parent, so `bar` still picks the folder. These are all the real cases that build the path this way.
+- 8 path traversal cases take the name of a request header, and the model reasoned that a header name can't contain `/` or `\`, so it can't lead out of the folder. HTTP's grammar does leave those characters out of header names, so here the Benchmark, which takes any value from the request as the attacker's, is stricter than the model. Of the 14 real cases that take a header name, though, it kept 5. The last path traversal case only checks whether the file exists, which the model took as no harm.
+- The 6 LDAP cases build the filter `(&(objectclass=person))(|(uid=` + `bar` + `)(street={0}))`, and the model reasoned that this is two filters side by side, which the search rejects whatever the value. 16 real cases build this filter, and it kept the other 10.
+- The trust boundary case escapes the value for HTML before storing it in the session, the mistake deepseek-flash made on its 4.
+
+The environment array and the absolute child path are mistakes about what the code does, which the prompt of T3.3 can address. The header names and the LDAP filter are arguments that the Benchmark's answers don't accept, and the model applied them to some cases and not to others.
+
+Of the 190 Java false positives left, 12 are flagged only by findings without a verdict and 1 by those and findings called unsure, 85 only by findings called unsure, and 92 by a finding called a true positive, against deepseek-flash's 43. So gpt-6-luna's true-positive verdicts alone leave twice as many as deepseek-flash's, and its unsure answers about as many again. Most of the 92 are SQL injection, command injection and path traversal, and most of the 85 SQL injection, cross-site scripting and path traversal.
+
+On the full runs, then, gpt-6-luna costs a third to a half of deepseek-flash and meets the targets on both Benchmarks, but on Java it leaves 190 false positives against 52 and loses 64 real cases against 16. That matches the pilot, and deepseek-flash stays the model that checks every finding (The two models, above). These numbers come from one run of each model. T6.4 (#99) repeats part of the runs for the run-to-run variation.
 
 ## Not covered yet
 
