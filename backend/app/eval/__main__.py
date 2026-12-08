@@ -62,6 +62,12 @@ def main(argv: list[str] | None = None) -> int:
     rate.add_argument("--only", action="append", metavar="CVE", help="this CVE only, repeatable")
     rate.add_argument("--workers", type=int, default=1, help="CVEs scored at a time")
     rate.add_argument("--keep", action="store_true", help="keep each CVE's checkout")
+    rate.add_argument(
+        "--samples",
+        type=int,
+        default=1,
+        help="answers of the score step that each vector is voted from, default 1",
+    )
     rate.add_argument("--dir", type=Path, help="the folder to write to, default eval-data/severity")
     rate.add_argument(
         "--replay",
@@ -270,6 +276,9 @@ def run_severity(args: argparse.Namespace) -> int:
     if args.workers < 1:
         print("--workers is at least 1", file=sys.stderr)
         return 2
+    if args.samples < 1:
+        print("--samples is at least 1", file=sys.stderr)
+        return 2
     from app.llm import InMemoryResponseCache
 
     cache = InMemoryResponseCache()
@@ -320,6 +329,7 @@ def run_severity(args: argparse.Namespace) -> int:
             args.workers,
             args.keep,
             progress=lambda line: print(line, flush=True),
+            samples=args.samples,
         )
     for run in runs:
         summary = cve_severity.summarize(

@@ -111,6 +111,8 @@ For each model, `eval-data/severity/<model>/results.csv` has one row per CVE, wi
 
 `--replay` takes the `calls.jsonl` of an earlier run, and can be repeated. Its complete answers go into the run's cache, so a question asked before gets the same answer without a call, and only new questions reach the model. A run with another score prompt in a new `--dir` then gets the same verdicts as the earlier run, and the change in the results comes from the score step alone. Two CVEs with the same item get the same prompts: CVE-2023-45277 and CVE-2023-45278 are both scored on the same four methods of Yamcs' `FileSystemBucket.java`. When a run checked both at the same time, the model could answer the same question differently for each, and `--replay` uses the later answer, as the run's own cache did.
 
+`--samples 5` asks the score step 5 times for each CVE and model, and keeps the vector of the earliest usable answer with the most common level (`SeverityScore`, docs/interfaces.md). Sample 0 is the question asked once, so `--samples 1` with `--replay` of a 5-sample run's `calls.jsonl` gives that run's one-sample result without a call, and each sample on its own is an independent one-sample run.
+
 ### Results on CWE-Bench-Java
 
 Both models ran on 8 Dec 2026 with the command above, each alone with a budget of US$2. CVE-2021-30181 was scored again after the lookup of renamed files was added, which no other CVE needs. Each model's level agreement is out of the CVEs it gave a vector for.
