@@ -1,5 +1,6 @@
 """The command line of the evaluation harness."""
 
+import gzip
 import json
 import subprocess
 
@@ -25,6 +26,16 @@ def test_dedup_metric_on_one_stratum_of_a_sample(tmp_path, capsys):
     assert (result["findings"], result["unlabeled_findings"], result["precision"]) == (2, 2, 1.0)
     with pytest.raises(SystemExit, match="--stratum needs --sample"):
         main([*args, "--stratum", "multi"])
+
+
+def test_dedup_metric_reads_gzipped_groups(tmp_path, capsys):
+    labeled, predicted = tmp_path / "labeled.csv", tmp_path / "predicted.csv.gz"
+    labeled.write_text("finding_id,group\na,g\nb,g\nc,\n")
+    predicted.write_bytes(gzip.compress(b"finding_id,group\na,x\nb,\nc,x\n"))
+    args = ["metrics", "dedup", "--labeled", str(labeled), "--predicted", str(predicted)]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert (result["merged_pairs"], result["correct_pairs"], result["recall"]) == (1, 0, 0.0)
 
 
 def test_false_positives_per_finding_with_labels(tmp_path, capsys):

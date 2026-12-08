@@ -2,14 +2,18 @@
 
 import argparse
 import json
+import os
 import random
 import sys
+from decimal import Decimal
 from pathlib import Path
 
 from app.eval import (
+    defectdojo,
     duplicates,
     expected,
     findings,
+    grouping,
     labeled_sample,
     metrics,
     neutral,
@@ -69,6 +73,51 @@ def main(argv: list[str] | None = None) -> int:
     dup.add_argument("--seed", type=int, default=duplicates.SEED)
     dup.add_argument("--share", type=float, default=duplicates.SHARE, help="of the single files")
     dup.add_argument("--out", type=Path, default=duplicates.LABELS_DIR)
+
+    regroup = commands.add_parser(
+        "grouping", help="group the labeled scans again, with one model in the LLM step"
+    )
+    grouping_steps = regroup.add_subparsers(dest="step", required=True)
+    export = grouping_steps.add_parser(
+        "export", help="export a scan's findings for grouping, from DATABASE_URL"
+    )
+    export.add_argument("app", choices=sorted(duplicates.APPS))
+    export.add_argument("--scan-id", required=True)
+    export.add_argument(
+        "--out", type=Path, help="the file to write, default <app>-findings.json.gz by the labels"
+    )
+    regroup_run = grouping_steps.add_parser("run", help="group the exported findings")
+    regroup_run.add_argument("apps", nargs="+", choices=sorted(duplicates.APPS))
+    regroup_run.add_argument(
+        "--model", help="the model of the LLM step, default none: the rules and similarity only"
+    )
+    regroup_run.add_argument(
+        "--budget", type=Decimal, help="the limit of each app's LLM calls in US dollars"
+    )
+    regroup_run.add_argument(
+        "--dir", type=Path, help="the folder to write to, default eval-data/grouping/<model>"
+    )
+
+    dojo = commands.add_parser("defectdojo", help="DefectDojo's deduplication of the labeled scans")
+    dojo_steps = dojo.add_subparsers(dest="step", required=True)
+    tag = dojo_steps.add_parser(
+        "tag", help="copy a plug-in run's SARIF file with each result's finding ID as a tag"
+    )
+    tag.add_argument("sarif", type=Path)
+    tag.add_argument("--run-id", required=True, help="the plug-in run, read from DATABASE_URL")
+    tag.add_argument("--out", type=Path, required=True)
+    place = dojo_steps.add_parser(
+        "locate", help="set each tagged result's path and lines to its finding's in the export"
+    )
+    place.add_argument("sarif", type=Path)
+    place.add_argument("--app", required=True, choices=sorted(duplicates.APPS))
+    place.add_argument("--out", type=Path, required=True)
+    dojo_groups = dojo_steps.add_parser(
+        "groups", help="a product's duplicates as groups, with the API token in DD_API_TOKEN"
+    )
+    dojo_groups.add_argument("--url", required=True, help="DefectDojo, such as http://localhost")
+    dojo_groups.add_argument("--product", required=True)
+    dojo_groups.add_argument("--out", type=Path, required=True)
 
     pick = commands.add_parser("draw", help="draw the findings of a labeled sample from a scan")
     pick.add_argument("--findings", type=Path, required=True, help="the scan's findings as JSON")
@@ -224,6 +273,119 @@ def run_duplicates(args: argparse.Namespace) -> int:
             f"{found[stratum]} findings"
         )
     print(f"{sum(found.values())} findings to label in {args.out / (args.app + '.csv')}")
+    return 0
+
+
+def run_grouping(args: argparse.Namespace) -> int:
+    if args.step == "export":
+        conninfo = os.environ.get("DATABASE_URL")
+        if not conninfo:
+            print("DATABASE_URL is not set", file=sys.stderr)
+            return 2
+        out = args.out or grouping.findings_file(args.app)
+        count = grouping.export_findings(conninfo, args.scan_id, out)
+        print(f"{count} findings of scan {args.scan_id} in {out}")
+        return 0
+    if args.model and args.budget is None:
+        print("--model needs --budget", file=sys.stderr)
+        return 2
+    client_for = None
+    if args.model:
+        client_for = _grouping_clients(args.model)
+        if client_for is None:
+            return 1
+    chosen = _sources(args.apps)
+    if _not_fetched(chosen):
+        return 1
+    for source in chosen:
+        record = json.loads((duplicates.LABELS_DIR / f"{source.name}.json").read_text("utf-8"))
+        if record["commit"] != source.commit:
+            print(f"{source.name}: the labels are of {record['commit']}", file=sys.stderr)
+            return 1
+    folder = args.dir or sources.data_dir() / "grouping" / (args.model or "no-llm")
+    folder.mkdir(parents=True, exist_ok=True)
+    summaries = []
+    with (folder / "calls.jsonl").open("w", encoding="utf-8") as handle:
+        log = grouping.JsonLinesCallLog(handle)
+        for source in chosen:
+            findings_in = grouping.read_findings(grouping.findings_file(source.name))
+            client = client_for(args.budget, log) if client_for else None
+            before = len(log.records)
+            groups, ask = grouping.group(
+                findings_in, sources.checkout_path(source), client, args.model
+            )
+            out = folder / f"{source.name}-groups.csv"
+            grouping.write_groups(findings_in, groups, out)
+            summary = grouping.summarize(
+                source.name, args.model, findings_in, groups, ask, log.records[before:]
+            )
+            summaries.append(summary.as_dict())
+            stopped = f", stopped: {summary.stopped}" if summary.stopped else ""
+            print(
+                f"{source.name}: {len(groups)} groups with {summary.findings_in_groups} of "
+                f"{summary.findings} findings, {summary.questions} questions, "
+                f"US${summary.cost_usd}{stopped}, in {out}"
+            )
+    (folder / "summary.json").write_text(json.dumps(summaries, indent=2) + "\n", "utf-8")
+    print(f"calls in {folder / 'calls.jsonl'}, summary in {folder / 'summary.json'}")
+    return 0
+
+
+def _grouping_clients(model: str):
+    """A function that makes one app's LLMClient with its own budget, or None, with a note on
+    standard error, when the model is unknown or its provider has no API key."""
+    from app.llm import Budget, InMemoryResponseCache, LLMClient, UnknownModel, load_catalog
+    from app.llm.client import load_provider_class, providers_from_env
+
+    catalog = load_catalog()
+    try:
+        provider = catalog.get(model).provider
+    except UnknownModel as error:
+        print(error, file=sys.stderr)
+        return None
+    providers = providers_from_env(catalog)
+    if provider not in providers:
+        variable = load_provider_class(catalog.providers[provider]).api_key_variable
+        print(f"{model} needs {variable} in the environment", file=sys.stderr)
+        return None
+    cache = InMemoryResponseCache()
+    return lambda budget, log: LLMClient(providers, catalog, Budget(budget), log, cache)
+
+
+def run_defectdojo(args: argparse.Namespace) -> int:
+    if args.step == "locate":
+        found = {
+            f.finding_id: (f.file, f.start_line, f.end_line)
+            for f in grouping.read_findings(grouping.findings_file(args.app))
+        }
+        sarif = json.loads(args.sarif.read_text(encoding="utf-8"))
+        try:
+            count = defectdojo.locate(sarif, found)
+        except defectdojo.DefectDojoError as error:
+            print(error, file=sys.stderr)
+            return 1
+        args.out.write_text(json.dumps(sarif), encoding="utf-8")
+        print(f"{count} results located in {args.out}")
+        return 0
+    variable = "DATABASE_URL" if args.step == "tag" else "DD_API_TOKEN"
+    secret = os.environ.get(variable)
+    if not secret:
+        print(f"{variable} is not set", file=sys.stderr)
+        return 2
+    try:
+        if args.step == "tag":
+            sarif = json.loads(args.sarif.read_text(encoding="utf-8"))
+            count = defectdojo.tag_sarif(sarif, defectdojo.read_raw(secret, args.run_id))
+            args.out.write_text(json.dumps(sarif), encoding="utf-8")
+            print(f"{count} results tagged in {args.out}")
+            return 0
+        found = defectdojo.groups(defectdojo.fetch_findings(args.url, secret, args.product))
+    except defectdojo.DefectDojoError as error:
+        print(error, file=sys.stderr)
+        return 1
+    defectdojo.write_groups(found, args.out)
+    grouped = sum(1 for group in found.values() if group)
+    print(f"{len(found)} findings, {grouped} of them in groups, in {args.out}")
     return 0
 
 
@@ -406,6 +568,8 @@ COMMANDS = {
     "neutral": run_neutral,
     "findings": run_findings,
     "duplicates": run_duplicates,
+    "grouping": run_grouping,
+    "defectdojo": run_defectdojo,
     "draw": run_draw,
     "cves": run_cves,
     "metrics": run_metrics,
