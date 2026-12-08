@@ -145,7 +145,47 @@ The verdicts are not a measure of the check on real code. deepseek-flash called 
 
 Neither model wrote a CVE's ID in any reasoning or justification, so `named_cve` is false for all, and no prompt or answer in the call logs has one. In a trial on 4 CVEs before the run, deepseek-flash once called the code of CVE-2018-1002200 "Zip Slip, CVE-2018-1002200 in plexus-archiver", so a model can recognize a CVE's code, but it didn't happen in this run.
 
-Still to do for F4, test 4: the recent CVEs, and the analyzers' own severity on the same CVEs (see Severity baseline).
+### Held-out results after the changes
+
+The first run showed where the score step goes wrong, but a change made for those CVEs would also be measured on them. So before any change, the 110 CVEs that can be scored were split in two: within each CWE, ordered by the SHA-256 of `sieve-severity-split:` and the CVE ID, and dealt out in turn, 57 to a dev half (25 CWE-22, 7 CWE-78, 15 CWE-79, 10 CWE-94) and 53 to a test half (24, 6, 14, 9). The lists are in `eval-data/severity/split/`. Every change was made and compared on the dev half alone, and the test half was scored once, after the setup was fixed and written down. The first run's results on all 110, above, were known before the split. `eval-data/severity-v2/NOTES.md` has every run, decision and number in the order they happened.
+
+Three changes came out of the dev half. The prompt now follows FIRST's guidance where the first run's misses went against it: the reasonable worst case, a library's input coming from the network (CVSS User Guide), the impact as the attack's final outcome, cross-site scripting on the subsequent system as in FIRST's examples, some impact for a weakness scored as if real after a false-positive verdict, and PR for the account the project needs as usually deployed. A second prompt with two rules of its own wording lost CVEs on dev and was dropped. The score step can ask each model several times and keep the answer with the most common level (`--samples`), because from one run to the next, the same prompt changes the level of 6 to 11 of the 57 dev CVEs. A vote on each metric alone was tried first and went too high, since C:H/I:N, C:N/I:H and C:H/I:H vote for C:H/I:H. And the check now reads deepseek-flash's tool calls without an opening calls tag or with a nameless closing invoke tag, and cited line numbers written as strings, which had left 3 dev CVEs without a verdict.
+
+| Dev half, right of 57 | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| First prompt, first run | 0.56 (32) | 0.53 (30) |
+| First prompt, run again | 0.51 (29) | 0.53 (30) |
+| Second prompt | 0.60 (34) | 0.63 (36) |
+| Third prompt, one answer | 0.61 (35) | 0.75 (43) |
+| Third prompt, 5 one-answer runs, mean and sd | 0.60, 0.03 | 0.65, 0.07 |
+| Third prompt, vote on each metric of 5 | 0.67 (38) | 0.61 (35) |
+| Final: most common level of 5, new check parser | 0.70 (40) | 0.65 (37) |
+
+The final setup is the third prompt, template version `7c0cae874cbe` in the call logs, 5 answers per model with the most common level, and the new check parser. The test run replayed only the first run's call logs, so the check's answers for the test CVEs are the first run's and no answer from the dev runs was reused. Every test CVE got a prediction.
+
+| Test half, 53 CVEs | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| Level agreement | 0.60 (32), 95% CI 0.47 to 0.72 | 0.60 (32), 95% CI 0.47 to 0.72 |
+| One answer, mean and sd of the 5 samples | 0.58, 0.05 | 0.61, 0.05 |
+| First run on the same CVEs | 0.58 (31) | 0.55 (29) |
+| Base metrics matched | 0.84 | 0.84 |
+| Mean score error | 1.00 | 1.08 |
+| CWE-22, path traversal | 6 of 24 | 6 of 24 |
+| CWE-78, CWE-79 and CWE-94 | 26 of 29 | 26 of 29 |
+| Level too high, too low | 9, 12 | 12, 9 |
+| Cost per CVE, mean time | US$0.014, 108 s | US$0.0035, 49 s |
+
+Neither model reaches the target of 0.7 on the test half (F4, test 4). Both agree on 32 of 53 CVEs, 0.60, and the 95% interval of 0.47 to 0.72 only just reaches 0.7. The 0.70 of deepseek-flash on dev came partly from choosing the setup on the same CVEs and partly from an easier half. On the test half, the changes gain one and three CVEs over the first run, within the variation between runs.
+
+Path traversal is where both models fail. Outside it, they agree on 26 of the 29 test CVEs. With path traversal, they agree on 6 of 24 test CVEs, against 15 and 12 of 25 on dev. The dev half's path traversals are mostly published as file reads, C:H and high (10 of 25), and the test half's more often as writes: 5 critical with all three impacts high, 7 with I:H at medium or high, and 2 reads at high. The item, the methods the fix changed, rarely shows whether the path is read or written, and the models miss in both directions.
+
+The published levels are not a fixed answer either. For 52 of the 110 CVEs, the NVD record has a second CVSS 3.x vector beside the NVD's own, from GitHub (22), CISA's ADP (20), Red Hat, Apache, Snyk, Mend or VulDB. The two levels agree for 36 of the 52 (0.69), and for 14 of the 25 in the test half (0.56). Their base metrics agree 0.85 of the time, about as often as the models' metrics match the NVD's (0.84). The records were fetched on 8 Dec 2026 into `eval-data/severity/nvd-raw/`.
+
+Five answers cost five times one. deepseek-flash's score step costs about US$0.003 per answer, so 5 answers come to US$0.014 per CVE, more than the US$0.01 per finding that N1 leaves for the score step and the grouping questions together (Budget per finding, below). gpt-6-luna's 5 answers cost US$0.0035. A triage run asks once.
+
+CVE-2023-45277 is in the dev half and CVE-2023-45278 in the test half, and both are scored on the same item, published as a read (7.5, high) and as a write with availability (9.1, critical). One prediction can match only one of them.
+
+Still to do for F4, test 4: the test half has now been used, so the effect of a further change, such as letting the score step read where a path goes, needs CVEs that no run has seen, such as the recent CVEs. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
 
 ## Neutral copies
 
