@@ -63,6 +63,13 @@ def main(argv: list[str] | None = None) -> int:
     rate.add_argument("--workers", type=int, default=1, help="CVEs scored at a time")
     rate.add_argument("--keep", action="store_true", help="keep each CVE's checkout")
     rate.add_argument("--dir", type=Path, help="the folder to write to, default eval-data/severity")
+    rate.add_argument(
+        "--replay",
+        type=Path,
+        action="append",
+        metavar="CALLS",
+        help="a calls.jsonl of an earlier run whose answers are used again, repeatable",
+    )
 
     tools = commands.add_parser("findings", help="turn analyzer SARIF files into a findings CSV")
     tools.add_argument(
@@ -263,9 +270,17 @@ def run_severity(args: argparse.Namespace) -> int:
     if args.workers < 1:
         print("--workers is at least 1", file=sys.stderr)
         return 2
+    from app.llm import InMemoryResponseCache
+
+    cache = InMemoryResponseCache()
+    for path in args.replay or ():
+        if not path.is_file():
+            print(f"{path} is not a file", file=sys.stderr)
+            return 2
+        print(f"answers to use again from {path}: {grouping.replay(path, cache)}")
     makers = {}
     for model in dict.fromkeys(args.model):
-        client_for = _model_clients(model)
+        client_for = _model_clients(model, cache)
         if client_for is None:
             return 1
         makers[model] = client_for
@@ -412,10 +427,10 @@ def run_grouping(args: argparse.Namespace) -> int:
     return 0
 
 
-def _model_clients(model: str):
+def _model_clients(model: str, cache=None):
     """A function that makes an LLMClient of the model with its own budget and call log, or
     None, with a note on standard error, when the model is unknown or its provider has no API
-    key."""
+    key. The clients share the cache, a new one when none is given."""
     from app.llm import Budget, InMemoryResponseCache, LLMClient, UnknownModel, load_catalog
     from app.llm.client import load_provider_class, providers_from_env
 
@@ -430,7 +445,8 @@ def _model_clients(model: str):
         variable = load_provider_class(catalog.providers[provider]).api_key_variable
         print(f"{model} needs {variable} in the environment", file=sys.stderr)
         return None
-    cache = InMemoryResponseCache()
+    if cache is None:
+        cache = InMemoryResponseCache()
     return lambda budget, log: LLMClient(providers, catalog, Budget(budget), log, cache)
 
 
