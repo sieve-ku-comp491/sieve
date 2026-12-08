@@ -439,3 +439,29 @@ def test_a_run_can_use_the_answers_of_an_earlier_run_again(tmp_path, upstream, m
     assert [line["cached"] for line in lines] == [True, False]
     assert f"answers to use again from {calls}: 1" in capsys.readouterr().out
     assert cli.main([*args, "--replay", str(tmp_path / "missing.jsonl")]) == 2
+
+
+def test_a_run_with_samples_votes_each_vector_from_that_many_answers(
+    tmp_path, upstream, monkeypatch
+):
+    monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path / "data"))
+    medium = {**V31, "C": "L", "I": "L", "A": "N"}
+    replies = [verdict(PATHS, 15), answer(v31=medium), answer(v31=V31), answer(v31=V31)]
+    use_provider(monkeypatch, Scripted(first=replies))
+    args = [*command(tmp_path, upstream), "--only", "CVE-2026-0001"]
+
+    assert cli.main([*args, "--samples", "3"]) == 0
+
+    calls = tmp_path / "data/severity/first/calls.jsonl"
+    (result,) = read_results(calls.with_name("results.csv"))
+    assert (result.predicted_vector, result.calls) == (V31_VECTOR, 4)
+
+    # With one sample, the same answers give the first sample's vector, and nothing is asked.
+    provider = Scripted(first=[])
+    use_provider(monkeypatch, provider)
+    assert cli.main([*args, "--dir", str(tmp_path / "one"), "--replay", str(calls)]) == 0
+
+    assert provider.requests == []
+    (result,) = read_results(tmp_path / "one/first/results.csv")
+    assert result.predicted_vector == "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N"
+    assert cli.main([*args, "--samples", "0"]) == 2
