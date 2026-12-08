@@ -4,55 +4,73 @@ Three diagrams show the main interactions step by step: scanning a repository an
 
 ## Scan and import
 
-The researcher starts a scan from the command line or the review screen. The scan service checks the repository against the scope file, runs one container per analyzer, converts each analyzer's SARIF file to our finding format and stores the findings. Scans take minutes, so the API starts the scan as a background job and returns right away, and the client reads the scan's status until it is finished. Triage starts after this, once per scan: when the scan ends as completed or partial, the worker queues its triage run, and the review screen shows the run's status and cost while it runs.
+The researcher starts a scan from the scan page of the review web app or from the command line, and both send `POST /scans`. The API checks the request and records the scan as a background job. The worker then clones the repository, runs one container per analyzer, converts each analyzer's SARIF file to our finding format and stores the findings. The scan page can also choose which analyzers run. Scans take minutes, so the client reads the scan's status until it ends. When the scan ends as completed or partial, the worker queues its triage run, and the progress page shows the run's status and spend while it runs.
 
 ```mermaid
 sequenceDiagram
   autonumber
-  participant CL as CLI or review screen
+  participant CL as Scan page or CLI
   participant API as REST API
-  participant SS as Scan service
   participant DB as Findings store
+  participant W as Worker
   participant FS as Scanned checkout
   participant AC as Analyzer container
   participant AD as SARIF adapter
 
-  CL->>API: start a scan of a repository
-  API->>SS: check the repository against the scope file
-  break repository is not in the scope file
-    SS-->>API: refused
-    API-->>CL: error, no scan is created
+  opt the scan page
+    CL->>API: GET /scope and GET /plugins
+    API-->>CL: the repositories of the scope file, and the analyzers with their languages
   end
-  API->>DB: create the scan with status running
-  API-->>CL: scan ID, the scan continues as a background job
-  SS->>FS: check out the repository at the scanned commit
-  loop for each analyzer, one container each
-    SS->>AC: start the container with the checkout at /src
-    alt finishes within the time limit
-      AC-->>SS: SARIF file in /out
-      SS->>AD: convert the SARIF file
-      AD-->>SS: findings in our format, with a fingerprint for each
-      SS->>DB: store the findings
-    else runs past the time limit
-      SS->>AC: stop and remove the container
-      SS->>DB: record that this analyzer timed out
+  CL->>API: POST /scans with the repository, an optional commit and the ticked analyzers
+  API->>API: check the URL and the commit, the repository against the scope file, and a partial choice of analyzers against the plug-in manifests
+  break the request is refused
+    API-->>CL: 403 or 422 with the reason, and no scan is created
+  end
+  API->>DB: create the scan with status queued and its scan job, in one transaction
+  API-->>CL: 202 with the scan ID and the job ID
+  W->>DB: take the oldest queued job and set the scan to running
+  W->>FS: clone the URL of the scope entry at the asked commit
+  break the scope check, the clone or the commit fails
+    W->>DB: set the scan to failed, with the error
+  end
+  W->>DB: save the commit and the languages found in the checkout
+  W->>W: choose the plug-ins for those languages, only the chosen ones if the scan names some
+  break none of the chosen plug-ins reads those languages
+    W->>DB: set the scan to failed, naming the plug-ins and the languages
+  end
+  loop for each chosen plug-in, two at a time
+    W->>AC: start the container with the checkout at /src
+    alt ends within its time and memory limits
+      AC-->>W: SARIF file in /out
+      W->>AD: convert the SARIF file
+      AD-->>W: findings in our format, with a fingerprint for each
+      W->>DB: store the run and its findings in one transaction
+    else fails, runs past its time limit or runs out of memory
+      W->>AC: stop and remove the container
+      W->>DB: record the run as failed or timed_out, with the reason
     end
   end
-  SS->>DB: set the scan status to finished, with any failed analyzers listed
-  Note over SS,DB: the worker queues the scan's triage run and its job, US$0.02 per finding
-  CL->>API: get the scan status
-  API->>DB: read the scan
-  API-->>CL: finished, number of findings, failed analyzers
+  W->>DB: set the scan to completed, partial or failed
+  opt completed or partial, with findings, and triage not turned off
+    W->>DB: queue the triage run and its job, with US$0.02 per finding
+  end
+  loop while the scan is queued or running, or its triage run is running
+    CL->>API: GET /scans/{id}
+    API->>DB: read the scan, its runs, its triage run and its findings per state
+    API-->>CL: the status, each analyzer's run and the triage run's spend
+  end
 ```
 
 Notes on the steps:
 
-- The scope check happens before anything is created or started. A repository that is not in the scope file gets an error and no scan record (requirement F2).
-- The client repeats the status request while the status is `running`. Only the last request is shown.
-- Each analyzer runs in its own container with the checkout at `/src` and writes its results to `/out`. The Java plug-in builds the project with Maven inside its container before it runs SpotBugs.
-- When an analyzer runs past its time limit, the scan service stops its container and goes on with the next analyzer. The scan still finishes, with that analyzer listed as failed, so the researcher knows its findings are missing. An analyzer that exits with an error or writes no valid SARIF file is handled the same way.
+- The checks happen before anything is created or started. A repository that is not in the scope file gets a 403, and a URL, commit or analyzer list that breaks the rules gets a 422, with no scan record (requirement F2). The worker checks the scope again and clones the URL written in the scope entry, never the one in the request.
+- The scan page sends no list when every analyzer is ticked, and the CLI sends none, so the scan runs every plug-in for the checkout's languages. A list runs only those of its plug-ins that read a language of the checkout.
+- The progress page reads the scan every 2 seconds while the scan or its triage run is going. The CLI reads it every 2 seconds until the scan ends, unless it was started with `--no-wait`.
+- Each analyzer runs in its own container with the checkout at `/src` and writes its results to `/out`, at most two at a time. The SpotBugs plug-in first builds the project with Maven in a build container of its own, on a network that reaches only Maven Central, through `maven-proxy`.
+- When an analyzer fails, runs past its time limit or runs out of memory, the worker stops its container, records the reason, and the other analyzers go on. The scan ends `partial` when at least one run succeeded and another failed, and `failed` when every run failed, so the researcher knows which findings are missing (docs/interfaces.md, Run statuses).
 - Every adapter fills in a fingerprint when its tool doesn't provide one, so the same finding in a repeated scan of the same repository can be matched to the first one.
-- The checkout is kept after the scan, because the triage agent's tools read from it.
+- The worker queues triage only for a scan with findings that aren't hidden, with the models of `SIEVE_TRIAGE_MODELS`, and not at all when that setting is `off` (docs/architecture.md, Background jobs).
+- The checkout is kept after the scan, because the triage agent's tools and the report drafts read from it.
 
 ## Triage of one finding
 
