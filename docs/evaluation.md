@@ -26,6 +26,7 @@ From `backend/`, with the virtual environment from the README:
     python -m app.eval neutral benchmark-java      # make a neutral copy, see below
     python -m app.eval neutral benchmark-python
     python -m app.eval cves                        # look up CVSS vectors in the NVD
+    python -m app.eval severity --help             # score the CVEs with the triage, see below
     python -m app.eval findings --help             # analyzer SARIF files as a findings CSV
     python -m app.eval metrics --help              # the metric scripts
     python -m app.eval pilot --help                # the pilot triage, see below
@@ -97,6 +98,51 @@ The search also gave two Keycloak CVEs, CVE-2026-9083 (CWE-22) and CVE-2026-9086
 
 We propose the two zt-zip CVEs, whose fix commits give the vulnerable location. Only CVE-2026-63499 has a CVSS 4.0 vector. Two CVEs are too few for a severity check of their own, so before T6.4 we can also search the NVD for CVEs that GitHub hasn't reviewed, or wait for more to be published. Ali helps choose them.
 
+### Scoring the CVEs
+
+    python -m app.eval severity --model deepseek-flash --model gpt-6-luna --budget 2.00 --workers 8
+    python -m app.eval metrics severity --cases ../eval-data/severity/deepseek-flash/results.csv
+
+`severity` scores each CVE that has a published vector with the triage's own steps, so no analyzer has to find the CVE first. It checks out the CVE's project at its vulnerable commit, without history, and makes one triage item of it, with one finding of a tool called `manual` at each method that the CVE's fix changed and the CVE's CWE as the finding's rule. The check gives the item a verdict, as in a triage run, and the score step then picks its CVSS v4.0 metrics, and the v3.1 metrics too when the published vector is in CVSS 3.0 or 3.1, as all 114 are. The prediction compared with the published vector is the one in its version. As in a triage run, an item that the check gets no usable answer for isn't scored. Each model runs alone, with its own budget, as in the triage of the Benchmarks. Every CVE is a real vulnerability, so the verdicts also show how many real ones the check keeps.
+
+The methods come from the expected results, whose lines are in the fix commit, so `severity` finds each method again by its name in the vulnerable commit, and of several methods with that name, the one that starts nearest the fix commit's line. Methods in a `test` or `tests` folder are left out, and so is a method that only the fix commit has. When the vulnerable commit has no file at a row's path, the method is looked for in the only file outside tests with the same name: the vulnerable commit of CVE-2021-30181 is on Dubbo's 2.6 line, with `ScriptRouter.java` under `com/alibaba/dubbo`, and its fix is on 2.7, under `org/apache/dubbo`. A row without a method keeps its lines, and a row without lines covers the whole file. The findings of a triage item are all in one file, so the item takes the file with the most methods, the first such file in the dataset's order, and at most 10 of its methods. CWE-Bench-Java gives only test methods for CVE-2019-0222 and CVE-2021-29425, and only methods that the fix added for CVE-2022-22931 and CVE-2022-26884, so these four get no prediction, and 110 CVEs can be scored.
+
+For each model, `eval-data/severity/<model>/results.csv` has one row per CVE, with the columns that `metrics severity` reads and more: the published and the predicted vector, score and level, the v4.0 vector and score, the verdict, the file and methods of the item, `named_cve`, the calls, cost and seconds, and a `problem` when the CVE got no prediction. `named_cve` is true when the model wrote the CVE's own ID in its reasoning or justifications. The item and its code don't have the ID, so a model that writes it knows the CVE from training, or read the ID in a file it opened with its tools. `calls.jsonl` beside it has every LLM call (N3), and `summary.json` counts the verdicts, levels and problems. A second run with the same folder scores only the CVEs that are not yet in a model's results, so a run that stopped at its budget or at a provider's error goes on where it stopped. A CVE that got no usable answer stays in the results, and the next run tries it again once its row is removed. The checkouts go to `eval-data/severity/sources/` and are removed once every model has scored the CVE, unless `--keep`. `--only` scores one CVE and can be repeated.
+
+### Results on CWE-Bench-Java
+
+Both models ran on 8 Dec 2026 with the command above, each alone with a budget of US$2. CVE-2021-30181 was scored again after the lookup of renamed files was added, which no other CVE needs. Each model's level agreement is out of the CVEs it gave a vector for.
+
+| | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| CVEs with a vector, of 114 | 103 | 110 |
+| No method to score | 4 | 4 |
+| No usable answer from the check or the score step | 7 | 0 |
+| Base metrics matched | 0.83 | 0.81 |
+| Same vector as published | 42 | 37 |
+| Mean score error | 1.09 | 1.42 |
+| Score within 1.0 of the published one | 68 | 61 |
+| Level agreement | 0.61 (63) | 0.54 (59) |
+| Level too high, too low | 18, 22 | 25, 26 |
+| Cost in all, mean time per CVE | US$0.52, 37 s | US$0.21, 22 s |
+
+| CWE | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| CWE-22, path traversal | 0.41 (19 of 46) | 0.35 (17 of 49) |
+| CWE-78, OS command injection | 0.85 (11 of 13) | 0.77 (10 of 13) |
+| CWE-79, cross-site scripting | 0.77 (20 of 26) | 0.72 (21 of 29) |
+| CWE-94, code injection | 0.72 (13 of 18) | 0.58 (11 of 19) |
+
+Neither model reaches the target level agreement of 0.7 (F4, test 4). Both do better than always giving the most common published level, medium, which agrees on 41 of the 110 CVEs (0.37). deepseek-flash is closer than gpt-6-luna on every measure, for about two and a half times the cost, but gives no answer for 7 CVEs. The errors go both ways: the mean score error with its sign is -0.24 and -0.21, and about as many levels are too high as too low.
+
+Path traversal brings the agreement down. Without CWE-22, deepseek-flash agrees on 44 of 57 CVEs (0.77) and gpt-6-luna on 42 of 61 (0.69). Of the 49 path traversals that can be scored, the NVD rates 15 as reading files (C:H alone), 9 as writing them (I:H alone) and 14 as both with availability (all three high), and from the method alone the models often pick another of these, most often leaving out confidentiality where the NVD has all three high.
+
+The verdicts are not a measure of the check on real code. deepseek-flash called 76 of the 104 CVEs it answered for false positives, and gpt-6-luna 55 of 110, with 16 more unsure. The methods in CWE-Bench-Java are those the fix changed, often where a check was missing, in a filter, validator or request handler, while the file, command or page is written elsewhere. The check decides whether the flagged code has the weakness, and its reasoning says so, for example that the flagged methods "do not construct a filesystem path". An analyzer's finding points at the sink instead. The score step agrees about as often whatever the verdict, 0.57 after a true positive and 0.63 after a false positive with deepseek-flash, but for 2 CVEs with deepseek-flash and 4 with gpt-6-luna it chose no impact at all after a false positive, a score of 0.0, which gives the largest errors.
+
+Neither model wrote a CVE's ID in any reasoning or justification, so `named_cve` is false for all, and no prompt or answer in the call logs has one. In a trial on 4 CVEs before the run, deepseek-flash once called the code of CVE-2018-1002200 "Zip Slip, CVE-2018-1002200 in plexus-archiver", so a model can recognize a CVE's code, but it didn't happen in this run.
+
+Still to do for F4, test 4: the recent CVEs, and the analyzers' own severity on the same CVEs (see Severity baseline).
+
 ## Neutral copies
 
 A model may have seen the OWASP Benchmarks during training and recognize a test case by its name, its category in the URL or the project's headers, instead of judging the code (docs/data-flow.md, proposal Table 6). The Benchmarks' comments also hint at the answer: in the Java Benchmark, a comment such as "which is safe" or "get the last 'safe' value" appears in 609 of the 2,740 test cases, and "which is safe" is in 131 cases that are not real and 18 that are. `python -m app.eval neutral <dataset>` makes a copy without those names:
@@ -161,7 +207,7 @@ The labels of T6.3 cover a sample of each scan, while Sieve's file has every fin
 
     python -m app.eval metrics severity --cases <cases.csv>
 
-The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version. The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages. Sieve's v4.0 scores come from the cvss package, which matches Red Hat's reference calculator at `b0930b7` on all 104,976 base vectors. The calculator code that first.org serves gives 0.1 less on 522 of them, such as 5.6 for 5.7, because it rounds 8.549999 down where the package first adds 0.000001. No level changes, but a score error of 0.1 against first.org can come from this.
+The CSV has `case_id`, `published_vector`, `published_score`, `predicted_vector` and `predicted_score`, both vectors in the CVE's own CVSS version, as in the results of `severity` (see Scoring the CVEs). The output has the share of base metrics that match (8 in CVSS 3.x, 11 in 4.0), the mean and largest score error, and `level_agreement`, the share of CVEs whose level (none, low, medium, high, critical) matches. Target level agreement at least 0.7. A row with an empty `predicted_vector`, a CVE the agent gave no answer for, is counted in `no_prediction` and left out of the averages. Sieve's v4.0 scores come from the cvss package, which matches Red Hat's reference calculator at `b0930b7` on all 104,976 base vectors. The calculator code that first.org serves gives 0.1 less on 522 of them, such as 5.6 for 5.7, because it rounds 8.549999 down where the package first adds 0.000001. No level changes, but a score error of 0.1 against first.org can come from this.
 
 ### Cost and time per finding (requirements N1 and N2)
 
