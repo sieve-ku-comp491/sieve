@@ -4,7 +4,7 @@ This document lists what Sieve must do (functional requirements, F) and the qual
 
 Sieve is for security researchers who review public source code, such as hunters on open-source bug bounty programs. It runs static analyzers on a repository, groups duplicate findings, checks each finding for false positives with an LLM, scores its severity, and lets a person approve each finding before a report is exported.
 
-Each requirement names the task where it is built and the task where it is verified.
+Each requirement names the task where it is built and the task where it is verified. Where the MVP meets each acceptance test, and which issue covers the rest, is in the section Status in the MVP.
 
 ## Functional requirements
 
@@ -216,6 +216,64 @@ These are built only after the minimum viable product works end to end (M5.3, we
 | S2 | Reports can be exported in HackerOne format (CVSS-based severity) and Bugcrowd format (VRT priority). | Both formats fill every field of the platforms' report forms. | T4.2 |
 | S3 | A program's scope is imported through the HackerOne Hacker API, and Sieve refuses to report on assets outside it. | The scope check rejects every out-of-scope asset in our tests. | T5.3 |
 | S4 | Submission is built and tested only against a mock platform server. | A test submission reaches the mock server, and no request goes to a real platform. | T5.4 |
+
+## Status in the MVP
+
+This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 is still open (#95). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
+
+| Test | Status | Built in | Verified by, or the issue that covers it |
+|---|---|---|---|
+| F1, 1 | met | the runner, `runner/` (#46), the adapters, `adapters/` (#53, #66, #67, #68, #70), and the scan service, `scan/service.py` (#71) | PyGoat, WebGoat and Juice Shop scanned through the CLI with every plug-in, and their findings in the findings store (docs/evaluation.md, Duplicate labels, The scans) |
+| F1, 2 | met | `adapters/` (#53, #66, #67, #68, #70) | `test_adapters_semgrep.py`, `test_adapters_bandit.py`, `test_adapters_spotbugs.py`, `test_adapters_eslint.py` and `test_adapters_gitleaks.py`, each on a saved SARIF file of a real run in `tests/adapter_fixture` |
+| F1, 3 | met | `runner/runner.py` (#46, #87) | `test_runner_docker.py` with the test plug-in in `tests/plugin_fixture`: `test_failures_keep_their_logs_and_the_other_plugins_still_run`, `test_timeout_stops_and_removes_the_container`, `test_missing_output_and_nothing_scanned` and `test_a_plugin_cannot_reach_the_network`, which checks the listener on the host |
+| F1, 4 | met | `PluginRunner` (#46), which records the run in the `analyzer_runs` table through `PostgresRunStore` (#65) | `test_runner.py::test_success_records_versions_counts_and_paths`, `test_runner_docker.py::test_success_with_the_contract_flags` |
+| F2, 1 | met | `scan/scope.py` and `ScanService.start_scan()` (#71), `POST /scans` from the scan page (#124) | `test_api_start_scan.py::test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file`, `test_f2_1_a_refused_scan_leaves_no_scan_and_no_job`, and the two `test_f2_1` tests of `test_cli.py` |
+| F2, 2 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_spellings_of_the_same_repository_match_its_entry`, `test_another_repository_of_the_same_owner_is_refused_naming_it_and_the_file`, `test_urls_that_break_the_rules_are_refused`, and the `test_f2_2` tests of `test_api_start_scan.py` |
+| F2, 3 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_an_entry_without_a_reason_is_rejected_naming_it`, `test_an_entry_whose_url_breaks_the_rules_is_rejected_naming_it`, `test_api_start_scan.py::test_f2_3_a_scope_file_that_fails_to_load_refuses_every_scan_naming_the_entry` |
+| F2, 4 | met | `scan/exporter.py` (#71) | `test_scan_service.py::test_f2_4_a_private_repository_cannot_be_cloned_even_when_listed` |
+| F2, 5 | met | `scan/exporter.py` (#71) | `test_scan_service.py::test_f2_5_a_commit_that_exists_only_in_a_fork_is_refused_before_any_container` |
+| F3, 1 | met | `RuleStep` in `dedup/rules.py` (#72), `TreeSitterFunctionLookup` in `context/functions.py` (#75, #90) | `test_dedup_rules.py::test_semgrep_and_bandit_on_one_line_of_one_function_are_one_group`, `test_one_rule_in_two_functions_is_not_grouped_even_on_close_lines`, `test_dedup_store.py::test_semgrep_and_bandit_on_one_line_of_one_function_in_the_store`, `test_context_functions.py::test_the_rule_step_groups_by_the_functions_it_finds` |
+| F3, 2 | met | the `duplicate_groups` and `duplicate_group_llm_calls` tables (#65), written by `group_scan()` (#72) and the LLM step (#83) | `test_dedup_store.py::test_grouping_pygoat_saves_the_group_and_how_it_was_formed`, `test_an_llm_group_links_to_its_calls`, `test_dedup_rules.py::test_a_group_must_say_how_it_was_formed` |
+| F3, 3 | met | `dedup/matching.py` (#72) | `test_dedup_matching.py::test_scanning_the_same_commit_twice_adds_nothing_to_the_queue`, which loads the PyGoat Semgrep fixture twice rather than running two full scans |
+| F3, 4 | not yet | the labeled groups (#104) | #100 |
+| F4, 1 | met | `FalsePositiveCheck` (#105), `SeverityScore` (#107), the triage run (#106) | `test_triage_run.py::test_every_finding_gets_a_complete_verdict_with_real_cited_lines`, with scripted models. With deepseek-flash, all 257 items of a PyGoat scan got a saved verdict and severity (docs/evaluation.md, Triage of a PyGoat scan). |
+| F4, 2 | met | `cvss.py` (#81), used by the score step since #107 | `test_cvss.py::test_scores_match_the_calculator`, `test_v31_scores_match_the_calculator_with_the_same_levels` |
+| F4, 3 | partly | the triage run (#106, #107, #110, #117) | met with one model, deepseek-flash: 0.880 of the false positives removed and all true positives kept on the Python Benchmark, 0.926 and 0.988 on the Java Benchmark (docs/evaluation.md, Triage of the Python Benchmark, Triage of the Java Benchmark). Both models: #99. |
+| F4, 4 | not yet | v3.1 metrics with `--cvss-v31` (#107), `python -m app.eval cves` (#50) | #99. The list of recent CVEs isn't final (docs/evaluation.md, Not covered yet). |
+| F5, 1 | met | the report service, `reports/` (#76, #77, #86), the report endpoints (#112), the worker's triage after a scan (#109) | `test_api_reports.py::test_an_unreviewed_or_rejected_finding_gets_no_report`, `test_a_finding_rejected_after_its_approval_cant_be_exported`, `test_e2e_scan_to_report.py::test_no_file_is_written_without_an_approval_that_still_holds` |
+| F5, 2 | met | `reports/service.py` (#76), the `report_texts` table (#65), written by `PostgresReportStore` (#77) | `test_api_reports.py::test_only_approved_text_is_exported`, and the `test_f5_test_2` test of `test_reports_service.py` |
+| F5, 3 | met | `reports/service.py` (#76, #86) | `test_api_reports.py::test_a_groups_report_waits_for_every_member_and_leaves_rejected_ones_out`, and the `test_f5_test_3` test of `test_reports_service.py` |
+| F5, 4 | met | the `report_findings` and `report_texts` tables (#65), written by `PostgresReportStore` (#77) | `test_api_reports.py::test_an_export_links_to_its_reviews_and_keeps_both_texts` |
+| F6, 1 | met | `ReportService.draft()` and `problems()` in `reports/models.py` (#76) | `test_reports_service.py::test_a_draft_has_the_six_parts_the_findings_severity_and_the_call_that_wrote_it`, `test_f6_test_1_export_refuses_text_without_the_cwe_entry_of_a_cwe_added_since`, `test_api_reports.py::test_a_report_goes_from_draft_to_markdown`, with scripted models |
+| F6, 2 | met | `ReportService.draft()` (#76), `ReportJobs.queue_draft()` (#112) | `test_reports_service.py::test_a_finding_that_isnt_approved_gets_no_report_and_no_call`, `test_api_reports.py::test_an_unreviewed_or_rejected_finding_gets_no_report` |
+| F6, 3 | not yet | | #101, with the ratings in #99 and #100 |
+| N1, 1 | met | `LLMClient` and `PostgresCallStore` (#34), `triage_runs.cost_usd` (#65), written by the triage run (#106) | `test_llm_client.py::test_a_call_is_logged_with_its_prompt_response_model_tokens_and_cost`, `test_llm_postgres.py::test_a_recorded_call_is_stored_with_tokens_and_exact_cost`, `test_triage_run.py::test_every_call_of_the_run_is_charged_to_it` |
+| N1, 2 | met | `Budget` (#34), the `stopped_at_budget` status of `triage_runs` (#65), set by the triage run (#106) | `test_llm_client.py::test_the_run_stops_when_the_next_call_would_go_over_the_budget`, `test_llm_budget.py`, `test_triage_run.py::test_a_run_stops_at_its_budget_and_the_next_run_goes_on` |
+| N1, 3 | partly | US$0.02 per finding for every triage run the worker queues (#109) | the pilot set the budget (docs/evaluation.md, Pilot triage, Budget per finding), and the triage of PyGoat and of both Benchmarks with deepseek-flash stayed within it. The cost of both models in the final runs: #102. |
+| N2 | not yet | | #102 |
+| N3, 1 | met | the `llm_calls` table (#34, a migration since #65), the `duplicate_group_llm_calls` and `verdict_llm_calls` tables (#65), written by the LLM step (#83) and `save_verdict()` (#107) | `test_triage_run.py::test_every_verdict_links_to_the_calls_behind_it`, `test_dedup_store.py::test_an_llm_group_links_to_its_calls`, `test_dedup_llm.py::test_an_llm_group_that_joins_another_keeps_every_call` |
+| N3, 2 | met | `save_verdict()` in `triage/run.py` (#107) | `test_triage_run.py::test_every_verdict_links_to_the_calls_behind_it`, `test_a_verdict_and_its_links_are_saved_together` |
+| N3, 3 | not yet | | #99 |
+| N4, 1 | met | the scope check (#71), `scope/scope.toml` | `test_scan_scope.py::test_the_committed_scope_file_says_public_code_only` and the F2 tests above. #100 checks it again in T6.4. |
+| N4, 2 | met | `PromptTemplate.render()` in `llm/templates.py` (#34) | `test_llm_templates.py::test_values_and_code_stay_inside_the_data_block`, `test_scanned_code_cannot_close_the_block_early`, `test_reports_service.py::test_scanned_code_reaches_the_model_only_inside_the_data_block` |
+| N4, 3 | partly | `context/injection.py` (#84), the flag on the review screen (#82, #120) | the flag and the prompt: `test_context_injection.py`, `test_triage_check.py::test_a_planted_comment_is_flagged_and_reaches_the_model_only_as_data`, with a scripted model. The same verdict from real models with and without the comments: #99. |
+| N4, 4 | met | the runner's container flags (#46), `maven-proxy` (#69) | `test_runner_docker.py::test_a_plugin_cannot_reach_the_network`, `test_a_build_step_reaches_no_host_but_maven_central`, `test_a_build_step_cannot_reach_the_docker_host` |
+| N4, 5 | met | the providers (#34, #35, #36), the Gitleaks job in `.github/workflows/ci.yml` (#38) | `test_llm_client.py::test_a_provider_is_set_up_only_when_its_api_key_is_set`, `test_llm_anthropic.py::test_the_key_comes_only_from_the_environment`, and the Secret scan job on every pull request (docs/ci.md) |
+| N5, 1 | partly | five plug-ins through one contract (#46, #53, #66, #67, #68, #70), providers through one interface (#34, #35, #36) | the five plug-ins ran through the contract in the scans of F1, 1. The evaluation with two models: #98. |
+| N5, 2 | met | #70, #35 | #70 changed only `plugins/spotbugs/`, `adapters/spotbugs.py`, its test and its fixtures. #35, the second provider, changed `llm/openai_provider.py`, its test, `llm/models.json`, `requirements.txt` and docs/llm-provider.md, and no core module. |
+| N5, 3 | not yet | | the plug-in guide is #137, and the test follows it in T7.1 |
+| N5, 4 | met | `ReportFormat` in `reports/formats.py` (#76) | `test_reports_service.py::test_a_second_format_needs_no_change_to_the_service`, with a plain text format. The HackerOne format of S2 is #130. |
+| N6, 1 | not yet | the Compose project (#31 and later) | the installation guide and its run on a clean machine: #137 |
+| N6, 2 | partly | the fingerprints, `adapters/fingerprint.py` (#53) | the ESLint image, run again on the Juice Shop commit, gave the fingerprints of all 1,540 ESLint findings of the scan (docs/evaluation.md, Duplicate labels). Two full scans of PyGoat have not been compared, and no issue names it yet. |
+| N6, 3 | partly | the response cache in `PostgresCallStore` (#34) | `test_triage_run.py::test_another_scan_of_the_same_code_is_answered_from_the_cache`, with scripted models. A finished evaluation run again: #99. |
+| N6, 4 | met | `scripts/check_pins.py` (#38) | the Version pins job on every pull request (docs/ci.md) |
+| N6, 5 | partly | the tables below, `eval/sources.toml` (#47), the scan records of the labels (#103, #104) | the recent CVEs aren't chosen yet (docs/evaluation.md, Not covered yet): #98 |
+| N7, 1 | partly | the review queue and finding detail (#82, #120), the triage run after each scan (#109) | `test_e2e_scan_to_report.py::test_a_scan_goes_on_its_own_from_triage_to_an_exported_report` checks the verdict, the score and the 11 justifications through the API, with scripted models. The check on the screen with a real triage run is open in #95. |
+| N7, 2 | not yet | `python -m app.eval usability` (#113), docs/usability-test.md | #102 |
+| S1 | not yet | | #131 |
+| S2 | not yet | | #130 |
+| S3 | not yet | | #132 |
+| S4 | not yet | | #133 |
 
 ## Analyzers, datasets and target applications
 
