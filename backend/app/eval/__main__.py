@@ -2,14 +2,17 @@
 
 import argparse
 import contextlib
+import csv
 import json
 import os
 import random
 import sys
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
 from app.eval import (
+    advisories,
     cve_severity,
     defectdojo,
     duplicates,
@@ -48,6 +51,16 @@ def main(argv: list[str] | None = None) -> int:
     cves = commands.add_parser("cves", help="look up the NVD vector of each CWE-Bench-Java CVE")
     cves.add_argument("--out", type=Path, default=nvd.CVES_FILE)
 
+    picked = commands.add_parser(
+        "advisory-cves", help="pick a second set of CVEs from GitHub's reviewed advisories"
+    )
+    picked.add_argument("--out", type=Path, default=advisories.OUT_DIR)
+    picked.add_argument(
+        "--cache",
+        type=Path,
+        help="GitHub's and the NVD's answers, default eval-data/advisory-cves",
+    )
+
     rate = commands.add_parser("severity", help="score each CVE's vulnerable code with the triage")
     rate.add_argument("--model", action="append", required=True, help="a model, repeatable")
     rate.add_argument(
@@ -62,7 +75,20 @@ def main(argv: list[str] | None = None) -> int:
     rate.add_argument("--only", action="append", metavar="CVE", help="this CVE only, repeatable")
     rate.add_argument("--workers", type=int, default=1, help="CVEs scored at a time")
     rate.add_argument("--keep", action="store_true", help="keep each CVE's checkout")
+    rate.add_argument(
+        "--samples",
+        type=int,
+        default=1,
+        help="answers of the score step that each vector is voted from, default 1",
+    )
     rate.add_argument("--dir", type=Path, help="the folder to write to, default eval-data/severity")
+    rate.add_argument(
+        "--replay",
+        type=Path,
+        action="append",
+        metavar="CALLS",
+        help="a calls.jsonl of an earlier run whose answers are used again, repeatable",
+    )
 
     tools = commands.add_parser("findings", help="turn analyzer SARIF files into a findings CSV")
     tools.add_argument(
@@ -259,13 +285,51 @@ def run_cves(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_advisory_cves(args: argparse.Namespace) -> int:
+    (source,) = _sources(["cwe-bench-java"])
+    if _not_fetched([source]):
+        return 1
+    root = sources.checkout_path(source)
+    with (root / "data/project_info.csv").open(encoding="utf-8", newline="") as handle:
+        bench = {row["cve_id"] for row in csv.DictReader(handle)}
+    cache = advisories.Cache(args.cache or sources.data_dir() / "advisory-cves")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        print("no GITHUB_TOKEN: only the answers in the cache can be used", file=sys.stderr)
+    github = advisories.GitHub(token, cache)
+    lookup = advisories.nvd_lookup(cache, os.environ.get("NVD_API_KEY"))
+    try:
+        selection = advisories.select(github, lookup, bench, advisories.checked_on(cache))
+    except (advisories.GitHubError, nvd.NvdError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    advisories.write(selection, args.out)
+    counts = Counter(row.cwe for row in selection.cves)
+    print(
+        f"{len(selection.cves)} CVEs ({', '.join(f'{counts[c]} {c}' for c in advisories.QUOTA)}) "
+        f"and {len(selection.locations)} locations in {args.out}"
+    )
+    return 0
+
+
 def run_severity(args: argparse.Namespace) -> int:
     if args.workers < 1:
         print("--workers is at least 1", file=sys.stderr)
         return 2
+    if args.samples < 1:
+        print("--samples is at least 1", file=sys.stderr)
+        return 2
+    from app.llm import InMemoryResponseCache
+
+    cache = InMemoryResponseCache()
+    for path in args.replay or ():
+        if not path.is_file():
+            print(f"{path} is not a file", file=sys.stderr)
+            return 2
+        print(f"answers to use again from {path}: {grouping.replay(path, cache)}")
     makers = {}
     for model in dict.fromkeys(args.model):
-        client_for = _model_clients(model)
+        client_for = _model_clients(model, cache)
         if client_for is None:
             return 1
         makers[model] = client_for
@@ -305,6 +369,7 @@ def run_severity(args: argparse.Namespace) -> int:
             args.workers,
             args.keep,
             progress=lambda line: print(line, flush=True),
+            samples=args.samples,
         )
     for run in runs:
         summary = cve_severity.summarize(
@@ -412,10 +477,10 @@ def run_grouping(args: argparse.Namespace) -> int:
     return 0
 
 
-def _model_clients(model: str):
+def _model_clients(model: str, cache=None):
     """A function that makes an LLMClient of the model with its own budget and call log, or
     None, with a note on standard error, when the model is unknown or its provider has no API
-    key."""
+    key. The clients share the cache, a new one when none is given."""
     from app.llm import Budget, InMemoryResponseCache, LLMClient, UnknownModel, load_catalog
     from app.llm.client import load_provider_class, providers_from_env
 
@@ -430,7 +495,8 @@ def _model_clients(model: str):
         variable = load_provider_class(catalog.providers[provider]).api_key_variable
         print(f"{model} needs {variable} in the environment", file=sys.stderr)
         return None
-    cache = InMemoryResponseCache()
+    if cache is None:
+        cache = InMemoryResponseCache()
     return lambda budget, log: LLMClient(providers, catalog, Budget(budget), log, cache)
 
 
@@ -654,6 +720,7 @@ COMMANDS = {
     "defectdojo": run_defectdojo,
     "draw": run_draw,
     "cves": run_cves,
+    "advisory-cves": run_advisory_cves,
     "severity": run_severity,
     "metrics": run_metrics,
     "pilot": run_pilot,

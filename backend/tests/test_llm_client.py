@@ -96,6 +96,17 @@ def test_a_repeated_request_is_answered_from_the_cache():
     assert client.budget.spent_usd == first.cost_usd
 
 
+def test_each_sample_of_a_request_gets_an_answer_of_its_own():
+    client, provider, log = make_client(FakeProvider(replies=["first", "second", "third"]))
+
+    answers = [ask(client, sample=sample).text for sample in (0, 1, 0, 1)]
+    once = ask(client).text
+
+    assert answers == ["first", "second", "first", "second"] and once == "first"
+    assert len(provider.requests) == 2
+    assert log.records[0].cache_key == log.records[4].cache_key != log.records[1].cache_key
+
+
 def test_a_different_finding_is_not_a_cache_hit():
     client, provider, _ = make_client()
 

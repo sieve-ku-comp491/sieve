@@ -1,0 +1,573 @@
+cve_id,outcome,reason
+CVE-2026-63194,skip,a recent CVE
+CVE-2026-75598,skip,a recent CVE
+CVE-2026-63436,skip,a recent CVE
+CVE-2025-46096,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2024-36117,skip,withdrawn
+CVE-2024-37084,skip,"CWEs of the check: ['CWE-22', 'CWE-94']"
+CVE-2024-23673,skip,in CWE-Bench-Java
+CVE-2023-46749,skip,in CWE-Bench-Java
+CVE-2023-45277,skip,in CWE-Bench-Java
+CVE-2023-45278,skip,in CWE-Bench-Java
+CVE-2022-4244,skip,in CWE-Bench-Java
+CVE-2023-40826,skip,"CWEs of the check: ['CWE-22', 'CWE-94']"
+CVE-2023-40828,skip,"CWEs of the check: ['CWE-22', 'CWE-94']"
+CVE-2023-40827,skip,"CWEs of the check: ['CWE-22', 'CWE-94']"
+CVE-2023-37460,skip,in CWE-Bench-Java
+CVE-2023-34478,skip,in CWE-Bench-Java
+CVE-2023-35887,skip,in CWE-Bench-Java
+CVE-2023-41044,skip,in CWE-Bench-Java
+CVE-2023-28465,skip,in CWE-Bench-Java
+CVE-2022-2712,skip,in CWE-Bench-Java
+CVE-2023-24057,skip,in CWE-Bench-Java
+CVE-2022-38723,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2022-3782,skip,in CWE-Bench-Java
+CVE-2022-4065,skip,in CWE-Bench-Java
+CVE-2022-32287,skip,in CWE-Bench-Java
+CVE-2022-34662,skip,in CWE-Bench-Java
+CVE-2022-26884,skip,in CWE-Bench-Java
+CVE-2022-26049,skip,in CWE-Bench-Java
+CVE-2022-37422,skip,in CWE-Bench-Java
+CVE-2022-36007,skip,in CWE-Bench-Java
+CVE-2022-31195,skip,in CWE-Bench-Java
+CVE-2022-31194,skip,in CWE-Bench-Java
+CVE-2022-31159,skip,in CWE-Bench-Java
+CVE-2022-34173,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2022-34170,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2022-34171,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2022-34172,skip,"CWEs of the check: ['CWE-22', 'CWE-79']"
+CVE-2022-23082,skip,in CWE-Bench-Java
+CVE-2014-7816,skip,in CWE-Bench-Java
+CVE-2018-12036,skip,in CWE-Bench-Java
+CVE-2018-1002202,skip,in CWE-Bench-Java
+CVE-2018-1002200,skip,in CWE-Bench-Java
+CVE-2018-1002201,skip,in CWE-Bench-Java
+CVE-2011-4367,skip,in CWE-Bench-Java
+CVE-2022-25842,skip,in CWE-Bench-Java
+CVE-2022-24897,skip,in CWE-Bench-Java
+CVE-2022-23457,skip,in CWE-Bench-Java
+CVE-2019-17640,skip,in CWE-Bench-Java
+CVE-2022-22931,skip,in CWE-Bench-Java
+CVE-2022-22932,skip,in CWE-Bench-Java
+CVE-2021-29425,skip,in CWE-Bench-Java
+CVE-2020-8570,skip,in CWE-Bench-Java
+CVE-2020-17519,skip,in CWE-Bench-Java
+CVE-2020-35460,skip,in CWE-Bench-Java
+CVE-2019-17572,skip,in CWE-Bench-Java
+CVE-2020-5410,skip,in CWE-Bench-Java
+CVE-2020-5405,skip,in CWE-Bench-Java
+CVE-2019-0207,skip,in CWE-Bench-Java
+CVE-2019-0194,skip,in CWE-Bench-Java
+CVE-2019-0225,skip,in CWE-Bench-Java
+CVE-2018-1000850,skip,in CWE-Bench-Java
+CVE-2018-9159,skip,in CWE-Bench-Java
+CVE-2018-1047,skip,in CWE-Bench-Java
+CVE-2016-10726,skip,in CWE-Bench-Java
+CVE-2018-17297,skip,in CWE-Bench-Java
+CVE-2018-12542,skip,in CWE-Bench-Java
+CVE-2018-11762,skip,in CWE-Bench-Java
+CVE-2018-8041,skip,in CWE-Bench-Java
+CVE-2016-9177,skip,in CWE-Bench-Java
+CVE-2024-6531,skip,withdrawn
+CVE-2024-6484,skip,withdrawn
+CVE-2023-37908,skip,in CWE-Bench-Java
+CVE-2023-36471,skip,in CWE-Bench-Java
+CVE-2022-4361,skip,in CWE-Bench-Java
+CVE-2020-23064,skip,withdrawn
+CVE-2023-33962,skip,in CWE-Bench-Java
+CVE-2022-46907,skip,in CWE-Bench-Java
+CVE-2023-32070,skip,in CWE-Bench-Java
+CVE-2023-31126,skip,in CWE-Bench-Java
+CVE-2023-29528,skip,in CWE-Bench-Java
+CVE-2023-29201,skip,in CWE-Bench-Java
+CVE-2022-1274,skip,in CWE-Bench-Java
+CVE-2022-4137,skip,in CWE-Bench-Java
+CVE-2022-31192,skip,in CWE-Bench-Java
+CVE-2014-3656,skip,in CWE-Bench-Java
+CVE-2012-1007,skip,withdrawn
+CVE-2018-1000129,skip,in CWE-Bench-Java
+CVE-2016-5394,skip,in CWE-Bench-Java
+CVE-2016-6812,skip,in CWE-Bench-Java
+CVE-2022-24891,skip,in CWE-Bench-Java
+CVE-2022-28367,skip,in CWE-Bench-Java
+CVE-2022-29577,skip,in CWE-Bench-Java
+CVE-2021-44667,skip,in CWE-Bench-Java
+CVE-2022-23710,skip,withdrawn
+CVE-2020-13973,skip,in CWE-Bench-Java
+CVE-2020-27219,skip,in CWE-Bench-Java
+CVE-2020-29204,skip,in CWE-Bench-Java
+CVE-2019-17573,skip,in CWE-Bench-Java
+CVE-2019-10219,skip,in CWE-Bench-Java
+CVE-2019-10089,skip,in CWE-Bench-Java
+CVE-2019-10078,skip,in CWE-Bench-Java
+CVE-2019-10077,skip,in CWE-Bench-Java
+CVE-2019-10076,skip,in CWE-Bench-Java
+CVE-2017-14735,skip,in CWE-Bench-Java
+CVE-2016-10006,skip,in CWE-Bench-Java
+CVE-2026-76090,skip,a recent CVE
+CVE-2023-51770,skip,in CWE-Bench-Java
+CVE-2023-49109,skip,in CWE-Bench-Java
+CVE-2023-36542,skip,in CWE-Bench-Java
+CVE-2023-39018,skip,withdrawn
+CVE-2023-37582,skip,in CWE-Bench-Java
+CVE-2023-33246,skip,in CWE-Bench-Java
+CVE-2023-34468,skip,in CWE-Bench-Java
+CVE-2023-32697,skip,in CWE-Bench-Java
+CVE-2022-46166,skip,in CWE-Bench-Java
+CVE-2022-44262,skip,in CWE-Bench-Java
+CVE-2022-42889,skip,in CWE-Bench-Java
+CVE-2021-4178,skip,in CWE-Bench-Java
+CVE-2011-2732,skip,in CWE-Bench-Java
+CVE-2022-22965,skip,in CWE-Bench-Java
+CVE-2021-30180,skip,in CWE-Bench-Java
+CVE-2021-30181,skip,in CWE-Bench-Java
+CVE-2022-22947,skip,in CWE-Bench-Java
+CVE-2020-17530,skip,in CWE-Bench-Java
+CVE-2020-11998,skip,in CWE-Bench-Java
+CVE-2021-41269,skip,in CWE-Bench-Java
+CVE-2021-21345,skip,in CWE-Bench-Java
+CVE-2019-0222,skip,in CWE-Bench-Java
+CVE-2018-1260,skip,in CWE-Bench-Java
+CVE-2023-24422,skip,in CWE-Bench-Java
+CVE-2022-33140,skip,in CWE-Bench-Java
+CVE-2020-2261,skip,in CWE-Bench-Java
+CVE-2019-10392,skip,in CWE-Bench-Java
+CVE-2014-3576,skip,in CWE-Bench-Java
+CVE-2017-1000487,skip,in CWE-Bench-Java
+CVE-2022-25173,skip,in CWE-Bench-Java
+CVE-2022-25175,skip,in CWE-Bench-Java
+CVE-2022-25174,skip,in CWE-Bench-Java
+CVE-2022-20617,skip,in CWE-Bench-Java
+CVE-2020-26217,skip,in CWE-Bench-Java
+CVE-2013-7285,skip,in CWE-Bench-Java
+CVE-2022-28156,skip,no GitHub commit reference
+CVE-2021-21698,take,CWE-22 jenkinsci/subversion-plugin@e05d039766
+CVE-2023-27603,skip,no GitHub commit reference
+CVE-2018-19859,take,CWE-22 OpenRefine/OpenRefine@de86a162fa
+CVE-2026-11470,take,CWE-22 hs-web/hsweb-framework@76cb89f56e
+CVE-2026-22739,take,CWE-22 spring-cloud/spring-cloud-config@6f17bc3d45
+CVE-2021-44138,skip,no GitHub commit reference
+CVE-2018-17785,skip,no GitHub commit reference
+CVE-2023-46654,take,CWE-22 jenkinsci/electricflow-plugin@0605b58b21
+CVE-2014-3625,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2024-24042,take,CWE-22 Devan-Kerman/ARRP@3a68543896
+CVE-2025-3594,skip,no GitHub commit reference
+CVE-2020-2275,skip,no GitHub commit reference
+CVE-2018-1000175,skip,no GitHub commit reference
+CVE-2015-5345,take,CWE-22 apache/tomcat@d619b2966f
+CVE-2018-1271,take,CWE-22 spring-projects/spring-framework@fdd756ce8a
+CVE-2022-41231,skip,no GitHub commit reference
+CVE-2020-36321,skip,no GitHub commit reference
+CVE-2023-37960,skip,no GitHub commit reference
+CVE-2026-48827,skip,no GitHub commit reference
+CVE-2021-33036,take,CWE-22 apache/hadoop@ba041fe6d3
+CVE-2025-0851,take,CWE-22 deepjavalibrary/djl@503289a69c
+CVE-2022-30948,take,CWE-22 jenkinsci/mercurial-plugin@d2009c6657
+CVE-2024-4701,take,CWE-22 Netflix/genie@f53744cc4b
+CVE-2026-41863,skip,no GitHub commit reference
+CVE-2007-0450,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2017-3163,skip,no GitHub commit reference
+CVE-2025-53622,skip,no GitHub commit reference
+CVE-2022-46178,skip,no GitHub commit reference
+CVE-2019-10436,take,CWE-22 jenkinsci/google-oauth-plugin@20a2e25801
+CVE-2023-37913,take,CWE-22 xwiki/xwiki-platform@e4be3cfaa8
+CVE-2025-13261,skip,no GitHub commit reference
+CVE-2017-2594,skip,no GitHub commit reference
+CVE-2019-15630,skip,no GitHub commit reference
+CVE-2022-34271,take,CWE-22 apache/atlas@15fc887065
+CVE-2025-41242,skip,no GitHub commit reference
+CVE-2021-44548,skip,no GitHub commit reference
+CVE-2026-36767,skip,no GitHub commit reference
+CVE-2024-1132,skip,no GitHub commit reference
+CVE-2018-1000194,take,CWE-22 jenkinsci/jenkins@7c5b41bfd5
+CVE-2025-55017,take,CWE-22 apache/iotdb@21a2e9d13c
+CVE-2025-13435,skip,no GitHub commit reference
+CVE-2021-46062,skip,no GitHub commit reference
+CVE-2023-33544,skip,no GitHub commit reference
+CVE-2019-16540,take,CWE-22 jenkinsci/support-core-plugin@96aacacf79
+CVE-2018-1316,skip,no GitHub commit reference
+CVE-2018-6356,take,CWE-22 jenkinsci/jenkins@8830d68f5f
+CVE-2008-5515,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-70952,take,CWE-22 pf4j/pf4j@2ed63d16c4
+CVE-2022-28146,take,CWE-22 jenkinsci/ci-with-toad-edge-plugin@d6b2292949
+CVE-2022-23107,skip,no GitHub commit reference
+CVE-2010-3863,skip,no GitHub commit reference
+CVE-2023-41930,skip,no GitHub commit reference
+CVE-2009-1523,skip,no GitHub commit reference
+CVE-2016-6795,take,CWE-22 apache/struts@77017cd677
+CVE-2022-23532,take,CWE-22 neo4j-contrib/neo4j-apoc-procedures@7d3a491a5d
+CVE-2022-29253,take,CWE-22 xwiki/xwiki-platform@6b54214a26
+CVE-2017-15712,skip,no GitHub commit reference
+CVE-2025-14306,take,CWE-22 robo-code/robocode@7dac6d87bc
+CVE-2022-28981,skip,no GitHub commit reference
+CVE-2008-6505,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2024-47883,take,CWE-22 OpenRefine/simile-butterfly@2ad1fa4cd8
+CVE-2009-2693,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-66518,skip,no GitHub commit reference
+CVE-2017-15684,skip,no GitHub commit reference
+CVE-2022-42123,skip,no GitHub commit reference
+CVE-2020-7647,take,CWE-22 jooby-project/jooby@89099246fc
+CVE-2009-2902,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2026-41843,skip,no GitHub commit reference
+CVE-2024-54004,skip,no GitHub commit reference
+CVE-2022-42125,skip,no GitHub commit reference
+CVE-2024-24565,take,CWE-22 crate/crate@3151629137
+CVE-2025-13262,skip,no GitHub commit reference
+CVE-2026-40982,skip,no GitHub commit reference
+CVE-2016-0784,take,CWE-22 apache/openmeetings@d66f52ca0f
+CVE-2018-1263,take,CWE-22 spring-projects/spring-integration-extensions@8c4e18fde9
+CVE-2020-2278,skip,no GitHub commit reference
+CVE-2026-63490,take,CWE-22 jknack/handlebars.java@c95855064f
+CVE-2026-41245,take,CWE-22 junrar/junrar@a60857b35c
+CVE-2026-55846,skip,no GitHub commit reference
+CVE-2025-24961,take,CWE-22 gaul/s3proxy@83b159ee4b
+CVE-2026-65829,take,CWE-22 joniles/mpxj@4785c84553
+CVE-2026-54077,skip,no GitHub commit reference
+CVE-2007-6672,skip,no GitHub commit reference
+CVE-2017-7675,take,CWE-22 apache/tomcat@ffc9baa175
+CVE-2018-1048,skip,no GitHub commit reference
+CVE-2010-3718,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2021-21692,take,CWE-22 jenkinsci/jenkins@eae33841b5
+CVE-2022-30947,take,CWE-22 jenkinsci/git-plugin@7881959449
+CVE-2022-45381,take,CWE-22 jenkinsci/pipeline-utility-steps-plugin@b96f0a4a93
+CVE-2024-42469,take,CWE-22 openhab/openhab-webui@091d0edc06
+CVE-2020-6950,take,CWE-22 eclipse-ee4j/mojarra@ea4a097a49
+CVE-2024-53677,take,CWE-22 apache/struts@3ce3f82646
+CVE-2026-69201,skip,bcd99cdc13: no changed method outside tests that the parent has
+CVE-2025-13265,skip,no GitHub commit reference
+CVE-2018-20094,skip,no GitHub commit reference
+CVE-2026-49833,skip,no GitHub commit reference
+CVE-2018-1000817,skip,no GitHub commit reference
+CVE-2026-22737,skip,no GitHub commit reference
+CVE-2026-40076,skip,no GitHub commit reference
+CVE-2024-49760,take,CWE-22 OpenRefine/OpenRefine@97c1969536
+CVE-2019-18393,take,CWE-22 igniterealtime/Openfire@5b52694b73
+CVE-2018-1000079,skip,666ef793ca: no changed method outside tests that the parent has; f83f911e19: no changed method outside tests that the parent has; 0b06b48ab4: no changed method outside tests that the parent has; 5971b486d4: no changed method outside tests that the parent has
+CVE-2015-3337,skip,no GitHub commit reference
+CVE-2020-2277,skip,no GitHub commit reference
+CVE-2025-49656,take,CWE-22 apache/jena@35350569b4
+CVE-2008-1301,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2022-36894,take,CWE-22 jenkinsci/clif-performance-testing-plugin@7214dfdb32
+CVE-2026-57296,take,CWE-22 jenkinsci/external-workspace-manager-plugin@265ef4f624
+CVE-2021-22114,skip,no GitHub commit reference
+CVE-2017-15681,skip,no GitHub commit reference
+CVE-2022-27203,skip,no GitHub commit reference
+CVE-2015-5174,skip,no GitHub commit reference
+CVE-2021-20218,skip,no GitHub commit reference
+CVE-2021-21234,take,CWE-22 lukashinsch/spring-boot-actuator-logview@a4bff618fc
+CVE-2021-32643,skip,52e1890665: no changed method outside tests that the parent has
+CVE-2022-41235,skip,no GitHub commit reference
+CVE-2024-42468,take,CWE-22 openhab/openhab-webui@091d0edc06
+CVE-2022-36890,skip,no GitHub commit reference
+CVE-2023-24815,take,CWE-22 vert-x3/vertx-web@1c3a0b16ab
+CVE-2023-42628,skip,no GitHub commit reference
+CVE-2020-2257,skip,345a79d830: no changed method outside tests that the parent has
+CVE-2025-11966,skip,no GitHub commit reference
+CVE-2020-2316,skip,no GitHub commit reference
+CVE-2022-36098,skip,4032dc8968: no changed method outside tests that the parent has; 4f290d87a8: no changed method outside tests that the parent has
+CVE-2022-43425,skip,no GitHub commit reference
+CVE-2022-36033,skip,no GitHub commit reference
+CVE-2020-2229,skip,fe4cbe0380: no changed method outside tests that the parent has
+CVE-2021-33339,skip,no GitHub commit reference
+CVE-2019-17557,skip,no GitHub commit reference
+CVE-2019-17091,take,CWE-79 eclipse-ee4j/mojarra@999c87859f
+CVE-2016-2163,skip,no GitHub commit reference
+CVE-2022-29044,skip,b8a95cbf67: no changed method outside tests that the parent has
+CVE-2019-20526,skip,no GitHub commit reference
+CVE-2025-43770,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2013-6430,take,CWE-79 spring-projects/spring-framework@63bff1f068
+CVE-2021-36738,skip,no GitHub commit reference
+CVE-2020-2193,skip,no GitHub commit reference
+CVE-2023-1932,skip,no GitHub commit reference
+CVE-2017-17837,take,CWE-79 apache/deltaspike@1509247730
+CVE-2019-10395,skip,c9797608e8: no changed method outside tests that the parent has
+CVE-2018-14042,skip,2d90d369bb: no changed method outside tests that the parent has; 2a5ba23ce8: no changed method outside tests that the parent has
+CVE-2024-5520,take,CWE-79 alkacon/opencms-core@e93ca1eafa
+CVE-2023-35159,skip,5c20ff5e3b: no changed method outside tests that the parent has
+CVE-2024-25602,skip,no GitHub commit reference
+CVE-2021-20323,skip,no GitHub commit reference
+CVE-2021-21613,take,CWE-79 jenkinsci/tics-plugin@f575fb51df
+CVE-2020-5497,skip,no GitHub commit reference
+CVE-2017-12645,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2021-41184,skip,effa323f15: no changed method outside tests that the parent has
+CVE-2023-3990,skip,no GitHub commit reference
+CVE-2023-45280,skip,no GitHub commit reference
+CVE-2022-34786,skip,no GitHub commit reference
+CVE-2022-30966,skip,no GitHub commit reference
+CVE-2023-29015,skip,f0ccde2d46: no changed method outside tests that the parent has
+CVE-2022-34777,skip,24e9a99d81: no changed method outside tests that the parent has
+CVE-2025-43811,skip,liferay/liferay-portal is 46455217 KB
+CVE-2019-0213,skip,no GitHub commit reference
+CVE-2019-10401,skip,df600eb7a2: no changed method outside tests that the parent has
+CVE-2022-30968,skip,no GitHub commit reference
+CVE-2023-42497,skip,no GitHub commit reference
+CVE-2025-43787,skip,liferay/liferay-portal is 46455217 KB
+CVE-2018-8006,skip,2373aa1: no changed method outside tests that the parent has; d8c80a9821: no changed method outside tests that the parent has
+CVE-2018-1999005,take,CWE-79 jenkinsci/jenkins@f46842c7a2
+CVE-2019-1003050,skip,8eb632dda2: no changed method outside tests that the parent has; d393c7e9ba: no changed method outside tests that the parent has
+CVE-2024-28150,take,CWE-79 jenkinsci/htmlpublisher-plugin@6b840248dd
+CVE-2021-21628,skip,edbc286cfd: no changed method outside tests that the parent has
+CVE-2019-8331,skip,no GitHub commit reference
+CVE-2022-34791,skip,no GitHub commit reference
+CVE-2019-10396,skip,115238da2a: no changed method outside tests that the parent has
+CVE-2023-41940,skip,no GitHub commit reference
+CVE-2023-49485,skip,no GitHub commit reference
+CVE-2016-7103,skip,9644e7bae9: no changed method outside tests that the parent has; d504a40538: no changed method outside tests that the parent has
+CVE-2026-55847,skip,no GitHub commit reference
+CVE-2021-29051,skip,no GitHub commit reference
+CVE-2025-24853,take,CWE-79 apache/jspwiki@a184e0a53d
+CVE-2022-34196,skip,no GitHub commit reference
+CVE-2023-40816,skip,no GitHub commit reference
+CVE-2020-2265,skip,no GitHub commit reference
+CVE-2022-25202,skip,no GitHub commit reference
+CVE-2025-43812,skip,liferay/liferay-portal is 46455217 KB
+CVE-2019-10376,skip,no GitHub commit reference
+CVE-2024-4028,skip,no GitHub commit reference
+CVE-2022-34185,skip,no GitHub commit reference
+CVE-2016-5395,skip,no GitHub commit reference
+CVE-2018-1000078,skip,66a28b9275: no changed method outside tests that the parent has; 0b06b48ab4: no changed method outside tests that the parent has; 5971b486d4: no changed method outside tests that the parent has
+CVE-2008-1510,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-66472,skip,cb578b1b29: no changed method outside tests that the parent has
+CVE-2022-45470,skip,no GitHub commit reference
+CVE-2018-1000665,skip,no GitHub commit reference
+CVE-2023-3815,skip,no GitHub commit reference
+CVE-2009-0038,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-62237,skip,liferay/liferay-portal is 46455217 KB
+CVE-2022-41239,skip,no GitHub commit reference
+CVE-2023-33943,skip,no GitHub commit reference
+CVE-2020-2195,take,CWE-79 jenkinsci/compact-columns-plugin@212292175c
+CVE-2024-0758,skip,no GitHub commit reference
+CVE-2018-1000108,skip,no GitHub commit reference
+CVE-2021-22510,take,CWE-79 jenkinsci/hpe-application-automation-tools-plugin@497a143d9a
+CVE-2025-43755,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2022-34190,skip,no GitHub commit reference
+CVE-2019-0224,skip,no GitHub commit reference
+CVE-2021-21616,take,CWE-79 jenkinsci/active-choices-plugin@0f6619d320
+CVE-2018-11688,skip,ed3492a242: no changed method outside tests that the parent has
+CVE-2015-8796,skip,dc2f2295e0: no changed method outside tests that the parent has; dc2f2295e0: no changed method outside tests that the parent has
+CVE-2023-50101,skip,no GitHub commit reference
+CVE-2022-4640,skip,no GitHub commit reference
+CVE-2020-2262,skip,no GitHub commit reference
+CVE-2019-16148,skip,no GitHub commit reference
+CVE-2023-33944,skip,no GitHub commit reference
+CVE-2025-61788,skip,2809520fa8: no changed method outside tests that the parent has
+CVE-2022-25203,skip,no GitHub commit reference
+CVE-2024-10029,skip,no GitHub commit reference
+CVE-2022-45387,skip,no GitHub commit reference
+CVE-2024-25145,skip,no GitHub commit reference
+CVE-2019-13235,skip,no GitHub commit reference
+CVE-2023-25827,skip,no GitHub commit reference
+CVE-2006-7196,skip,no GitHub commit reference
+CVE-2023-40314,skip,no GitHub commit reference
+CVE-2021-44585,skip,dbba190980: no changed method outside tests that the parent has
+CVE-2025-43775,skip,liferay/liferay-portal is 46455217 KB
+CVE-2021-25933,take,CWE-79 OpenNMS/opennms@795106d2b2
+CVE-2023-40812,skip,no GitHub commit reference
+CVE-2025-62263,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2019-12404,skip,no GitHub commit reference
+CVE-2020-2176,skip,no GitHub commit reference
+CVE-2019-25028,skip,no GitHub commit reference
+CVE-2025-43757,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2024-36115,skip,279a472015: no changed method outside tests that the parent has; d11609f427: no changed method outside tests that the parent has
+CVE-2021-20222,skip,3b80eee5bf: no changed method outside tests that the parent has
+CVE-2018-1229,skip,no GitHub commit reference
+CVE-2021-43841,skip,5853d492b3: no changed method outside tests that the parent has
+CVE-2019-0221,take,CWE-79 apache/tomcat@9ea280c726
+CVE-2015-1812,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-30196,skip,no GitHub commit reference
+CVE-2020-2244,take,CWE-79 jenkinsci/build-failure-analyzer-plugin@457072cc0b
+CVE-2023-29014,take,CWE-79 intranda/goobi-viewer-core@0c2447c232
+CVE-2022-34182,skip,00505d6993: no changed method outside tests that the parent has
+CVE-2022-41240,skip,no GitHub commit reference
+CVE-2015-5169,skip,no GitHub commit reference
+CVE-2022-34187,skip,no GitHub commit reference
+CVE-2023-45138,skip,7565e72011: no changed method outside tests that the parent has
+CVE-2020-13947,skip,177eb71c52: no changed method outside tests that the parent has
+CVE-2012-6074,skip,no GitHub commit reference
+CVE-2016-3670,skip,liferay/liferay-portal is 46455217 KB
+CVE-2022-36527,skip,no GitHub commit reference
+CVE-2024-22490,skip,no GitHub commit reference
+CVE-2026-41846,take,CWE-79 spring-projects/spring-framework@86d99790db
+CVE-2023-46650,take,CWE-79 jenkinsci/github-plugin@309cf75c74
+CVE-2017-12630,skip,no GitHub commit reference
+CVE-2022-29251,skip,bd935320be: no changed method outside tests that the parent has
+CVE-2020-2111,take,CWE-79 jenkinsci/subversion-plugin@c52f92dfef
+CVE-2022-28732,skip,no GitHub commit reference
+CVE-2006-0254,skip,no GitHub commit reference
+CVE-2020-2248,skip,no GitHub commit reference
+CVE-2023-6717,skip,no GitHub commit reference
+CVE-2015-7536,take,CWE-79 jenkinsci/jenkins@a78b13e7d0
+CVE-2026-42509,skip,no GitHub commit reference
+CVE-2021-21660,take,CWE-79 jenkinsci/markdown-formatter-plugin@fefbc410c3
+CVE-2010-5312,skip,7e9060c109: no changed method outside tests that the parent has
+CVE-2012-6708,skip,05531fc408: no changed method outside tests that the parent has
+CVE-2022-28978,skip,liferay/liferay-portal is 46455217 KB
+CVE-2022-46687,skip,89fea88b24: no changed method outside tests that the parent has
+CVE-2017-12158,skip,no GitHub commit reference
+CVE-2023-29515,skip,e73b890623: no changed method outside tests that the parent has
+CVE-2007-2450,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2010-2103,skip,no GitHub commit reference
+CVE-2023-6911,skip,878fc7e53c: no changed method outside tests that the parent has
+CVE-2016-2162,take,CWE-79 apache/struts@3c68a3def6
+CVE-2020-2264,skip,no GitHub commit reference
+CVE-2019-19040,skip,no GitHub commit reference
+CVE-2019-10070,skip,no GitHub commit reference
+CVE-2025-43746,skip,liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB; liferay/liferay-portal is 46455217 KB
+CVE-2023-31544,take,CWE-79 alkacon/opencms-core@05c0645760
+CVE-2018-14380,skip,no GitHub commit reference
+CVE-2019-20366,take,CWE-79 igniterealtime/Openfire@a49b6e61d8
+CVE-2017-2610,skip,307ed31cab: no changed method outside tests that the parent has
+CVE-2020-2225,skip,b5f22a4314: no changed method outside tests that the parent has
+CVE-2020-2226,skip,e263a2feb4: no changed method outside tests that the parent has
+CVE-2021-21700,skip,7e4fa9b51f: no changed method outside tests that the parent has
+CVE-2019-12407,skip,no GitHub commit reference
+CVE-2022-29043,skip,55022b3f19: no changed method outside tests that the parent has
+CVE-2020-11022,skip,1d61fd9407: no changed method outside tests that the parent has; 847216e605: no changed method outside tests that the parent has
+CVE-2023-27905,skip,no GitHub commit reference
+CVE-2017-3152,skip,no GitHub commit reference
+CVE-2021-41182,skip,6809ce843e: no changed method outside tests that the parent has
+CVE-2020-2175,take,CWE-79 jenkinsci/fitnesse-plugin@db72cc49b5
+CVE-2023-3193,skip,no GitHub commit reference
+CVE-2019-10090,skip,no GitHub commit reference
+CVE-2024-27609,skip,15dc60a99d: no changed method outside tests that the parent has; 26b24690a8: no changed method outside tests that the parent has; 2c84ea1a76: no changed method outside tests that the parent has; 90469adf2b: no changed method outside tests that the parent has
+CVE-2023-40817,skip,no GitHub commit reference
+CVE-2024-38364,take,CWE-79 DSpace/DSpace@2af0509a4c
+CVE-2025-32961,take,CWE-79 cuba-platform/jpawebapi@14fa1acacc
+CVE-2023-49145,skip,50efc55df6: no changed method outside tests that the parent has
+CVE-2020-2230,skip,e49f690939: no changed method outside tests that the parent has
+CVE-2018-20676,skip,2a5ba23ce8: no changed method outside tests that the parent has
+CVE-2023-28669,take,CWE-79 jenkinsci/jacoco-plugin@79b76d359f
+CVE-2022-28159,skip,no GitHub commit reference
+CVE-2024-10032,skip,no GitHub commit reference
+CVE-2025-62267,skip,no GitHub commit reference
+CVE-2016-1000273,skip,not in the NVD
+CVE-2018-12432,take,CWE-79 javamelody/javamelody@7f9460e61b
+CVE-2023-50378,skip,no GitHub commit reference
+CVE-2021-38267,skip,liferay/liferay-portal is 46455217 KB
+CVE-2020-2174,skip,no GitHub commit reference
+CVE-2023-6148,skip,no GitHub commit reference
+CVE-2017-15719,skip,no GitHub commit reference
+CVE-2026-55839,skip,6c8e6d099e: no changed method outside tests that the parent has
+CVE-2021-36739,skip,no GitHub commit reference
+CVE-2024-39610,skip,no GitHub commit reference
+CVE-2025-34281,take,CWE-79 thingsboard/thingsboard@00381459c2
+CVE-2022-25767,skip,no GitHub commit reference
+CVE-2024-10572,skip,no GitHub commit reference
+CVE-2024-28253,skip,no GitHub commit reference
+CVE-2024-28848,skip,no GitHub commit reference
+CVE-2024-37899,take,CWE-94 xwiki/xwiki-platform@16c79485cb
+CVE-2024-31861,skip,no GitHub commit reference
+CVE-2025-66474,take,CWE-94 xwiki/xwiki-rendering@5f70b11701
+CVE-2022-36100,skip,604868033e: no changed method outside tests that the parent has
+CVE-2025-49581,take,CWE-94 xwiki/xwiki-platform@c4108f7edb
+CVE-2025-30067,take,CWE-94 apache/kylin@bd86f44d59
+CVE-2024-31984,skip,43c9d551e3: no changed method outside tests that the parent has; 5ef9d294d3: no changed method outside tests that the parent has; 74e301c481: no changed method outside tests that the parent has; 94fc12db87: no changed method outside tests that the parent has; acba74c149: no changed method outside tests that the parent has; ef55105d6e: no changed method outside tests that the parent has
+CVE-2023-39013,skip,no GitHub commit reference
+CVE-2024-31996,take,CWE-94 xwiki/xwiki-commons@d923035d64
+CVE-2023-48887,skip,no GitHub commit reference
+CVE-2024-24780,skip,no GitHub commit reference
+CVE-2021-29505,take,CWE-94 x-stream/xstream@0903829a03
+CVE-2020-15171,skip,no GitHub commit reference
+CVE-2018-1275,take,CWE-94 spring-projects/spring-framework@6deee3e818
+CVE-2024-43202,take,CWE-94 apache/dolphinscheduler@680d2e0b05
+CVE-2022-34113,skip,no GitHub commit reference
+CVE-2024-37901,skip,0b13576051: no changed method outside tests that the parent has; 742cd45916: no changed method outside tests that the parent has; 9ce3e03198: no changed method outside tests that the parent has; bbde8a4f56: no changed method outside tests that the parent has
+CVE-2025-33042,take,CWE-94 apache/avro@80400781a7
+CVE-2026-40563,skip,no GitHub commit reference
+CVE-2014-0111,skip,no GitHub commit reference
+CVE-2022-36099,skip,fc77f9f53b: no changed method outside tests that the parent has
+CVE-2023-29211,skip,ba4c76265b: no changed method outside tests that the parent has
+CVE-2023-46242,take,CWE-94 xwiki/xwiki-platform@e62a4b1cb1
+CVE-2024-47879,take,CWE-94 OpenRefine/OpenRefine@5bff415108
+CVE-2013-2115,take,CWE-94 apache/struts@486b1479ae
+CVE-2023-39010,take,CWE-94 lessthanoptimal/BoofCV@e36cc36d75
+CVE-2023-35701,take,CWE-94 apache/hive@c31aa5ef64
+CVE-2022-25894,skip,no GitHub commit reference
+CVE-2024-21650,skip,b290bfd573: no changed method outside tests that the parent has; cdf5be8c20: no changed method outside tests that the parent has; ec608f3039: no changed method outside tests that the parent has
+CVE-2013-4444,skip,no GitHub commit reference
+CVE-2025-58365,skip,b98ab6f17d: no changed method outside tests that the parent has
+CVE-2021-39144,skip,no GitHub commit reference
+CVE-2021-44521,skip,no GitHub commit reference
+CVE-2021-23369,skip,b6d3de7123: no changed method outside tests that the parent has; f058970169: no changed method outside tests that the parent has
+CVE-2023-46731,skip,fec8e0e53f: no changed method outside tests that the parent has
+CVE-2023-7148,skip,no GitHub commit reference
+CVE-2018-1270,take,CWE-94 spring-projects/spring-framework@6deee3e818
+CVE-2020-15252,skip,no GitHub commit reference
+CVE-2023-39021,skip,no GitHub commit reference
+CVE-2020-11979,take,CWE-94 apache/ant@08a6e42fb4
+CVE-2023-26477,skip,ea2e615f50: no changed method outside tests that the parent has
+CVE-2023-50721,skip,62863736d7: no changed method outside tests that the parent has
+CVE-2018-1288,skip,no GitHub commit reference
+CVE-2023-49093,skip,no GitHub commit reference
+CVE-2023-37914,skip,ff1d8a1790: no changed method outside tests that the parent has
+CVE-2018-14667,skip,1372eb716c: 297 Java files changed
+CVE-2026-39842,skip,no GitHub commit reference
+CVE-2026-55511,take,CWE-94 yamcs/yamcs@614055b3fc
+CVE-2026-44632,skip,no GitHub commit reference
+CVE-2026-55771,skip,no GitHub commit reference
+CVE-2023-38889,skip,no GitHub commit reference
+CVE-2022-46337,skip,no GitHub commit reference
+CVE-2026-46562,skip,no GitHub commit reference
+CVE-2020-24616,skip,3d97153944: no changed method outside tests that the parent has
+CVE-2007-5615,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2023-50723,skip,0f367aaae4: no changed method outside tests that the parent has; 1157c1ecea: no changed method outside tests that the parent has; 749f6aee1b: no changed method outside tests that the parent has; bd82be936c: no changed method outside tests that the parent has
+CVE-2023-46226,skip,no GitHub commit reference
+CVE-2014-3666,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2013-2135,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2013-1966,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2014-1202,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2019-10173,skip,no GitHub commit reference
+CVE-2025-41243,skip,no GitHub commit reference
+CVE-2024-37900,skip,6cdd69d31d: no changed method outside tests that the parent has; 8b8a2d8052: no changed method outside tests that the parent has; 910a5018a5: no changed method outside tests that the parent has; 9df46f8e53: no changed method outside tests that the parent has
+CVE-2024-36401,skip,no GitHub commit reference
+CVE-2021-31635,skip,no GitHub commit reference
+CVE-2026-32613,skip,no GitHub commit reference
+CVE-2025-64099,skip,4254b34b2b: no changed method outside tests that the parent has
+CVE-2025-3984,skip,no GitHub commit reference
+CVE-2023-51282,skip,no GitHub commit reference
+CVE-2026-62379,take,CWE-94 OpenIdentityPlatform/OpenAM@98cee2dfe7
+CVE-2013-4316,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2023-37909,skip,9e8f080094: no changed method outside tests that the parent has
+CVE-2023-29212,skip,22f249a0eb: no changed method outside tests that the parent has
+CVE-2024-28847,skip,no GitHub commit reference
+CVE-2024-31982,skip,3c9e4bb042: no changed method outside tests that the parent has; 459e968be8: no changed method outside tests that the parent has; 95bdd6cc62: no changed method outside tests that the parent has
+CVE-2021-32621,take,CWE-94 xwiki/xwiki-platform@5308f7d8cd
+CVE-2020-7677,skip,0d94a24eb9: no changed method outside tests that the parent has
+CVE-2022-40929,skip,no GitHub commit reference
+CVE-2026-55673,take,CWE-78 powsybl/powsybl-core@0ae58bdafd
+CVE-2026-32948,skip,1ce945b6b7: no changed method outside tests that the parent has; 3a474ab060: no changed method outside tests that the parent has
+CVE-2017-1000393,take,CWE-78 jenkinsci/jenkins@1b9034669a
+CVE-2019-0232,skip,no GitHub commit reference
+CVE-2020-26259,skip,no GitHub commit reference
+CVE-2017-1000502,skip,no GitHub commit reference
+CVE-2020-2159,skip,no GitHub commit reference
+CVE-2019-5475,skip,no GitHub commit reference
+CVE-2020-2200,skip,no GitHub commit reference
+CVE-2021-38294,skip,no GitHub commit reference
+CVE-2023-25826,skip,no GitHub commit reference
+CVE-2019-10095,skip,no GitHub commit reference
+CVE-2013-7259,skip,no CVSS 3 or 4 vector in the NVD
+CVE-2025-64140,skip,no GitHub commit reference
+CVE-2018-19907,skip,no GitHub commit reference
+CVE-2020-13925,skip,no GitHub commit reference
+CVE-2024-28125,skip,no GitHub commit reference
+CVE-2020-2276,skip,no GitHub commit reference
+CVE-2020-1956,take,CWE-78 apache/kylin@ece75062a0
+CVE-2022-25168,take,CWE-78 apache/hadoop@007c2011ef
+CVE-2022-40635,skip,no GitHub commit reference
+CVE-2018-12972,skip,no GitHub commit reference
+CVE-2025-26074,take,CWE-78 conductor-oss/conductor@5976cad67b
+CVE-2022-40634,skip,no GitHub commit reference
+CVE-2026-35581,skip,no GitHub commit reference
+CVE-2022-24881,take,CWE-78 ballcat-projects/ballcat-codegen@719dd74cab
+CVE-2025-67640,take,CWE-78 jenkinsci/git-client-plugin@85be38a00f
+CVE-2022-24697,skip,no GitHub commit reference
+CVE-2015-7611,skip,no GitHub commit reference
+CVE-2020-7712,skip,cc4798169f: no changed method outside tests that the parent has
+CVE-2026-57282,take,CWE-78 jenkinsci/git-client-plugin@c32d47f2d0
+CVE-2020-11977,skip,no GitHub commit reference
+CVE-2025-59419,take,CWE-78 netty/netty@e4632f547b
+CVE-2025-58059,take,CWE-78 valtimo-platform/valtimo-backend-libraries@abff4fb003
+CVE-2020-35476,skip,no GitHub commit reference
+CVE-2022-33891,skip,no GitHub commit reference
+CVE-2026-35582,take,CWE-78 NationalSecurityAgency/emissary@082b263a19

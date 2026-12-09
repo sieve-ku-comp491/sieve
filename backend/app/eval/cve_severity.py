@@ -282,10 +282,12 @@ def score_cves(
     keep: bool = False,
     fetch: Fetch = fetch_checkout,
     progress: Callable[[str], None] | None = None,
+    samples: int = 1,
 ) -> list[str]:
     """Scores each CVE that has a published vector with each model that hasn't scored it yet,
-    appending to the models' results. A CVE's checkout is removed once every model has scored
-    it, unless keep. A model stops at its budget or at a provider's error, and a CVE stays out
+    appending to the models' results. samples is how many answers of the score step each
+    model's vector is voted from. A CVE's checkout is removed once every model has scored it,
+    unless keep. A model stops at its budget or at a provider's error, and a CVE stays out
     of its results until it is scored, so the next run takes it up. Returns the CVEs whose
     checkout failed."""
     by_cve: dict[str, list[Expected]] = {}
@@ -318,7 +320,7 @@ def score_cves(
             for run in todo:
                 if run.stopped is not None:
                     continue
-                result = _score(cve, item, methods, tools, run)
+                result = _score(cve, item, methods, tools, run, samples)
                 if result is None:
                     continue
                 with lock:
@@ -347,6 +349,7 @@ def _score(
     methods: Sequence[Method],
     tools: AgentTools,
     run: ModelRun,
+    samples: int = 1,
 ) -> Result | None:
     """The model's result for the CVE, or None when the model stopped before it was scored."""
     published = float(cve.cvss_score)
@@ -365,7 +368,7 @@ def _score(
         return result
     v31 = cve.cvss_version.startswith("3")
     check = FalsePositiveCheck(run.client, tools, [run.model])
-    score = SeverityScore(run.client, tools, [run.model], cvss_v31=v31)
+    score = SeverityScore(run.client, tools, [run.model], cvss_v31=v31, samples=samples)
     started = time.monotonic()
     try:
         verdict = check.check(item)

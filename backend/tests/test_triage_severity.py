@@ -81,10 +81,13 @@ def query() -> Finding:
     return found
 
 
-def answer(v4=V4, v31=None, **extra) -> str:
-    reply = {"cvss_v4": {m: {"value": v, "justification": f"Why {m}."} for m, v in v4.items()}}
+def answer(v4=V4, v31=None, why=None, **extra) -> str:
+    def chosen(metrics):
+        return {m: {"value": v, "justification": why or f"Why {m}."} for m, v in metrics.items()}
+
+    reply = {"cvss_v4": chosen(v4)}
     if v31 is not None:
-        reply["cvss_v31"] = {m: {"value": v, "justification": f"Why {m}."} for m, v in v31.items()}
+        reply["cvss_v31"] = chosen(v31)
     return json.dumps({**reply, **extra})
 
 
@@ -194,6 +197,69 @@ def test_no_usable_answer_gives_no_severity(query):
     score, collector, _ = scorer(provider)
 
     assert score.score(collector.item("f5", [query], REPO), verdict()) is None
+
+
+MEDIUM = {**V4, "VC": "L", "VI": "L", "VA": "N"}  # 6.9
+OTHER_MEDIUM = {**V4, "VC": "L", "VI": "N", "VA": "L"}  # 6.9
+HIGH = {**V4, "VI": "N", "VA": "N"}  # 8.7
+V31_MEDIUM = {**V31, "C": "L", "I": "L", "A": "N"}  # 6.5
+
+
+def test_the_vote_takes_the_earliest_answer_with_the_most_common_level(query):
+    """A vote on each metric alone would make VC:L/VI:H/VA:H, which no answer gave."""
+    replies = [answer(V4), answer(MEDIUM, why="first medium"), answer(OTHER_MEDIUM)]
+    provider = Scripted(first=replies)
+    score, collector, log = scorer(provider, samples=3)
+
+    severity = score.score(collector.item("f5", [query], REPO), verdict())
+
+    v4 = severity.cvss_v4
+    assert v4.vector == "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:L/VI:L/VA:N/SC:N/SI:N/SA:N"
+    assert (v4.score, v4.level) == (6.9, "medium")
+    assert set(v4.justifications.values()) == {"first medium"}
+    assert severity.model == "first-fake"
+    assert severity.llm_calls == [record.id for record in log.records] and len(log.records) == 3
+    assert len({request.messages for request in provider.requests}) == 1
+    assert len({record.cache_key for record in log.records}) == 3
+
+
+def test_a_tie_goes_to_the_earlier_answer_and_each_version_has_its_own_vote(query):
+    replies = [CUT_OFF, answer(HIGH, V31_MEDIUM), answer(V4, V31), answer(V4, V31_MEDIUM)]
+    provider = Scripted(first=replies)
+    score, collector, _ = scorer(provider, cvss_v31=True, samples=4)
+
+    severity = score.score(collector.item("f5", [query], REPO), verdict())
+
+    assert severity.cvss_v4.level == "critical" and severity.cvss_v31.level == "medium"
+    assert len(severity.llm_calls) == 4
+    provider = Scripted(first=[answer(HIGH), answer(V4)])
+    score, collector, _ = scorer(provider, samples=2)
+
+    assert score.score(collector.item("f5", [query], REPO), verdict()).cvss_v4.level == "high"
+
+
+def test_the_second_model_scores_when_no_sample_of_the_first_is_usable(query):
+    provider = Scripted(first=[CUT_OFF, "no"], second=[answer(), answer()])
+    score, collector, log = scorer(provider, samples=2)
+
+    severity = score.score(collector.item("f5", [query], REPO), verdict())
+
+    assert severity.model == "second-fake"
+    assert severity.llm_calls == [record.id for record in log.records] and len(log.records) == 4
+
+
+def test_a_samples_answers_come_from_the_cache_the_next_time(query):
+    provider = Scripted(first=[answer(), answer({**V4, "VA": "N"})])
+    score, collector, log = scorer(provider, samples=2)
+    item = collector.item("f5", [query], REPO)
+
+    first = score.score(item, verdict())
+    again = score.score(item, verdict())
+
+    assert again.cvss_v4 == first.cvss_v4
+    assert [record.cached for record in log.records] == [False, False, True, True]
+    with pytest.raises(ValueError):
+        scorer(provider, samples=0)
 
 
 def test_cited_lines_outside_the_items_code_go_with_it_masked(tmp_path, query):

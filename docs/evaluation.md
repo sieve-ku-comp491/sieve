@@ -109,6 +109,10 @@ The methods come from the expected results, whose lines are in the fix commit, s
 
 For each model, `eval-data/severity/<model>/results.csv` has one row per CVE, with the columns that `metrics severity` reads and more: the published and the predicted vector, score and level, the v4.0 vector and score, the verdict, the file and methods of the item, `named_cve`, the calls, cost and seconds, and a `problem` when the CVE got no prediction. `named_cve` is true when the model wrote the CVE's own ID in its reasoning or justifications. The item and its code don't have the ID, so a model that writes it knows the CVE from training, or read the ID in a file it opened with its tools. `calls.jsonl` beside it has every LLM call (N3), and `summary.json` counts the verdicts, levels and problems. A second run with the same folder scores only the CVEs that are not yet in a model's results, so a run that stopped at its budget or at a provider's error goes on where it stopped. A CVE that got no usable answer stays in the results, and the next run tries it again once its row is removed. The checkouts go to `eval-data/severity/sources/` and are removed once every model has scored the CVE, unless `--keep`. `--only` scores one CVE and can be repeated.
 
+`--replay` takes the `calls.jsonl` of an earlier run, and can be repeated. Its complete answers go into the run's cache, so a question asked before gets the same answer without a call, and only new questions reach the model. A run with another score prompt in a new `--dir` then gets the same verdicts as the earlier run, and the change in the results comes from the score step alone. Two CVEs with the same item get the same prompts: CVE-2023-45277 and CVE-2023-45278 are both scored on the same four methods of Yamcs' `FileSystemBucket.java`. When a run checked both at the same time, the model could answer the same question differently for each, and `--replay` uses the later answer, as the run's own cache did.
+
+`--samples 5` asks the score step 5 times for each CVE and model, and keeps the vector of the earliest usable answer with the most common level (`SeverityScore`, docs/interfaces.md). Sample 0 is the question asked once, so `--samples 1` with `--replay` of a 5-sample run's `calls.jsonl` gives that run's one-sample result without a call, and each sample on its own is an independent one-sample run.
+
 ### Results on CWE-Bench-Java
 
 Both models ran on 8 Dec 2026 with the command above, each alone with a budget of US$2. CVE-2021-30181 was scored again after the lookup of renamed files was added, which no other CVE needs. Each model's level agreement is out of the CVEs it gave a vector for.
@@ -141,7 +145,104 @@ The verdicts are not a measure of the check on real code. deepseek-flash called 
 
 Neither model wrote a CVE's ID in any reasoning or justification, so `named_cve` is false for all, and no prompt or answer in the call logs has one. In a trial on 4 CVEs before the run, deepseek-flash once called the code of CVE-2018-1002200 "Zip Slip, CVE-2018-1002200 in plexus-archiver", so a model can recognize a CVE's code, but it didn't happen in this run.
 
-Still to do for F4, test 4: the recent CVEs, and the analyzers' own severity on the same CVEs (see Severity baseline).
+### Held-out results after the changes
+
+The first run showed where the score step goes wrong, but a change made for those CVEs would also be measured on them. So before any change, the 110 CVEs that can be scored were split in two: within each CWE, ordered by the SHA-256 of `sieve-severity-split:` and the CVE ID, and dealt out in turn, 57 to a dev half (25 CWE-22, 7 CWE-78, 15 CWE-79, 10 CWE-94) and 53 to a test half (24, 6, 14, 9). The lists are in `eval-data/severity/split/`. Every change was made and compared on the dev half alone, and the test half was scored once, after the setup was fixed and written down. The first run's results on all 110, above, were known before the split. `eval-data/severity-v2/NOTES.md` has every run, decision and number in the order they happened.
+
+Three changes came out of the dev half. The prompt now follows FIRST's guidance where the first run's misses went against it: the reasonable worst case, a library's input coming from the network (CVSS User Guide), the impact as the attack's final outcome, cross-site scripting on the subsequent system as in FIRST's examples, some impact for a weakness scored as if real after a false-positive verdict, and PR for the account the project needs as usually deployed. A second prompt with two rules of its own wording lost CVEs on dev and was dropped. The score step can ask each model several times and keep the answer with the most common level (`--samples`), because from one run to the next, the same prompt changes the level of 6 to 11 of the 57 dev CVEs. A vote on each metric alone was tried first and went too high, since C:H/I:N, C:N/I:H and C:H/I:H vote for C:H/I:H. And the check now reads deepseek-flash's tool calls without an opening calls tag or with a nameless closing invoke tag, and cited line numbers written as strings, which had left 3 dev CVEs without a verdict.
+
+| Dev half, right of 57 | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| First prompt, first run | 0.56 (32) | 0.53 (30) |
+| First prompt, run again | 0.51 (29) | 0.53 (30) |
+| Second prompt | 0.60 (34) | 0.63 (36) |
+| Third prompt, one answer | 0.61 (35) | 0.75 (43) |
+| Third prompt, 5 one-answer runs, mean and sd | 0.60, 0.03 | 0.65, 0.07 |
+| Third prompt, vote on each metric of 5 | 0.67 (38) | 0.61 (35) |
+| Final: most common level of 5, new check parser | 0.70 (40) | 0.65 (37) |
+
+The final setup is the third prompt, template version `f7b959203a7f` in the call logs, 5 answers per model with the most common level, and the new check parser. The test run replayed only the first run's call logs, so the check's answers for the test CVEs are the first run's and no answer from the dev runs was reused. Every test CVE got a prediction.
+
+| Test half, 53 CVEs | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| Level agreement | 0.60 (32), 95% CI 0.47 to 0.72 | 0.60 (32), 95% CI 0.47 to 0.72 |
+| One answer, mean and sd of the 5 samples | 0.58, 0.05 | 0.61, 0.05 |
+| First run on the same CVEs | 0.58 (31) | 0.55 (29) |
+| Base metrics matched | 0.84 | 0.84 |
+| Mean score error | 1.00 | 1.08 |
+| CWE-22, path traversal | 6 of 24 | 6 of 24 |
+| CWE-78, CWE-79 and CWE-94 | 26 of 29 | 26 of 29 |
+| Level too high, too low | 9, 12 | 12, 9 |
+| Cost per CVE, mean time | US$0.014, 108 s | US$0.0035, 49 s |
+
+Neither model reaches the target of 0.7 on the test half (F4, test 4). Both agree on 32 of 53 CVEs, 0.60, and the 95% interval of 0.47 to 0.72 only just reaches 0.7. The 0.70 of deepseek-flash on dev came partly from choosing the setup on the same CVEs and partly from an easier half. On the test half, the changes gain one and three CVEs over the first run, within the variation between runs.
+
+Path traversal is where both models fail. Outside it, they agree on 26 of the 29 test CVEs. With path traversal, they agree on 6 of 24 test CVEs, against 15 and 12 of 25 on dev. The dev half's path traversals are mostly published as file reads, C:H and high (10 of 25), and the test half's more often as writes: 5 critical with all three impacts high, 7 with I:H at medium or high, and 2 reads at high. The item, the methods the fix changed, rarely shows whether the path is read or written, and the models miss in both directions.
+
+The published levels are not a fixed answer either. For 52 of the 110 CVEs, the NVD record has a second CVSS 3.x vector beside the NVD's own, from GitHub (22), CISA's ADP (20), Red Hat, Apache, Snyk, Mend or VulDB. The two levels agree for 36 of the 52 (0.69), and for 14 of the 25 in the test half (0.56). Their base metrics agree 0.85 of the time, about as often as the models' metrics match the NVD's (0.84). The records were fetched on 8 Dec 2026 into `eval-data/severity/nvd-raw/`.
+
+Five answers cost five times one. deepseek-flash's score step costs about US$0.003 per answer, so 5 answers come to US$0.014 per CVE, more than the US$0.01 per finding that N1 leaves for the score step and the grouping questions together (Budget per finding, below). gpt-6-luna's 5 answers cost US$0.0035. A triage run asks once.
+
+CVE-2023-45277 is in the dev half and CVE-2023-45278 in the test half, and both are scored on the same item, published as a read (7.5, high) and as a write with availability (9.1, critical). One prediction can match only one of them.
+
+### A second set of CVEs
+
+After the test half, every CVE of CWE-Bench-Java that can be scored had been used to choose the setup, and the recent CVEs are only two. So the setup was measured once more, on CVEs that no run had seen. `python -m app.eval advisory-cves` picks them from GitHub's reviewed advisories for Maven packages, by a rule written down before any model saw them, in the docstring of `backend/app/eval/advisories.py`:
+
+- The advisory is not withdrawn, its CVE is neither in CWE-Bench-Java nor a recent CVE, and exactly one of its CWEs is one of the four of the check.
+- Within each CWE, the advisories are taken in the order of the SHA-256 of `sieve-severity-fresh:` and the CVE ID, until the CWE has as many CVEs as CWE-Bench-Java has that can be scored: 49 for CWE-22, 29 for CWE-79, 19 for CWE-94 and 13 for CWE-78.
+- One of its GitHub commit references, those in the project's own repository first, changes at most 30 Java files outside test folders, and at least one method that the commit's parent has. The parent, the first one of a merge, is the vulnerable commit, and the changed methods, with their lines in it, are the locations. A method changes when the fix changes or removes one of its lines or adds lines between two of them. The repository is at most 3,000,000 KB on GitHub, so that its checkout fits on a laptop.
+- The NVD has a CVSS 3.x or 4.0 vector for it, picked as for CWE-Bench-Java.
+
+GitHub has no NVD publication date for some older advisories, which the first version of the rule skipped as recent. That was changed before anything ran on the set, and the NVD record's own date now decides. The rule's locations were compared with CWE-Bench-Java's own for 10 of its CVEs: the methods are the same for 7, and for the other 3, CWE-Bench-Java lists methods that the rule leaves out. One of the 3 had a merge commit as its fix, which is why a merge is compared with its first parent.
+
+    python -m app.eval advisory-cves
+
+writes `cves.csv` and `locations.csv` to `backend/app/eval/data/advisory-cves/`, in the columns of `cves.csv` and the expected results, and `selection.csv` with what the rule did with each advisory it looked at, and why. GitHub's advisories change every day, so the answers of GitHub and the NVD are kept in `eval-data/advisory-cves/`, and the command run again reads them from there and writes the same lists. It needs `GITHUB_TOKEN` for answers it doesn't have yet, and uses `NVD_API_KEY` when it is set.
+
+On 8 Dec 2026 the rule took 108 CVEs: 49 of CWE-22, 29 of CWE-79, 19 of CWE-94 and 11 of CWE-78, since GitHub has no more CWE-78 CVEs that fit. They have 345 locations in 79 repositories. 81 of the vectors are the NVD's own, 11 GitHub's, 11 from CISA's ADP and 5 from other CNAs, where all but one of CWE-Bench-Java's are the NVD's. 93 are in CVSS 3.1, 10 in 3.0 and 5 in 4.0. The CVE IDs are from 2013 to 2026, 44 of them from 2024 on. None is a recent CVE, so a model may have seen any of them in training, as with CWE-Bench-Java. The published levels are 50 medium, 35 high, 20 critical and 3 low, so always answering medium would agree on 0.46 of them, against 0.37 on CWE-Bench-Java.
+
+Before the set was scored, two more things were tried on the 110 CVEs of CWE-Bench-Java, now all development data, each written down in `eval-data/severity-v2/NOTES.md` before it ran.
+
+The first asks how much the models miss for lack of information. The first score question of each CVE in the final runs was asked again with the NVD's description of the CVE added, which is what the NVD's analysts score from. With one answer per CVE, both models agreed on 73 of the 110 levels (0.66), deepseek-flash on 73 of the 103 it answered, against about 0.59 and 0.63 for one answer without the description, and path traversal stayed at about 20 of 49. So most of the gap doesn't come from missing information, but from how the models choose metrics compared with the NVD, and from how differently the NVD scores similar bugs: of the Zip Slip CVEs among the 110, it scores 4 as medium, 5 as high and 3 as critical.
+
+The second was a fourth prompt. The CVSS specification asks analysts to keep the impact to a reasonable final outcome that they are confident an attacker can reach, takes availability as that of the impacted system itself, and defines low impact as no control over what is obtained, or a limited loss. Prompt 4 said these three things in the specification's words and changed nothing else. The rule was to adopt it if the two models together got at least 3 more of the 110 levels right than prompt 3's final runs, 141, and neither lost more than 2. With 5 answers it got 73 and 70, 143 together, so the setup stayed at prompt 3. A gain of one CVE per model is within the variation between runs.
+
+The setup of the test half, prompt 3 (`f7b959203a7f`) with 5 answers per model, then ran once on the 108 CVEs, on 8 Dec 2026. The rule, written before: F4, test 4 counts as met for a model when its level agreement on the set is at least 0.7.
+
+    python -m app.eval severity --model deepseek-flash --model gpt-6-luna --budget 3.00 --workers 12 --samples 5 \
+        --cves app/eval/data/advisory-cves/cves.csv --locations app/eval/data/advisory-cves/locations.csv \
+        --dir ../eval-data/severity-fresh/run
+
+The run read the same rows from a copy in `eval-data/severity-fresh/`, written by the first version of the rule's script before the command was added to the backend. No checkout failed, so no CVE was scored twice.
+
+| Second set, 108 CVEs | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| Level agreement | 0.54 (56 of 104), 95% CI 0.44 to 0.63 | 0.52 (55 of 106), 95% CI 0.42 to 0.61 |
+| No usable answer from the check | 4 | 2 |
+| One answer, mean and sd of the 5 samples | 0.52, 0.03 | 0.52, 0.02 |
+| Base metrics matched | 0.82 | 0.82 |
+| Mean score error | 1.17 | 1.23 |
+| CWE-22, path traversal | 17 of 47 | 14 of 48 |
+| CWE-78, OS command injection | 4 of 11 | 4 of 10 |
+| CWE-79, cross-site scripting | 25 of 27 | 27 of 29 |
+| CWE-94, code injection | 10 of 19 | 10 of 19 |
+| Vector from the NVD's analysts | 46 of 78 (0.59) | 47 of 80 (0.59) |
+| Vector from GitHub, CISA's ADP or another CNA | 10 of 26 (0.38) | 8 of 26 (0.31) |
+| Level too high, too low | 27, 21 | 28, 23 |
+| Cost per CVE, mean time | US$0.018, 163 s | US$0.0042, 63 s |
+
+Neither model reaches the target of 0.7 on the second set (F4, test 4), and neither interval reaches it. Always answering medium would agree on 0.46. The test half and the second set measure the same setup, and over both, deepseek-flash agrees on 88 of 157 CVEs (0.56, 95% CI 0.48 to 0.64) and gpt-6-luna on 87 of 159 (0.55, 0.47 to 0.62).
+
+The second set is harder than the test half, 0.54 and 0.52 against 0.60, and the split by who published the vector shows where from. It was not planned before the run, so it explains the result but is not another measure of the target. Against the NVD's own analysts, both models agree on 0.59, about as on the test half (0.60), where all vectors are the NVD's. Against the 26 vectors from GitHub, CISA's ADP and other CNAs, they agree on 0.38 and 0.31. Command injection, 12 and 9 of 13 on CWE-Bench-Java with the same setup, falls to 4 of 11 and 4 of 10 because 7 of its 11 vectors come from these sources, which the models get right once each: CISA's ADP, for example, scores two command injections C:L/I:L/A:L, medium, where both models answer C:H/I:H/A:H. Cross-site scripting scored by the NVD is right every time, 23 of 23 and 25 of 25, and path traversal stays low whatever the source, 12 and 11 of the 37 that the NVD scored.
+
+The published levels are no fixed answer here either. 30 of the 108 NVD records have a second CVSS 3.x vector beside the NVD's own, and the two levels agree for 22 of them (0.73). With CWE-Bench-Java's 36 of 52, two published scores of the same CVE agree 58 times in 82 (0.71, 95% CI 0.60 to 0.79), so the target asks the models to agree with the NVD about as often as two analysts agree with each other.
+
+A fixed level for each CWE does about as well as the models. This was looked at after the run, when both held-out sets were used. Taking the most common published level of each CWE in CWE-Bench-Java, high for path traversal and command injection, medium for cross-site scripting and critical for code injection, agrees on 57 of the 108 CVEs of the second set (0.53, 95% CI 0.43 to 0.62), against the models' 0.54 and 0.52. Taken from the dev half the same way, it agrees on 29 of the 53 CVEs of the test half (0.55), 3 fewer than the models. So on these CVEs, the level that the score step picks from the code adds little to what the CVE's CWE already says. Recalibrating the models' answers doesn't reach 0.7 either: over all 218 CVEs, with each CVE left out in turn, mapping a model's CWE and level to the most common published level for that pair gives 0.62 for deepseek-flash and 0.52 for gpt-6-luna.
+
+Two pairs of CVEs share one fix and so one item: CVE-2024-42468 and CVE-2024-42469 in openHAB, and CVE-2018-1270 and CVE-2018-1275 in Spring. The second CVE of each pair got the first's answers from the run's cache, and one prediction can match only one of the openHAB pair's levels, high and critical. The 6 CVEs without a prediction are all the check's: deepseek-flash's answer was cut at the token limit twice and twice had a tool call that the parser couldn't read, and gpt-6-luna's answer was empty twice. 19 of deepseek-flash's score answers were cut at the token limit too, which leaves the vote fewer samples, but every CVE with a verdict got a vector. deepseek-flash wrote a CVE's own ID once, calling the code of CVE-2019-0221 "the known SSI printenv XSS" in a check answer, and in another check it guessed two IDs for a Jenkins plug-in advisory from memory, both wrong. gpt-6-luna named none.
+
+Still to do for F4, test 4: the target is not met on either held-out set, and both sets are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
 
 ## Neutral copies
 
