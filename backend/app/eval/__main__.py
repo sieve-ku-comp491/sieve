@@ -2,14 +2,17 @@
 
 import argparse
 import contextlib
+import csv
 import json
 import os
 import random
 import sys
+from collections import Counter
 from decimal import Decimal
 from pathlib import Path
 
 from app.eval import (
+    advisories,
     cve_severity,
     defectdojo,
     duplicates,
@@ -47,6 +50,16 @@ def main(argv: list[str] | None = None) -> int:
 
     cves = commands.add_parser("cves", help="look up the NVD vector of each CWE-Bench-Java CVE")
     cves.add_argument("--out", type=Path, default=nvd.CVES_FILE)
+
+    picked = commands.add_parser(
+        "advisory-cves", help="pick a second set of CVEs from GitHub's reviewed advisories"
+    )
+    picked.add_argument("--out", type=Path, default=advisories.OUT_DIR)
+    picked.add_argument(
+        "--cache",
+        type=Path,
+        help="GitHub's and the NVD's answers, default eval-data/advisory-cves",
+    )
 
     rate = commands.add_parser("severity", help="score each CVE's vulnerable code with the triage")
     rate.add_argument("--model", action="append", required=True, help="a model, repeatable")
@@ -269,6 +282,33 @@ def run_cves(args: argparse.Namespace) -> int:
     rows = nvd.cwe_bench_java_cves(root, case_ids)
     nvd.write_cves(rows, args.out)
     print(f"{len(rows)} CVEs, {sum(1 for r in rows if r.cvss_vector)} with a vector, in {args.out}")
+    return 0
+
+
+def run_advisory_cves(args: argparse.Namespace) -> int:
+    (source,) = _sources(["cwe-bench-java"])
+    if _not_fetched([source]):
+        return 1
+    root = sources.checkout_path(source)
+    with (root / "data/project_info.csv").open(encoding="utf-8", newline="") as handle:
+        bench = {row["cve_id"] for row in csv.DictReader(handle)}
+    cache = advisories.Cache(args.cache or sources.data_dir() / "advisory-cves")
+    token = os.environ.get("GITHUB_TOKEN", "")
+    if not token:
+        print("no GITHUB_TOKEN: only the answers in the cache can be used", file=sys.stderr)
+    github = advisories.GitHub(token, cache)
+    lookup = advisories.nvd_lookup(cache, os.environ.get("NVD_API_KEY"))
+    try:
+        selection = advisories.select(github, lookup, bench, advisories.checked_on(cache))
+    except (advisories.GitHubError, nvd.NvdError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    advisories.write(selection, args.out)
+    counts = Counter(row.cwe for row in selection.cves)
+    print(
+        f"{len(selection.cves)} CVEs ({', '.join(f'{counts[c]} {c}' for c in advisories.QUOTA)}) "
+        f"and {len(selection.locations)} locations in {args.out}"
+    )
     return 0
 
 
@@ -680,6 +720,7 @@ COMMANDS = {
     "defectdojo": run_defectdojo,
     "draw": run_draw,
     "cves": run_cves,
+    "advisory-cves": run_advisory_cves,
     "severity": run_severity,
     "metrics": run_metrics,
     "pilot": run_pilot,
