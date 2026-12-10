@@ -185,17 +185,17 @@ sequenceDiagram
     RS->>API: approve the report text
     API->>RP: approve this version
     RP->>DB: save the approval of the current version
-    RS->>API: export the report as Markdown
+    RS->>API: export the report in a format
     API->>RP: export the report
     RP->>DB: read the review of every finding in the report and the approval of the text
     break a finding is not approved, or the text is not approved
       RP-->>API: NotApproved
       API-->>RS: error, nothing is exported
     end
-    RP->>RP: render the report with MarkdownFormat
-    RP->>DB: set the status to exported, and save the exported text version, the review of each finding, the path and exported_at
-    RP-->>API: Markdown file
-    API-->>RS: Markdown file
+    RP->>RP: render the report with the format
+    RP->>DB: save the export of this format with the text version, the path and exported_at, set the status to exported if it is the first one, and save the review of each finding
+    RP-->>API: the file
+    API-->>RS: the file
   end
 ```
 
@@ -208,4 +208,4 @@ Notes on the steps:
 - The report preview reads `GET /findings/{id}/report` every 3 seconds while the draft job is queued or running, and stops when it ends. It sends the `version` on screen with each edit and approval, so a version saved meanwhile by another page gets a 409 and the preview reads the report again.
 - The `NotApproved` check at export is a second guard. In normal use it passes, because the export button stays disabled until the finding and the text are approved and `refusals` is empty, but it also stops a direct call to the API for a finding or a text that was never approved.
 - At export Sieve also saves which version of the text was exported and the review that approved each finding, so every exported report links to the approvals behind it (requirement F5).
-- The report is exported as one Markdown file in the layout from docs/interfaces.md. The HackerOne and Bugcrowd formats are stretch goals and are not shown.
+- The report is exported as one file per format, Markdown in the layout from docs/interfaces.md, or the HackerOne or Bugcrowd layout of the same section. Each format is exported once, passes the same checks, and the report can go out in all three. The first export locks the text and the findings.
