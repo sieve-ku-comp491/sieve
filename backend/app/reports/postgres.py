@@ -28,7 +28,7 @@ from app.reports.models import (
     StaleVersion,
     UnknownReport,
 )
-from app.reports.store import StoredReport
+from app.reports.store import StoredExport, StoredReport
 
 TEXT_COLUMNS = """version, source, llm_call_id, author, title, summary, impact, steps_to_reproduce,
     fix, "references", cvss_v4_vector, cvss_v4_score, cvss_v4_level, locations, approved_by,
@@ -243,6 +243,21 @@ class PostgresReportStore:
                     (report_id,),
                 )
             )
+            exports = tuple(
+                StoredExport(
+                    format=r["format"],
+                    path=r["export_path"],
+                    exported_by=r["exported_by"],
+                    exported_at=r["exported_at"],
+                    text_version=r["version"],
+                )
+                for r in conn.execute(
+                    """SELECT e.format, e.export_path, e.exported_by, e.exported_at, t.version
+                       FROM report_exports e JOIN report_texts t ON t.id = e.exported_text_id
+                       WHERE e.report_id = %s ORDER BY e.exported_at, e.format""",
+                    (report_id,),
+                )
+            )
         return StoredReport(
             report_id=report_id,
             finding_ids=finding_ids,
@@ -252,6 +267,7 @@ class PostgresReportStore:
             export_path=row["export_path"],
             exported_by=row["exported_by"],
             format=row["format"],
+            exports=exports,
         )
 
     def current_text(self, report_id: str) -> ReportText:
@@ -325,12 +341,14 @@ class PostgresReportStore:
 
     # Export -----------------------------------------------------------------------------------
 
-    def export_refusals(self, report_id: str) -> list[str]:
+    def export_refusals(self, report_id: str, format: str = "markdown") -> list[str]:
         with self._connect() as conn:
             self._report_row(conn, report_id)
             return [
                 row["reason"]
-                for row in conn.execute("SELECT reason FROM export_refusals(%s)", (report_id,))
+                for row in conn.execute(
+                    "SELECT reason FROM export_refusals(%s, %s)", (report_id, format)
+                )
             ]
 
     def mark_exported(
@@ -364,7 +382,9 @@ class PostgresReportStore:
             )
             reasons = [
                 r["reason"]
-                for r in conn.execute("SELECT reason FROM export_refusals(%s)", (report_id,))
+                for r in conn.execute(
+                    "SELECT reason FROM export_refusals(%s, %s)", (report_id, format)
+                )
             ]
             if reasons:
                 raise NotApproved(reasons)
@@ -400,13 +420,24 @@ class PostgresReportStore:
                    DO UPDATE SET review_id = excluded.review_id""",
                 [(report_id, m["finding_id"], m["counting_review_id"]) for m in members],
             )
+            text_id = conn.execute(
+                "SELECT id FROM report_texts WHERE report_id = %s AND version = %s",
+                (report_id, version),
+            ).fetchone()["id"]
+            if row["status"] == "draft":
+                # The first export makes the report exported, which locks its text.
+                conn.execute(
+                    """UPDATE reports SET status = 'exported', exported_at = %s,
+                              export_path = %s, exported_by = %s, format = %s,
+                              exported_text_id = %s
+                       WHERE id = %s""",
+                    (at, path, exported_by, format, text_id, report_id),
+                )
             conn.execute(
-                """UPDATE reports SET status = 'exported', exported_at = %s, export_path = %s,
-                          exported_by = %s, format = %s,
-                          exported_text_id = (SELECT id FROM report_texts
-                                              WHERE report_id = %s AND version = %s)
-                   WHERE id = %s""",
-                (at, path, exported_by, format, report_id, version, report_id),
+                """INSERT INTO report_exports
+                       (report_id, format, exported_text_id, export_path, exported_by, exported_at)
+                   VALUES (%s, %s, %s, %s, %s, %s)""",
+                (report_id, format, text_id, path, exported_by, at),
             )
 
     # Helpers ----------------------------------------------------------------------------------
@@ -432,10 +463,10 @@ class PostgresReportStore:
 
     def _approved_members(self, conn: psycopg.Connection, report: dict) -> list[dict]:
         """The findings of the report's item whose latest review approves them, with that
-        review."""
+        review. A finding of a report exported in another format is reported, and counts."""
         return conn.execute(
             """SELECT finding_id::text, counting_review_id::text FROM finding_states
-               WHERE state = 'approved'
+               WHERE state IN ('approved', 'reported')
                  AND ((%(group)s::uuid IS NOT NULL AND group_id = %(group)s::uuid)
                       OR finding_id = %(finding)s::uuid)""",
             {"group": report["group_id"], "finding": report["finding_id"]},

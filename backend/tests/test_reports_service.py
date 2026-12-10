@@ -18,6 +18,7 @@ from app.reports import (
     FindingContext,
     InMemoryReportStore,
     Location,
+    MarkdownFormat,
     NotApproved,
     ReportDraftError,
     ReportExported,
@@ -666,6 +667,65 @@ def test_a_second_format_needs_no_change_to_the_service(tmp_path):
     )
     assert (tmp_path / "exports" / f"{report_id}.txt").exists()
     assert store.get_report(report_id).format == "plain"
+
+
+class Plain:
+    name = "plain"
+    file_extension = ".txt"
+
+    def render(self, report):
+        return f"{report.title}\n"
+
+
+def test_a_report_is_exported_once_per_format(tmp_path):
+    service, store, provider, _ = make_service(
+        tmp_path, replies=[reply()], formats={"markdown": MarkdownFormat(), "plain": Plain()}
+    )
+    report_id = service.draft(FINDING).report_id
+    service.approve_text(report_id, 1, "ayse")
+    service.export(report_id, exported_by="ayse")
+    assert service.export_check(report_id, "plain") == []
+
+    service.export(report_id, exported_by="deniz", format="plain")
+
+    exports = tmp_path / "exports"
+    assert (exports / f"{report_id}.md").exists()
+    assert (exports / f"{report_id}.txt").read_text() == "SQL injection in the login form\n"
+    stored = store.get_report(report_id)
+    assert [(done.format, done.exported_by) for done in stored.exports] == [
+        ("markdown", "ayse"),
+        ("plain", "deniz"),
+    ]
+    assert stored.format == "markdown" and stored.exported_by == "ayse"
+    assert len(provider.requests) == 1
+
+
+def test_a_format_that_was_exported_is_refused_again_and_the_other_one_is_not(tmp_path):
+    service, store, *_ = make_service(
+        tmp_path, replies=[reply()], formats={"markdown": MarkdownFormat(), "plain": Plain()}
+    )
+    report_id = service.draft(FINDING).report_id
+    service.approve_text(report_id, 1, "ayse")
+    service.export(report_id, exported_by="ayse", format="plain")
+
+    with pytest.raises(NotApproved, match="already exported as plain"):
+        service.export(report_id, exported_by="ayse", format="plain")
+    assert service.export_check(report_id) == []
+    assert [done.format for done in store.get_report(report_id).exports] == ["plain"]
+
+
+def test_a_second_format_is_refused_when_the_finding_is_rejected_after_the_first(tmp_path):
+    service, store, *_ = make_service(
+        tmp_path, replies=[reply()], formats={"markdown": MarkdownFormat(), "plain": Plain()}
+    )
+    report_id = service.draft(FINDING).report_id
+    service.approve_text(report_id, 1, "ayse")
+    service.export(report_id, exported_by="ayse")
+    store.set_state("finding-1", "rejected")
+
+    with pytest.raises(NotApproved):
+        service.export(report_id, exported_by="ayse", format="plain")
+    assert not (tmp_path / "exports" / f"{report_id}.txt").exists()
 
 
 def test_the_data_block_of_the_prompt_is_the_one_the_client_makes(tmp_path):
