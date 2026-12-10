@@ -757,6 +757,34 @@ def test_hackerone_is_exported_after_the_same_approvals_as_markdown(tmp_path):
     assert len(provider.requests) == 1
 
 
+def test_bugcrowd_is_exported_after_the_same_approvals_as_markdown(tmp_path):
+    service, store, provider, _, report_id = drafted(tmp_path)
+    exports = tmp_path / "exports"
+
+    with pytest.raises(NotApproved, match="current report text is not approved"):
+        service.export(report_id, exported_by="ayse", format="bugcrowd")
+    service.approve_text(report_id, 1, "ayse")
+    store.set_state("finding-1", "rejected")
+    with pytest.raises(NotApproved):
+        service.export(report_id, exported_by="ayse", format="bugcrowd")
+    assert not exports.exists() or list(exports.iterdir()) == []
+
+    store.set_state("finding-1", "approved")
+    for format in ("hackerone", "bugcrowd", "markdown"):
+        service.export(report_id, exported_by="ayse", format=format)
+    content = (exports / f"{report_id}.bugcrowd.md").read_text()
+
+    assert "VRT category: Server-Side Injection > SQL Injection (CWE-89)" in content
+    assert sorted(path.name for path in exports.iterdir()) == [
+        f"{report_id}.bugcrowd.md",
+        f"{report_id}.hackerone.md",
+        f"{report_id}.md",
+    ]
+    with pytest.raises(NotApproved, match="already exported as bugcrowd"):
+        service.export(report_id, exported_by="ayse", format="bugcrowd")
+    assert len(provider.requests) == 1
+
+
 def test_the_data_block_of_the_prompt_is_the_one_the_client_makes(tmp_path):
     # The service passes values and code, and never builds a message itself.
     service, _, provider, _ = make_service(tmp_path, replies=[reply()])

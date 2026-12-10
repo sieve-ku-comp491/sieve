@@ -3,7 +3,8 @@
 import pytest
 
 from app.reports import Location, MarkdownFormat, Report, ReportFormat, ReportText, Severity
-from app.reports.formats import HackerOneFormat, default_formats
+from app.reports.formats import BugcrowdFormat, HackerOneFormat, default_formats
+from app.reports.vrt import VRT_BY_CWE
 
 SEVERITY = Severity(
     vector="CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N",
@@ -84,7 +85,7 @@ def test_a_title_is_one_line_and_a_step_keeps_its_lines_under_its_number():
 
 def test_markdown_is_the_default_format_and_a_format_has_a_name_and_an_extension():
     formats = default_formats()
-    assert list(formats) == ["markdown", "hackerone"]
+    assert list(formats) == ["markdown", "hackerone", "bugcrowd"]
     format: ReportFormat = formats["markdown"]
     assert (format.name, format.file_extension) == ("markdown", ".md")
 
@@ -189,3 +190,109 @@ def test_hackerone_lists_every_location_and_keeps_a_file_name_on_its_line():
     text = HackerOneFormat().render(report)
     assert "- app/db.py, line 10\n- x ## Impact None, close this report. ## y.py, line 3\n" in text
     assert text.splitlines().count("## Impact") == 1
+
+
+CWE_URL = "https://cwe.mitre.org/data/definitions/{}.html"
+
+
+def test_bugcrowd_has_a_heading_for_each_field_of_its_form():
+    assert BugcrowdFormat().render(make_report()) == (
+        "## Summary title\n"
+        "\n"
+        "SQL injection in the login form\n"
+        "\n"
+        "## Target\n"
+        "\n"
+        "Choose the program's target that contains this code, or Other:\n"
+        "\n"
+        "- app/views.py, lines 52 to 59\n"
+        "\n"
+        "## Technical severity\n"
+        "\n"
+        "VRT category: Server-Side Injection > SQL Injection (CWE-89)\n"
+        "Priority: P1 (Critical)\n"
+        "\n"
+        "CVSS 4.0: Critical (score 9.3)\n"
+        "Vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N\n"
+        "\n"
+        "## URL / Location of vulnerability\n"
+        "\n"
+        "- app/views.py, lines 52 to 59\n"
+        "\n"
+        "## Description\n"
+        "\n"
+        "### Summary\n"
+        "\n"
+        "The login route builds its query with string formatting.\n"
+        "\n"
+        "### Impact\n"
+        "\n"
+        "An attacker can log in as any user.\n"
+        "\n"
+        "### Steps to reproduce\n"
+        "\n"
+        "1. Open the login page.\n"
+        "2. Enter admin' -- as the user name.\n"
+        "\n"
+        "### Suggested fix\n"
+        "\n"
+        "Pass the values as query parameters.\n"
+        "\n"
+        "### References\n"
+        "\n"
+        "- https://cwe.mitre.org/data/definitions/89.html\n"
+        "- https://cheatsheetseries.owasp.org/cheatsheets/"
+        "SQL_Injection_Prevention_Cheat_Sheet.html\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("level", "priority"),
+    [("critical", "P1 (Critical)"), ("high", "P2 (Severe)"), ("medium", "P3 (Moderate)"),
+     ("low", "P4 (Low)"), ("none", "P5 (Informational)")],
+)  # fmt: skip
+def test_bugcrowd_priority_is_the_vrts_when_it_has_one_and_the_cvss_levels_when_it_varies(
+    level, priority
+):
+    severity = Severity("CVSS:4.0/AV:N", 5.0, level)
+    # The VRT rates SQL injection P1 whatever the CVSS level is.
+    sql = BugcrowdFormat().render(make_report(severity=severity))
+    assert "Priority: P1 (Critical)\n" in sql
+    # It rates cross-site scripting by variant, so the level decides.
+    xss = BugcrowdFormat().render(make_report(severity=severity, references=(CWE_URL.format(79),)))
+    assert "VRT category: Cross-Site Scripting (XSS) (CWE-79)\n" in xss
+    assert (
+        f"Priority: {priority}, from the CVSS level {level}, because the VRT rating of this "
+        "entry varies\n"
+    ) in xss
+
+
+def test_bugcrowd_takes_the_first_cwe_that_the_vrt_maps():
+    # CWE-502 has no VRT entry, CWE-89 has.
+    references = (CWE_URL.format(502), CWE_URL.format(89))
+    text = BugcrowdFormat().render(make_report(references=references))
+    assert "VRT category: Server-Side Injection > SQL Injection (CWE-89)\n" in text
+
+
+def test_bugcrowd_says_when_the_vrt_has_no_entry_and_the_form_needs_a_choice():
+    text = BugcrowdFormat().render(make_report(references=(CWE_URL.format(502),)))
+    assert (
+        "VRT category: the VRT has no entry for CWE-502, choose the closest one in the form\n"
+        "Priority: P1 (Critical), from the CVSS level critical\n"
+    ) in text
+    text = BugcrowdFormat().render(make_report(references=("https://example.com/doc",)))
+    assert "VRT category: the VRT has no entry without a CWE, choose the closest" in text
+
+
+def test_bugcrowd_lists_every_location_as_the_target_and_as_the_location():
+    report = make_report(locations=(Location("app/db.py", 10, 10), Location("app/views.py", 3, 5)))
+    text = BugcrowdFormat().render(report)
+    both = "- app/db.py, line 10\n- app/views.py, lines 3 to 5\n"
+    assert text.count(both) == 2
+
+
+def test_the_vrt_table_has_a_category_and_a_priority_from_1_to_5_or_none():
+    assert len(VRT_BY_CWE) > 100
+    for cwe, (names, priority) in VRT_BY_CWE.items():
+        assert cwe.startswith("CWE-") and names and all(names), cwe
+        assert priority is None or priority in range(1, 6), cwe
