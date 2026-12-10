@@ -42,7 +42,7 @@ const COVERED = [
   /^current report text is not approved$/,
   /^finding \S+ is \w+, not decided$/,
   /^no approved finding in the report$/,
-  /^report is already exported$/,
+  /^report is already exported( as \w+)?$/,
 ]
 
 function isActive(job) {
