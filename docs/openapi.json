@@ -984,7 +984,7 @@
           "reports"
         ],
         "summary": "Export Report",
-        "description": "Writes the report as Markdown to the exports folder and returns it. Refused with 409,\nand no file is written, unless every finding is decided with an approval and the current\ntext is approved (requirement F5).",
+        "description": "Writes the report in the chosen format to the exports folder and returns it. A report is\nexported once per format. Refused with 409, and no file is written, unless every finding\nis decided with an approval and the current text is approved (requirement F5). An unknown\nformat is 422.",
         "operationId": "export_report_reports__report_id__export_post",
         "parameters": [
           {
@@ -1522,6 +1522,12 @@
             "maxLength": 200,
             "minLength": 1,
             "title": "Exported By"
+          },
+          "format": {
+            "type": "string",
+            "title": "Format",
+            "description": "the report format: markdown, hackerone or bugcrowd. A report is exported once per format.",
+            "default": "markdown"
           }
         },
         "additionalProperties": false,
@@ -1531,12 +1537,51 @@
         ],
         "title": "ExportIn"
       },
+      "ExportOut": {
+        "properties": {
+          "format": {
+            "type": "string",
+            "title": "Format"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path",
+            "description": "the file in the API's exports folder"
+          },
+          "exported_by": {
+            "type": "string",
+            "title": "Exported By"
+          },
+          "exported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Exported At"
+          },
+          "text_version": {
+            "type": "integer",
+            "title": "Text Version"
+          }
+        },
+        "type": "object",
+        "required": [
+          "format",
+          "path",
+          "exported_by",
+          "exported_at",
+          "text_version"
+        ],
+        "title": "ExportOut"
+      },
       "Exported": {
         "properties": {
           "report_id": {
             "type": "string",
             "format": "uuid",
             "title": "Report Id"
+          },
+          "format": {
+            "type": "string",
+            "title": "Format"
           },
           "path": {
             "type": "string",
@@ -1545,12 +1590,14 @@
           },
           "markdown": {
             "type": "string",
-            "title": "Markdown"
+            "title": "Markdown",
+            "description": "the text of the file, which every format writes as Markdown"
           }
         },
         "type": "object",
         "required": [
           "report_id",
+          "format",
           "path",
           "markdown"
         ],
@@ -2798,7 +2845,8 @@
                 "type": "null"
               }
             ],
-            "title": "Exported At"
+            "title": "Exported At",
+            "description": "when the first export happened"
           },
           "exported_by": {
             "anyOf": [
@@ -2821,6 +2869,14 @@
               }
             ],
             "title": "Export Path"
+          },
+          "exports": {
+            "items": {
+              "$ref": "#/components/schemas/ExportOut"
+            },
+            "type": "array",
+            "title": "Exports",
+            "description": "the files the report was exported as, one per format, oldest first"
           },
           "text": {
             "$ref": "#/components/schemas/ReportTextOut",
@@ -2866,6 +2922,7 @@
           "exported_at",
           "exported_by",
           "export_path",
+          "exports",
           "text",
           "versions",
           "markdown",
