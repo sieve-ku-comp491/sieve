@@ -728,6 +728,35 @@ def test_a_second_format_is_refused_when_the_finding_is_rejected_after_the_first
     assert not (tmp_path / "exports" / f"{report_id}.txt").exists()
 
 
+def test_hackerone_is_exported_after_the_same_approvals_as_markdown(tmp_path):
+    service, store, provider, _, report_id = drafted(tmp_path)
+    exports = tmp_path / "exports"
+
+    # F5, test 2: the text isn't approved, so neither format is written.
+    with pytest.raises(NotApproved, match="current report text is not approved"):
+        service.export(report_id, exported_by="ayse", format="hackerone")
+
+    service.approve_text(report_id, 1, "ayse")
+    # F5, test 1: the finding was rejected after the text was approved.
+    store.set_state("finding-1", "rejected")
+    with pytest.raises(NotApproved):
+        service.export(report_id, exported_by="ayse", format="hackerone")
+    assert not exports.exists() or list(exports.iterdir()) == []
+
+    store.set_state("finding-1", "approved")
+    content = service.export(report_id, exported_by="ayse", format="hackerone")
+    service.export(report_id, exported_by="ayse")
+
+    assert content.startswith("## Title\n\nSQL injection in the login form\n")
+    assert (exports / f"{report_id}.hackerone.md").read_text() == content
+    assert (exports / f"{report_id}.md").read_text().startswith("# SQL injection")
+    assert [done.format for done in store.get_report(report_id).exports] == [
+        "hackerone",
+        "markdown",
+    ]
+    assert len(provider.requests) == 1
+
+
 def test_the_data_block_of_the_prompt_is_the_one_the_client_makes(tmp_path):
     # The service passes values and code, and never builds a message itself.
     service, _, provider, _ = make_service(tmp_path, replies=[reply()])

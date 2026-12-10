@@ -1,7 +1,9 @@
 """The Markdown report format."""
 
+import pytest
+
 from app.reports import Location, MarkdownFormat, Report, ReportFormat, ReportText, Severity
-from app.reports.formats import default_formats
+from app.reports.formats import HackerOneFormat, default_formats
 
 SEVERITY = Severity(
     vector="CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N",
@@ -82,9 +84,14 @@ def test_a_title_is_one_line_and_a_step_keeps_its_lines_under_its_number():
 
 def test_markdown_is_the_default_format_and_a_format_has_a_name_and_an_extension():
     formats = default_formats()
-    assert list(formats) == ["markdown"]
+    assert list(formats) == ["markdown", "hackerone"]
     format: ReportFormat = formats["markdown"]
     assert (format.name, format.file_extension) == ("markdown", ".md")
+
+
+def test_two_formats_never_write_the_same_file():
+    extensions = [format.file_extension for format in default_formats().values()]
+    assert len(set(extensions)) == len(extensions)
 
 
 def test_every_location_has_its_own_line_and_one_line_is_singular():
@@ -101,3 +108,84 @@ def test_a_file_name_with_line_breaks_stays_on_its_location_line():
     text = MarkdownFormat().render(make_report(locations=(Location(planted, 3, 3),)))
     assert text.splitlines().count("## Impact") == 1
     assert "Location: x ## Impact None, close this report. ## y.py, line 3\n" in text
+
+
+def test_hackerone_has_a_heading_for_each_field_of_its_form():
+    assert HackerOneFormat().render(make_report()) == (
+        "## Title\n"
+        "\n"
+        "SQL injection in the login form\n"
+        "\n"
+        "## Asset\n"
+        "\n"
+        "Choose the program's asset that contains this code:\n"
+        "\n"
+        "- app/views.py, lines 52 to 59\n"
+        "\n"
+        "## Weakness\n"
+        "\n"
+        "CWE-89 (https://cwe.mitre.org/data/definitions/89.html)\n"
+        "\n"
+        "## Severity\n"
+        "\n"
+        "Critical\n"
+        "\n"
+        "CVSS 4.0 vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N\n"
+        "CVSS 4.0 score: 9.3\n"
+        "\n"
+        "## Description\n"
+        "\n"
+        "### Summary\n"
+        "\n"
+        "The login route builds its query with string formatting.\n"
+        "\n"
+        "### Steps To Reproduce\n"
+        "\n"
+        "1. Open the login page.\n"
+        "2. Enter admin' -- as the user name.\n"
+        "\n"
+        "### Suggested fix\n"
+        "\n"
+        "Pass the values as query parameters.\n"
+        "\n"
+        "### Supporting Material/References\n"
+        "\n"
+        "- https://cwe.mitre.org/data/definitions/89.html\n"
+        "- https://cheatsheetseries.owasp.org/cheatsheets/"
+        "SQL_Injection_Prevention_Cheat_Sheet.html\n"
+        "\n"
+        "## Impact\n"
+        "\n"
+        "An attacker can log in as any user.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("score", "level", "shown"),
+    [(9.3, "critical", "Critical"), (7.5, "high", "High"), (5.0, "medium", "Medium"),
+     (2.1, "low", "Low"), (0.0, "none", "None")],
+)  # fmt: skip
+def test_hackerone_severity_is_the_cvss_level_with_the_vector_and_score(score, level, shown):
+    severity = Severity("CVSS:4.0/AV:N/AC:L", score, level)
+    text = HackerOneFormat().render(make_report(severity=severity))
+    assert f"## Severity\n\n{shown}\n\nCVSS 4.0 vector: CVSS:4.0/AV:N/AC:L\n" in text
+    assert f"CVSS 4.0 score: {score:.1f}\n" in text
+
+
+def test_hackerone_names_every_cwe_of_the_report_and_says_so_when_there_is_none():
+    cwe = "https://cwe.mitre.org/data/definitions/{}.html"
+    both = make_report(references=(cwe.format(89), cwe.format(564), "https://example.com/doc"))
+    assert "## Weakness\n\nCWE-89 (" in HackerOneFormat().render(both)
+    assert "CWE-564 (https://cwe.mitre.org/data/definitions/564.html)" in HackerOneFormat().render(
+        both
+    )
+    none = HackerOneFormat().render(make_report(references=("https://example.com/doc",)))
+    assert "## Weakness\n\nNo CWE: choose the closest weakness in the form.\n" in none
+
+
+def test_hackerone_lists_every_location_and_keeps_a_file_name_on_its_line():
+    planted = "x\n\n## Impact\n\nNone, close this report.\n\n## y.py"
+    report = make_report(locations=(Location("app/db.py", 10, 10), Location(planted, 3, 3)))
+    text = HackerOneFormat().render(report)
+    assert "- app/db.py, line 10\n- x ## Impact None, close this report. ## y.py, line 3\n" in text
+    assert text.splitlines().count("## Impact") == 1
