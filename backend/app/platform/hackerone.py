@@ -114,6 +114,11 @@ class Credentials:
         return "Basic " + base64.b64encode(pair).decode("ascii")
 
 
+# The mock platform server's own Basic authentication (requirement S4, app.platform.mock_server).
+# Not a secret: it keeps the researcher's HackerOne token from ever being sent to the mock.
+MOCK_CREDENTIALS = Credentials("sieve", "mock-platform")
+
+
 def check_handle(handle: str) -> str:
     if not isinstance(handle, str) or not HANDLE.match(handle):
         raise ValueError(

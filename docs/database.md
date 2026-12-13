@@ -39,6 +39,8 @@ erDiagram
   findings ||--o{ report_findings : "covered by"
   reviews |o--o{ report_findings : "approved"
   program_scopes ||--o{ program_assets : "lists"
+  reports ||--o{ submissions : "submitted in"
+  program_scopes ||--o{ submissions : "received"
 
   scans {
     uuid id PK
@@ -276,6 +278,16 @@ erDiagram
     bool eligible_for_bounty
     text max_severity
     text instruction
+  }
+  submissions {
+    uuid id PK
+    uuid report_id FK
+    uuid scope_id FK
+    text asset_remote_id
+    text platform_url
+    text remote_id
+    text submitted_by
+    timestamptz submitted_at
   }
   jobs {
     uuid id PK
@@ -685,7 +697,7 @@ The findings a report covers. For a group, these are the members whose latest re
 
 ## Platform side (stretch)
 
-The scope of a bug bounty program, imported through the HackerOne Hacker API for requirement S3 (T5.3, #132). docs/platform.md describes the import and the scope check. The researcher's API token is not stored anywhere in the database.
+The scope of a bug bounty program, imported through the HackerOne Hacker API for requirement S3 (T5.3, #132), and the reports submitted to the mock platform server for S4 (T5.4, #133). docs/platform.md describes the import, the scope check and the submission. The researcher's API token is not stored anywhere in the database.
 
 ### program_scopes
 
@@ -712,6 +724,21 @@ The program's structured scope as the API listed it at the last import: the asse
 | `eligible_for_bounty` | boolean | no | |
 | `max_severity` | text | yes | the highest severity the program accepts for it |
 | `instruction` | text | yes | the program's note on the asset |
+
+### submissions
+
+One row per report submitted to a program on the mock platform server. Sieve submits only to the mock server (requirement S4), and a report goes to each program once: `(report_id, scope_id)` is unique.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key |
+| `report_id` | uuid | no | the exported report, references `reports` |
+| `scope_id` | uuid | no | the program it went to, references `program_scopes` |
+| `asset_remote_id` | text | no | the in-scope asset the report is on, by its ID on the platform, sent as `structured_scope_id` |
+| `platform_url` | text | no | the mock server's address it went to |
+| `remote_id` | text | no | the report's ID on the mock server |
+| `submitted_by` | text | no | who submitted it |
+| `submitted_at` | timestamptz | no | |
 
 ### Times
 

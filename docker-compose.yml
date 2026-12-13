@@ -101,6 +101,22 @@ services:
       - sieve-build
       - egress
 
+  # The mock platform server of the stretch goal S4 (docs/platform.md): it stands in for a bug
+  # bounty platform, so a submission never reaches a real program. Started only with the
+  # stretch profile. It is only on the internal backend network, where the worker reaches it as
+  # http://mock-platform:8090/v1, and it publishes no port.
+  mock-platform:
+    build: ./backend
+    command: ["python", "-m", "app.platform.mock_server", "--host", "0.0.0.0", "--port", "8090"]
+    profiles: ["stretch"]
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
 networks:
   frontend:
   # No outside access: the database can't be reached from outside the project.
