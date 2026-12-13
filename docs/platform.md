@@ -22,20 +22,26 @@ A handle is a program's handle as HackerOne writes it in the program's URL, such
 
 ## The scope check
 
-Sieve reports on source code, so a report's asset is the repository of the scan its findings come from. The check allows a report on a program only when the program's imported scope has a `SOURCE_CODE` asset that is eligible for submission and names that repository:
+Sieve reports on source code, so a report's asset is the repository of the scan its findings come from. The two sides of the check are matched differently, so that a doubt always ends in a refusal.
 
-- by its URL, compared as the scope file compares URLs (F2): `https://github.com/example-org/shop`, `github.com/example-org/shop` and `https://GitHub.com/example-org/shop.git` are the same repository, or
+The program allows a report on the repository only when its imported scope has a `SOURCE_CODE` asset that is eligible for submission and names that repository strictly:
+
+- by its URL, compared as the scope file compares URLs (F2), with the owner and the name in lowercase as GitHub compares them: `https://github.com/example-org/shop`, `github.com/Example-Org/Shop` and `https://GitHub.com/example-org/shop.git` are the same repository, or
 - by a wildcard for its owner, `https://github.com/example-org/*`, which covers each repository directly under `example-org`.
 
-An asset the program lists as out of scope wins over a wildcard. Assets of other types, such as `URL` or `WILDCARD` for a running web application, never allow a repository. A refusal names the repository and the program, and the out-of-scope asset when there is one:
+Assets of other types, such as `URL` or `WILDCARD` for a running web application, never allow a repository.
+
+An asset the program lists as out of scope excludes the repository loosely, and wins over an in-scope wildcard. Any asset type counts, the owner and the name are compared in lowercase, and the listing excludes the repository when it names its host and its path segments match the repository's as far as both go, with `*` read as a pattern. So with `https://github.com/acme/*` in scope, a report on `https://github.com/acme/legacy-app` is refused when the program lists as out of scope `https://github.com/acme/Legacy-App`, `github.com/acme/legacy-app` as a `URL` or `OTHER` asset, `https://github.com/acme/legacy-app/tree/main`, `https://github.com/acme/legacy-*` or the owner `https://github.com/acme`.
+
+A refusal names the repository and the program, and the out-of-scope asset when there is one:
 
     $ docker compose run --rm worker python -m app.platform check-report <report ID> --program example-org
     https://github.com/example-org/legacy-admin is listed as out of scope (asset 1005) in the scope of hackerone program example-org
 
 A report on a program whose scope hasn't been imported is refused too, with the command that imports it.
 
-The scope file (F2) still decides which repositories Sieve scans at all. The program's scope is checked on top of it, for reports addressed to that program.
+The scope file (F2) still decides which repositories Sieve scans at all. The program's scope is checked on top of it, for reports addressed to that program. Exporting a report doesn't check a program's scope, because an exported file is addressed to no program: `check-report` checks one by hand, and submission to the mock platform server (S4, #133) runs the same check before it sends anything.
 
 ## Tests
 
-`tests/test_platform_hackerone.py` and `tests/test_platform_scope.py` use saved Hacker API answers in `tests/platform_fixture/hackerone/`, so CI never calls HackerOne. The answers are two pages of a made-up program, `example-org`, in the fields of HackerOne's API reference, with eight assets: four in scope, among them a wildcard and a web application, and four out of scope. The scope check rejects every out-of-scope asset of the saved scope and every repository it doesn't list (S3), both on its own and for a report in the findings store.
+`tests/test_platform_hackerone.py` and `tests/test_platform_scope.py` use saved Hacker API answers in `tests/platform_fixture/hackerone/`, so CI never calls HackerOne. The answers are two pages of a made-up program, `example-org`, in the fields of HackerOne's API reference, with eight assets: four in scope, among them a wildcard and a web application, and four out of scope. The scope check rejects every out-of-scope asset of the saved scope and every repository it doesn't list (S3), both on its own and for a report in the findings store, and an out-of-scope listing in each of the forms above wins over an in-scope wildcard. An identifier, type or ID with a control character is refused at import, since the listing prints them.
