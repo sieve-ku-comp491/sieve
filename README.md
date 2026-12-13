@@ -44,6 +44,8 @@ Copy the example environment file and fill in the values:
 
 After each scan that ends as completed or partial, the worker queues a triage run of it with a budget of US$0.02 per finding. Leave `SIEVE_TRIAGE_MODELS` empty for the two models the pilot chose, `deepseek-flash` and then `gpt-6-luna`, which need `DEEPSEEK_API_KEY` and `OPENAI_API_KEY`. Set it to one model, or two separated by a comma, to use others, or to `off` to triage only with `python -m app.triage`. `SIEVE_TRIAGE_WORKERS` sets how many items a triage run triages at a time, 32 by default and at most 32.
 
+`HACKERONE_API_USERNAME` and `HACKERONE_API_TOKEN` are only for the stretch goal of importing a bug bounty program's scope from HackerOne, and can stay empty otherwise (docs/platform.md).
+
 Never commit `.env`.
 
 Build the plug-in images once, as plugins/README.md describes. Then start the back end, the worker and PostgreSQL with one command:
