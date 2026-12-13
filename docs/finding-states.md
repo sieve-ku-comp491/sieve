@@ -12,11 +12,11 @@ stateDiagram-v2
 
   [*] --> new : scan service stores it, from the SARIF adapter
 
-  new --> grouped : triage run finishes the group step
+  new --> grouped : triage run groups the scan
   new --> approved : deduplication hides it, the earlier review approves
   new --> rejected : deduplication hides it, the earlier review rejects
 
-  grouped --> triaged : triage agent saves the verdict and severity of its item
+  grouped --> triaged : triage run saves the verdict and severity of its item
 
   triaged --> approved : reviewer approves
   triaged --> rejected : reviewer rejects
@@ -41,12 +41,14 @@ stateDiagram-v2
 | State | Meaning | Set by |
 |---|---|---|
 | `new` | stored from a plug-in run's SARIF file, deduplication hasn't run on its scan yet | scan service, SARIF adapter |
-| `grouped` | deduplication has run. The finding is in a duplicate group, or it is a triage item on its own, because a finding without duplicates has no group. It has no verdict yet. | triage agent, group step |
-| `triaged` | its triage item has a verdict (true positive, false positive or unsure), reasoning, cited lines and a CVSS v4.0 severity. Waiting for the reviewer. | triage agent, check and score steps |
+| `grouped` | deduplication has run. The finding is in a duplicate group, or it is a triage item on its own, because a finding without duplicates has no group. It has no verdict yet. | triage run, grouping |
+| `triaged` | its triage item has a verdict (true positive, false positive or unsure), reasoning, cited lines and a CVSS v4.0 severity. Waiting for the reviewer. | triage run, check and score steps |
 | `edited` | the reviewer saved changes to the verdict, the reasoning or the severity, and hasn't decided on the changed finding yet | reviewer |
 | `approved` | the latest review decision is approve, and it covers the latest edit, if there is one. Only an approved finding gets a report. | reviewer, or an earlier review carried over |
 | `rejected` | the latest review decision is reject. The finding stays in the store, so a repeated scan can match it. | reviewer, or an earlier review carried over |
 | `reported` | a report that covers it has been exported to `./exports` | report service |
+
+The review queue counts the findings in each state and filters by them, and a scan's progress page counts `new` and `grouped` findings as not triaged yet (docs/ui-mockups.md).
 
 Approved covers both "approved as the AI left it" and "approved with edits": an edited finding becomes approved when the reviewer approves it. The AI's verdict is never overwritten. Edits are stored next to it (docs/database.md, `finding_edits`).
 
@@ -55,9 +57,9 @@ Approved covers both "approved as the AI left it" and "approved with edits": an 
 | From | To | Caused by | Notes |
 |---|---|---|---|
 | | `new` | scan service | one row per SARIF result, in the format of docs/finding-format.md |
-| `new` | `grouped` | triage agent, group step | sets `grouped_at` on the scan's triage run |
+| `new` | `grouped` | triage run, grouping | The worker queues a triage run when a scan ends as completed or partial (#109), and `python -m app.triage` starts one by hand. The run groups the scan first, unless an earlier run of the scan did, and sets `grouped_at` with the groups in one transaction. A run that fails while grouping saves no groups, so its findings stay `new`. |
 | `new` | `approved` or `rejected` | deduplication | only when the finding is hidden, see "When a repeated scan finds it again" |
-| `grouped` | `triaged` | triage agent | A group is checked and scored once, so all its members become triaged together. If the run stops at its budget, the item stays `grouped`, and the next run picks it up. |
+| `grouped` | `triaged` | triage run, check and score steps | A group is checked and scored once, so all its members become triaged together. The item stays `grouped` when the run stops at its budget or fails before reaching it, when no model gives a usable answer, or when the score step gives it no severity, and the next run of the scan checks it again. An item an earlier run decided is never checked again, so a triaged finding keeps its verdict. |
 | `triaged` | `approved`, `rejected` | reviewer on the finding detail | saves a review with the reviewer, the time and the decision |
 | `triaged`, `approved`, `rejected` | `edited` | reviewer saves an edit | An edit after an approval undoes it: the approval was for the text before the edit, and the report is drafted from the finding as the reviewer left it. |
 | `edited` | `approved`, `rejected` | reviewer | the review records which edit it decided on |
