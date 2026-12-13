@@ -10,11 +10,12 @@ a log or an error message (docs/data-flow.md).
 import base64
 import json
 import re
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 HACKERONE_API = "https://api.hackerone.com/v1"
 USERNAME_VARIABLE = "HACKERONE_API_USERNAME"
@@ -36,7 +37,8 @@ class HackerOneError(RuntimeError):
 class Request:
     method: str
     url: str
-    headers: Mapping[str, str]
+    # The Authorization header holds the API name and token, so repr() leaves the headers out.
+    headers: Mapping[str, str] = field(repr=False)
     body: bytes | None = None
 
 
@@ -146,7 +148,12 @@ class HackerOneClient:
             if not isinstance(data, list):
                 raise HackerOneError(f"HackerOne's answer for {handle} has no list of scopes")
             assets.extend(_asset(item) for item in data)
-            following = (page.get("links") or {}).get("next")
+            links = page.get("links") or {}
+            if not isinstance(links, dict):
+                raise HackerOneError(
+                    f"HackerOne's answer for {handle} has links that aren't an object"
+                )
+            following = links.get("next")
             if not following:
                 return assets
             if not isinstance(following, str) or _host(following) != _host(self.base_url):
@@ -195,6 +202,15 @@ def _asset(item: object) -> Asset:
         raise HackerOneError("a structured scope in HackerOne's answer has no ID")
     if not isinstance(asset_type, str) or not isinstance(identifier, str) or not identifier:
         raise HackerOneError(f"structured scope {remote_id} has no asset type or identifier")
+    # The ID, the type and the identifier are printed in the scope listing, so a control
+    # character, such as an escape sequence that clears the terminal, is refused.
+    for name, value in (
+        ("ID", str(remote_id)),
+        ("asset type", asset_type),
+        ("identifier", identifier),
+    ):
+        if any(unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp") for c in value):
+            raise HackerOneError(f"a structured scope's {name} has a control character: {value!r}")
     return Asset(
         remote_id=str(remote_id),
         asset_type=asset_type,
