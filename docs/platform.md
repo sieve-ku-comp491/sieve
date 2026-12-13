@@ -1,6 +1,6 @@
 # Platform module (stretch)
 
-The platform module, `backend/app/platform/`, connects Sieve to bug bounty programs, as far as the stretch goals go: it imports a program's scope from HackerOne and checks that a report is on an asset in that scope (requirement S3, T5.3, #132). Sieve still submits nothing to a real program (docs/requirements.md, Out of scope).
+The platform module, `backend/app/platform/`, connects Sieve to bug bounty programs, as far as the stretch goals go: it imports a program's scope from HackerOne and checks that a report is on an asset in that scope (requirement S3, T5.3, #132), and it submits exported reports to a mock platform server, never to a real program (S4, T5.4, #133; docs/requirements.md, Out of scope).
 
 ## Importing a program's scope
 
@@ -36,6 +36,25 @@ A report on a program whose scope hasn't been imported is refused too, with the 
 
 The scope file (F2) still decides which repositories Sieve scans at all. The program's scope is checked on top of it, for reports addressed to that program.
 
+## Submitting to the mock platform server
+
+The mock platform server stands in for a bug bounty platform. It answers the two report endpoints of the HackerOne Hacker API that a submission uses, `POST /v1/hackers/reports` and `GET /v1/hackers/reports/{id}`, with the same request and answer shapes, and checks a report as the API does: `team_handle`, `title`, `vulnerability_information` and `impact` are required, `severity_rating` is one of `none`, `low`, `medium`, `high` and `critical`, and `structured_scope_id` and `weakness_id` are integers. It keeps the reports in memory, lists them at `GET /submissions`, and logs one line for each. It is the `mock-platform` service of the Compose file, started only with the `stretch` profile, on the internal `backend` network only (docs/architecture.md):
+
+    docker compose --profile stretch up -d mock-platform
+    docker compose run --rm worker python -m app.platform submit <report ID> --program <handle> --by <name>
+    docker compose logs mock-platform
+
+`submit` sends the report to `SIEVE_PLATFORM_URL`, `http://mock-platform:8090/v1` by default, and refuses, before it sends anything:
+
+- any address that isn't the mock server's: only `http://` to `mock-platform`, `localhost`, `127.0.0.1` or `[::1]` is allowed, so `https://api.hackerone.com/v1` or any other platform is refused and no request is made (S4),
+- a report that hasn't been exported, with the export check's reasons, such as "current report text is not approved" or "no approved finding in the report". A report is exported only after a person approved every finding in it and its current text (F5), and an exported report's findings and text can no longer change,
+- a report on an asset outside the program's imported scope, naming the repository (S3), and a program whose scope hasn't been imported,
+- a report submitted to the same program before, with the ID the mock server gave it.
+
+The body is the Hacker API's report: the title, the exported Markdown file as `vulnerability_information`, the impact, the CVSS v4.0 level as `severity_rating` and the ID of the in-scope asset as `structured_scope_id`. The request carries the mock server's own credentials, `sieve:mock-platform`, which are not a secret. The researcher's HackerOne token is never sent to it. Each submission is recorded in `submissions` (docs/database.md) with the ID the mock server gave it. An error answer records nothing.
+
 ## Tests
 
-`tests/test_platform_hackerone.py` and `tests/test_platform_scope.py` use saved Hacker API answers in `tests/platform_fixture/hackerone/`, so CI never calls HackerOne. The answers are two pages of a made-up program, `example-org`, in the fields of HackerOne's API reference, with eight assets: four in scope, among them a wildcard and a web application, and four out of scope. The scope check rejects every out-of-scope asset of the saved scope and every repository it doesn't list (S3), both on its own and for a report in the findings store.
+`tests/test_platform_hackerone.py`, `tests/test_platform_scope.py` and `tests/test_platform_submit.py` use saved Hacker API answers in `tests/platform_fixture/hackerone/`, so CI never calls HackerOne. The answers are two pages of a made-up program, `example-org`, in the fields of HackerOne's API reference, with eight assets: four in scope, among them a wildcard and a web application, and four out of scope. The scope check rejects every out-of-scope asset of the saved scope and every repository it doesn't list (S3), both on its own and for a report in the findings store.
+
+`tests/test_platform_mock_server.py` runs the mock server on a free port of 127.0.0.1 and checks its endpoints over HTTP. `tests/test_platform_submit.py` exports a real PyGoat finding's report as `tests/test_reports_postgres.py` does and submits it: the test submission reaches the mock server with the exported Markdown, and is recorded. Reports whose text isn't approved, whose finding was rejected after approval, that aren't exported yet, or that are on an asset outside the scope are refused with nothing sent, and for every other address, among them HackerOne's and Bugcrowd's, the test's transport records that no request was made at all (S4).
