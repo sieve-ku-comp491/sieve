@@ -88,6 +88,63 @@ def test_a_web_application_asset_never_allows_a_repository():
         scope.check("https://github.com/example-org/shop")
 
 
+def acme(*assets: Asset) -> ProgramScope:
+    """A program with every repository of acme in scope, and the given assets."""
+    wildcard = Asset("1", "SOURCE_CODE", "https://github.com/acme/*", True, False)
+    return ProgramScope("hackerone", "acme", NOW, (wildcard, *assets))
+
+
+@pytest.mark.parametrize(
+    ("asset_type", "identifier"),
+    [
+        ("SOURCE_CODE", "https://github.com/acme/Legacy-App"),
+        ("SOURCE_CODE", "https://github.com/Acme/legacy-app"),
+        ("URL", "https://github.com/acme/legacy-app"),
+        ("OTHER", "github.com/acme/legacy-app"),
+        ("SOURCE_CODE", "https://github.com/acme/legacy-app/tree/main"),
+        ("SOURCE_CODE", "https://github.com/acme/legacy-*"),
+        ("SOURCE_CODE", "https://github.com/acme/legacy-app.git"),
+        ("SOURCE_CODE", "https://GitHub.com/acme"),
+    ],
+)
+def test_an_out_of_scope_listing_in_any_form_wins_over_the_wildcard(asset_type, identifier):
+    scope = acme(Asset("2", asset_type, identifier, False, False))
+
+    with pytest.raises(OutsideProgramScope, match=r"is listed as out of scope \(asset 2\)"):
+        scope.check("https://github.com/acme/legacy-app")
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        "https://gitlab.com/acme/legacy-app",
+        "https://github.com/acme/legacy-*",
+        "https://github.com/acme-old/shop",
+        "*.staging.acme.com",
+        "https://github.com/acme/shop-admin",
+    ],
+)
+def test_an_out_of_scope_listing_excludes_only_what_it_could_mean(identifier):
+    scope = acme(Asset("2", "SOURCE_CODE", identifier, False, False))
+    assert scope.check("https://github.com/acme/shop").remote_id == "1"
+
+
+def test_the_owner_and_name_of_an_in_scope_asset_are_compared_in_lowercase():
+    scope = ProgramScope(
+        "hackerone",
+        "acme",
+        NOW,
+        (
+            Asset("1", "SOURCE_CODE", "https://github.com/Acme/Shop", True, True),
+            Asset("2", "SOURCE_CODE", "https://github.com/ACME-labs/*", True, False),
+        ),
+    )
+    assert scope.check("https://github.com/acme/shop").remote_id == "1"
+    assert scope.check("https://github.com/acme-labs/tools").remote_id == "2"
+    with pytest.raises(OutsideProgramScope):
+        scope.check("https://github.com/acme/shop-v2")
+
+
 # The findings store ------------------------------------------------------------------------
 
 
