@@ -38,6 +38,7 @@ erDiagram
   reports ||--o{ report_findings : "covers"
   findings ||--o{ report_findings : "covered by"
   reviews |o--o{ report_findings : "approved"
+  program_scopes ||--o{ program_assets : "lists"
 
   scans {
     uuid id PK
@@ -260,6 +261,22 @@ erDiagram
     uuid finding_id PK
     uuid review_id FK
   }
+  program_scopes {
+    uuid id PK
+    text platform
+    text handle
+    timestamptz imported_at
+  }
+  program_assets {
+    uuid scope_id PK
+    text remote_id PK
+    text asset_type
+    text identifier
+    bool eligible_for_submission
+    bool eligible_for_bounty
+    text max_severity
+    text instruction
+  }
   jobs {
     uuid id PK
     text kind
@@ -272,7 +289,7 @@ erDiagram
   }
 ```
 
-`text_array` stands for PostgreSQL's `text[]`, and `bool` for `boolean`, because Mermaid can't show those names. The two keys of `duplicate_group_llm_calls`, `verdict_llm_calls` and `report_findings` together form each table's primary key, and each is also a foreign key. `reports.exported_text_id` points to the report's own text, so the diagram shows that link once, from `reports` to `report_texts`.
+`text_array` stands for PostgreSQL's `text[]`, and `bool` for `boolean`, because Mermaid can't show those names. The two keys of `duplicate_group_llm_calls`, `verdict_llm_calls` and `report_findings` together form each table's primary key, and each is also a foreign key. In `program_assets`, `scope_id` and `remote_id` form the primary key, and only `scope_id` is a foreign key. `reports.exported_text_id` points to the report's own text, so the diagram shows that link once, from `reports` to `report_texts`.
 
 ## Conventions
 
@@ -665,6 +682,36 @@ The findings a report covers. For a group, these are the members whose latest re
 | `review_id` | uuid | yes | the review that approved the finding when the report was exported, references `reviews`. Filled at export, so every exported report links to the reviews behind it (F5, test 4). |
 
 `(report_id, finding_id)` is the primary key.
+
+## Platform side (stretch)
+
+The scope of a bug bounty program, imported through the HackerOne Hacker API for requirement S3 (T5.3, #132). docs/platform.md describes the import and the scope check. The researcher's API token is not stored anywhere in the database.
+
+### program_scopes
+
+One row per imported program.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key |
+| `platform` | text | no | `hackerone` |
+| `handle` | text | no | the program's handle on the platform, lowercase letters, digits, `_` and `-`. `(platform, handle)` is unique. |
+| `imported_at` | timestamptz | no | when its assets were last imported |
+
+### program_assets
+
+The program's structured scope as the API listed it at the last import: the assets in scope and the ones it lists as out of scope. A new import of the program replaces them in one transaction. Deleting a program's row deletes its assets.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `scope_id` | uuid | no | references `program_scopes` |
+| `remote_id` | text | no | the structured scope's ID on the platform, which a submission names. `(scope_id, remote_id)` is the primary key. |
+| `asset_type` | text | no | as the platform gives it, such as `SOURCE_CODE`, `URL` or `WILDCARD` |
+| `identifier` | text | no | the asset, such as a repository URL |
+| `eligible_for_submission` | boolean | no | true for an asset in scope, false for one the program lists as out of scope |
+| `eligible_for_bounty` | boolean | no | |
+| `max_severity` | text | yes | the highest severity the program accepts for it |
+| `instruction` | text | yes | the program's note on the asset |
 
 ### Times
 
