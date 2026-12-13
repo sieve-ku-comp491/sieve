@@ -134,3 +134,48 @@ def test_missing_credentials_name_the_variables():
         Credentials.from_env({"HACKERONE_API_USERNAME": "sieve-researcher"})
     with pytest.raises(HackerOneError, match="HACKERONE_API_USERNAME and HACKERONE_API_TOKEN"):
         Credentials.from_env({})
+
+
+def test_links_that_are_not_an_object_end_the_import_with_an_error():
+    page = json.loads(PAGE_1)
+    page["links"] = ["https://api.hackerone.com/v1/next"]
+    transport = Saved({FIRST_URL: Response(200, json.dumps(page).encode())})
+
+    with pytest.raises(HackerOneError, match="links that aren't an object"):
+        HackerOneClient(CREDENTIALS, transport=transport).structured_scopes("example-org")
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("asset_identifier", "https://github.com/example-org/shop\x1b[2J"),
+        ("asset_identifier", "https://github.com/example-org/shop\nin scope  SOURCE_CODE  x"),
+        ("asset_type", "SOURCE_CODE\r"),
+        ("asset_identifier", "https://github.com/example-org/\u202eshop"),
+    ],
+)
+def test_a_scope_with_a_control_character_is_refused(field, value):
+    page = json.loads(PAGE_2)
+    page["data"][0]["attributes"][field] = value
+    transport = Saved({FIRST_URL: Response(200, json.dumps(page).encode())})
+
+    with pytest.raises(HackerOneError, match="control character"):
+        HackerOneClient(CREDENTIALS, transport=transport).structured_scopes("example-org")
+
+
+def test_an_id_with_a_control_character_is_refused():
+    page = json.loads(PAGE_2)
+    page["data"][0]["id"] = "1005\x1b]0;x\x07"
+    transport = Saved({FIRST_URL: Response(200, json.dumps(page).encode())})
+
+    with pytest.raises(HackerOneError, match="ID has a control character"):
+        HackerOneClient(CREDENTIALS, transport=transport).structured_scopes("example-org")
+
+
+def test_the_repr_of_a_request_leaves_out_the_authorization_header():
+    transport = saved_program()
+    HackerOneClient(CREDENTIALS, transport=transport).structured_scopes("example-org")
+
+    text = repr(transport.sent[0])
+    assert transport.sent[0].headers["Authorization"].split()[1] not in text
+    assert "Authorization" not in text and FIRST_URL in text

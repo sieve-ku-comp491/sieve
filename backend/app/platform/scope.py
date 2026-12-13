@@ -2,13 +2,22 @@
 (requirement S3, docs/platform.md).
 
 Sieve reports on source code, so a report's asset is the repository of the scan its findings
-come from. It is in a program's scope when the program lists that repository as a SOURCE_CODE
-asset that is eligible for submission, either by its URL or by a wildcard for its owner, such
-as https://github.com/example-org/*. An asset the program lists as out of scope wins over a
-wildcard. Assets of other types, such as URL or WILDCARD for a web application, never match a
-repository.
+come from. The two sides of the check are matched differently, so that a doubt always ends in a
+refusal:
+
+- In scope, strictly: the program lists the repository as a SOURCE_CODE asset that is eligible
+  for submission, either by its URL or by a wildcard for its owner, such as
+  https://github.com/example-org/*. The owner and the name are compared in lowercase, as GitHub
+  compares them. Assets of other types, such as URL or WILDCARD for a web application, never
+  allow a repository.
+- Out of scope, loosely: an asset of any type that names the repository's host and owner and
+  name in any case, a path under the repository, such as .../legacy-app/tree/main, the owner
+  alone, or a pattern with *, such as .../legacy-*, excludes it. An excluded repository is
+  refused even when an in-scope wildcard covers it.
 """
 
+import fnmatch
+import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -67,7 +76,7 @@ class ProgramScope:
             raise OutsideProgramScope(
                 repo_url, self.platform, self.handle, "is not a repository URL in the scope"
             ) from None
-        excluded = [a for a in self.out_of_scope if _covers(a, repository)]
+        excluded = [a for a in self.out_of_scope if _excludes(a, repository)]
         if excluded:
             raise OutsideProgramScope(
                 repository,
@@ -88,23 +97,48 @@ def _wildcard(asset: Asset) -> bool:
     return asset.identifier.rstrip("/").endswith("/*")
 
 
+def _with_scheme(identifier: str) -> str:
+    identifier = identifier.strip().rstrip("/")
+    return identifier if "://" in identifier else f"https://{identifier}"
+
+
 def _covers(asset: Asset, repository: str) -> bool:
-    """Whether a SOURCE_CODE asset names this repository, or is a wildcard for its owner."""
+    """Whether an in-scope SOURCE_CODE asset names this repository exactly, or is a wildcard
+    for its owner. The owner and the name are compared in lowercase."""
     if asset.asset_type != SOURCE_CODE:
         return False
-    identifier = asset.identifier.strip().rstrip("/")
-    if "://" not in identifier:
-        identifier = f"https://{identifier}"
-    if _wildcard(asset):
-        try:
-            owner = normalize_url(identifier.removesuffix("/*"))
-        except UrlError:
-            return False
-        return repository.startswith(owner + "/") and "/" not in repository[len(owner) + 1 :]
+    identifier = _with_scheme(asset.identifier)
+    repository = repository.lower()
     try:
-        return normalize_url(identifier) == repository
+        if _wildcard(asset):
+            owner = normalize_url(identifier.removesuffix("/*")).lower()
+            rest = repository.removeprefix(owner + "/")
+            return rest != repository and rest != "" and "/" not in rest
+        return normalize_url(identifier).lower() == repository
     except UrlError:
         return False
+
+
+def _excludes(asset: Asset, repository: str) -> bool:
+    """Whether an out-of-scope asset of any type could mean this repository: the same host, and
+    its path segments matching the repository's as far as both go, in lowercase, with * as a
+    pattern. So the owner alone, the repository, or a path under it all exclude it."""
+    try:
+        parts = urllib.parse.urlsplit(_with_scheme(asset.identifier).lower())
+        host = parts.hostname or ""
+    except ValueError:
+        return False
+    target = urllib.parse.urlsplit(repository.lower())
+    if not host or not fnmatch.fnmatchcase(target.hostname or "", host):
+        return False
+    wanted = [segment for segment in parts.path.split("/") if segment]
+    if len(wanted) >= 2:
+        wanted[1] = wanted[1].removesuffix(".git")
+    have = [segment for segment in target.path.split("/") if segment]
+    return all(
+        fnmatch.fnmatchcase(segment, pattern)
+        for segment, pattern in zip(have, wanted, strict=False)
+    )
 
 
 SAVE_PROGRAM = """

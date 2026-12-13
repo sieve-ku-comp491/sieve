@@ -272,7 +272,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | N7, 2 | not yet | `python -m app.eval usability` (#113), docs/usability-test.md | #102 |
 | S1 | not yet | | #131 |
 | S2 | not yet | | #130 |
-| S3 | not yet | | #132 |
+| S3 | met | `platform/hackerone.py`, `platform/scope.py` and `python -m app.platform` (#132) | `test_platform_scope.py::test_the_scope_check_rejects_every_out_of_scope_asset`, `test_an_out_of_scope_listing_in_any_form_wins_over_the_wildcard` and `test_a_report_on_an_asset_outside_the_scope_is_refused_naming_it`, on saved Hacker API answers in `tests/platform_fixture` (docs/platform.md) |
 | S4 | not yet | | #133 |
 
 ## Analyzers, datasets and target applications
