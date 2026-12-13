@@ -219,7 +219,7 @@ These are built only after the minimum viable product works end to end (M5.3, we
 
 ## Status in the MVP
 
-This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 is still open (#95). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
+This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 was still open (#95). N7, test 1 was updated on 10 Dec, after the run of M5.3 on `a62b592`. Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
 
 | Test | Status | Built in | Verified by, or the issue that covers it |
 |---|---|---|---|
@@ -268,7 +268,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | N6, 3 | partly | the response cache in `PostgresCallStore` (#34) | `test_triage_run.py::test_another_scan_of_the_same_code_is_answered_from_the_cache`, with scripted models. A finished evaluation run again: #99. |
 | N6, 4 | met | `scripts/check_pins.py` (#38) | the Version pins job on every pull request (docs/ci.md) |
 | N6, 5 | partly | the tables below, `eval/sources.toml` (#47), the scan records of the labels (#103, #104) | the recent CVEs aren't chosen yet (docs/evaluation.md, Not covered yet): #98 |
-| N7, 1 | partly | the review queue and finding detail (#82, #120), the triage run after each scan (#109) | `test_e2e_scan_to_report.py::test_a_scan_goes_on_its_own_from_triage_to_an_exported_report` checks the verdict, the score and the 11 justifications through the API, with scripted models. The check on the screen with a real triage run is open in #95. |
+| N7, 1 | met | the review queue and finding detail (#82, #120), the triage run after each scan (#109) | `test_e2e_scan_to_report.py::test_a_scan_goes_on_its_own_from_triage_to_an_exported_report` checks the verdict, the score and the 11 justifications through the API, with scripted models. On 10 Dec, on main at `a62b592`, a PyGoat scan started from the scan page was triaged by the worker with deepseek-flash, and the finding detail of B201 in `challenge/labs/bopla_lab/app.py` showed the verdict, the reasoning, the cited lines, the 9.3 score and the 11 metric reasons from that run (#95). |
 | N7, 2 | not yet | `python -m app.eval usability` (#113), docs/usability-test.md | #102 |
 | S1 | not yet | | #131 |
 | S2 | not yet | | #130 |
