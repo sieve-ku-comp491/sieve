@@ -81,8 +81,10 @@ The Report button of the finding detail opens it (`#/findings/<finding ID>/repor
 
 ## Updating the Figma file
 
-1. Open the Figma file above and add a page for each screen that isn't there yet.
-2. Drag the PNGs from frontend/screenshots/ onto the pages, replacing the design review's versions, which stay in docs/ui/ in this repository.
+The file has one page with a frame for each screen. The design review's frames stay on it, as docs/ui/ keeps them here.
+
+1. Open the Figma file above and add a section named "MVP" under the design review's frames.
+2. Drag the seven PNGs from frontend/screenshots/ into it, in the order of this document: the scan page, the scan progress, the review queue, the queue with a group opened, the finding detail, the edit form and the report preview.
 3. Check that the link above still opens the file for anyone with the link.
 
 ## Reviewers
