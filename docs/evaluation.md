@@ -88,21 +88,23 @@ The recent CVEs are published after the training cutoff of both models that the 
 
     python -m app.eval advisory-cves --recent
 
-picks them from GitHub's reviewed advisories for Maven packages, by the rule of the second set (A second set of CVEs, below) turned around: the NVD published the CVE on 18 Oct 2026 or later. The publication date that counts is the NVD's, because a model can have seen a CVE from the day it was published, before GitHub reviewed it. Every such CVE is needed, so there is no quota, and the CWEs related to the four of the check in `RELATED_CWES` count too, such as CWE-23 and CWE-73 for CWE-22. An advisory's CWEs must belong to one of the four, and the CVE keeps its own CWE. GitHub is asked only for the advisories it published since 1 Sep 2026. The lists are in `backend/app/eval/data/recent-cves/`, in the three files of the second set.
+picks them from GitHub's reviewed advisories for Maven packages, by the rule of the second set (A second set of CVEs, below) turned around: the NVD published the CVE on 18 Oct 2026 or later. The publication date that counts is the NVD's, because a model can have seen a CVE's record and score from the day it was published, before GitHub reviewed it. Every such CVE is needed, so there is no quota, and the CWEs related to the four of the check in `RELATED_CWES` count too, such as CWE-23 and CWE-73 for CWE-22. An advisory's CWEs must belong to one of the four, and the CVE keeps its own CWE. GitHub is asked only for the advisories it published since 1 Sep 2026. The lists are in `backend/app/eval/data/recent-cves/`, in the three files of the second set.
 
 A search by hand on 25 Nov 2026 found two, both in zt-zip. On 14 Dec the command finds 9, in 5 repositories:
 
-| CVE | Project | CWE | Published in the NVD | Vector in the NVD |
-|---|---|---|---|---|
-| CVE-2024-35233 | geoserver/geoserver | CWE-22 | 8 Dec 2026 | CVSS 3.1, 9.1, GitHub |
-| CVE-2026-119210 | mariadb-corporation/mariadb-connector-j | CWE-73 | 29 Oct 2026 | CVSS 3.1, 5.9, GitHub |
-| CVE-2026-120704 | geoserver/geoserver | CWE-94 | 8 Dec 2026 | CVSS 3.1, 7.2, GitHub |
-| CVE-2026-120706 | geoserver/geoserver | CWE-73 | 8 Dec 2026 | CVSS 4.0, 8.2, GitHub |
-| CVE-2026-133639 | apache/struts | CWE-79 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
-| CVE-2026-133643 | apache/struts | CWE-79 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
-| CVE-2026-63436 | zeroturnaround/zt-zip | CWE-22 | 3 Nov 2026 | CVSS 3.1, 6.1, GitHub |
-| CVE-2026-63499 | zeroturnaround/zt-zip | CWE-23 | 3 Nov 2026 | CVSS 4.0, 6.9, GitHub |
-| CVE-2026-71484 | case-contract-testing/contract-case | CWE-94 | 9 Dec 2026 | CVSS 3.1, 7.3, GitHub |
+| CVE | Project | CWE | First fix commit | Published in the NVD | Vector in the NVD |
+|---|---|---|---|---|---|
+| CVE-2024-35233 | geoserver/geoserver | CWE-22 | 17 Apr 2026 | 8 Dec 2026 | CVSS 3.1, 9.1, GitHub |
+| CVE-2026-119210 | mariadb-corporation/mariadb-connector-j | CWE-73 | 19 Oct 2026 | 29 Oct 2026 | CVSS 3.1, 5.9, GitHub |
+| CVE-2026-120704 | geoserver/geoserver | CWE-94 | 15 Oct 2026 | 8 Dec 2026 | CVSS 3.1, 7.2, GitHub |
+| CVE-2026-120706 | geoserver/geoserver | CWE-73 | 23 Sep 2026 | 8 Dec 2026 | CVSS 4.0, 8.2, GitHub |
+| CVE-2026-133639 | apache/struts | CWE-79 | 31 Oct 2026 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
+| CVE-2026-133643 | apache/struts | CWE-79 | 7 Nov 2026 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
+| CVE-2026-63436 | zeroturnaround/zt-zip | CWE-22 | 30 Jun 2026 | 3 Nov 2026 | CVSS 3.1, 6.1, GitHub |
+| CVE-2026-63499 | zeroturnaround/zt-zip | CWE-23 | 1 Jul 2026 | 3 Nov 2026 | CVSS 4.0, 6.9, GitHub |
+| CVE-2026-71484 | case-contract-testing/contract-case | CWE-94 | 5 Jul 2026 | 9 Dec 2026 | CVSS 3.1, 7.3, GitHub |
+
+The NVD's date is when the record and its score became public, not the fix. The fix commit is on GitHub earlier, for some CVEs by months, and `selection.csv` gives the day of the earliest fix commit that each advisory names. A model can have seen that commit without the CVE's ID or score. Counting the fix too, 3 of the 9 are newer than deepseek-flash's snapshot of 17 Oct, CVE-2026-119210, CVE-2026-133639 and CVE-2026-133643, and 8 are newer than gpt-6-luna's cutoff of 18 May, all but CVE-2024-35233. The rule and the list were fixed before the run with the NVD's date, so the results below are for all 9, and for these CVEs beside them.
 
 None has the NVD's own vector yet, so each has the vector of GitHub as the CNA, or of CISA's ADP. For CVE-2026-63436 the two GitHub sources disagree: the CNA record in the NVD has `AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:L` (6.1), and GitHub's reviewed advisory has `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:L` (8.2). We use the one in the NVD, as for the other CVEs. CVE-2024-35233 has an ID of 2024 and was published on 8 Dec 2026.
 
@@ -283,7 +285,9 @@ The setup of the second set, prompt 3 with 5 answers per model, ran once on the 
 
 The two results files are committed in `backend/app/eval/data/severity/recent-cves/`.
 
-Nine CVEs can't test the target of 0.7 on their own, since one CVE is 11 points, and always answering medium agrees on 5 of the 9. What they show is that the models do no better on CVEs they can't have seen in training, 3 of 7 and 4 of 9, than on the second set, whose CVEs they may have seen. All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is where both miss: the three path traversals in zt-zip and GeoServer are wrong for both, in both directions. Neither model wrote a CVE's ID in any reasoning or justification.
+Nine CVEs are too few to say whether the models do better or worse on CVEs they can't have seen. One CVE is 11 points, the 95% intervals are 0.16 to 0.75 for 3 of 7 and 0.19 to 0.73 for 4 of 9, and they take in the second set's 0.54 and 0.52, the test half's 0.60 and the target of 0.7. Always answering medium agrees on 5 of the 9. Of the CVEs whose fix is newer than the model too, deepseek-flash scored 2 of its 3 and has 1 right, and gpt-6-luna has 4 of its 8 right.
+
+All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is not: of the three path traversals in zt-zip and GeoServer, gpt-6-luna has all three wrong, and deepseek-flash two, with no answer for the third. Neither model wrote a CVE's ID in any reasoning or justification.
 
 Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
 
