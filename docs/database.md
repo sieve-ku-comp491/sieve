@@ -35,6 +35,7 @@ erDiagram
   duplicate_groups |o--o{ reports : "reported in"
   reports ||--|{ report_texts : "has versions"
   llm_calls |o--o{ report_texts : "drafted"
+  reports ||--o{ report_exports : "exported as"
   reports ||--o{ report_findings : "covers"
   findings ||--o{ report_findings : "covered by"
   reviews |o--o{ report_findings : "approved"
@@ -255,6 +256,14 @@ erDiagram
     timestamptz approved_at
     timestamptz created_at
   }
+  report_exports {
+    uuid report_id PK
+    text format PK
+    uuid exported_text_id FK
+    text export_path
+    text exported_by
+    timestamptz exported_at
+  }
   report_findings {
     uuid report_id PK
     uuid finding_id PK
@@ -470,7 +479,7 @@ These tables hold everything that happens after a scan: the triage runs, the AI'
 
 What the AI produced is never overwritten. A reviewer's change goes into its own row next to the original, so both stay (requirement F5), and every AI decision links to the calls that produced it (requirement N3).
 
-Like `analyzer_runs` and `jobs`, five of these tables are not among the eight in the proposal: `triage_runs`, `verdict_llm_calls`, `finding_edits`, `report_texts` and `report_findings`. Each one stores something a requirement asks for, given in its section.
+Like `analyzer_runs` and `jobs`, six of these tables are not among the eight in the proposal: `triage_runs`, `verdict_llm_calls`, `finding_edits`, `report_texts`, `report_exports` and `report_findings`. Each one stores something a requirement asks for, given in its section.
 
 ### triage_runs
 
@@ -617,14 +626,16 @@ One report for one triage item: an approved finding, or the approved members of 
 | `finding_id` | uuid | yes | the finding, for a report on one finding. References `findings`. |
 | `group_id` | uuid | yes | the group, for a report on a duplicate group. References `duplicate_groups`. |
 | `status` | text | no | `draft` or `exported` |
-| `format` | text | no | the report format's `name`. Default `markdown`. |
-| `exported_text_id` | uuid | yes | the text version that was exported, references `report_texts` together with `id`, so it must be one of this report's own versions |
-| `export_path` | text | yes | the file written in `./exports` |
-| `exported_by` | text | yes | who exported it |
+| `format` | text | no | the `name` of the format of the first export. Default `markdown`. |
+| `exported_text_id` | uuid | yes | the text version of the first export, references `report_texts` together with `id`, so it must be one of this report's own versions |
+| `export_path` | text | yes | the file of the first export, written in `./exports` |
+| `exported_by` | text | yes | who made the first export |
 | `created_at` | timestamptz | no | |
-| `exported_at` | timestamptz | yes | |
+| `exported_at` | timestamptz | yes | when the first export happened |
 
 Check constraints: exactly one of `finding_id` and `group_id` is set, and `exported_at`, `exported_text_id`, `export_path` and `exported_by` are set exactly when `status` is `exported`.
+
+The first export sets the status to `exported`, which locks the text and makes the findings `reported` (docs/finding-states.md). The fields above describe that first export. Every export, the first included, has a row in `report_exports`.
 
 ### report_texts
 
@@ -653,6 +664,21 @@ Every version of a report's text. The report service writes version 1 from the L
 | `created_at` | timestamptz | no | |
 
 `references` is a reserved word in SQL, so the column is written `"references"` in queries.
+
+### report_exports
+
+The files a report was exported as, one per format (requirement S2). Exporting a report in HackerOne's format doesn't use up its Markdown export, so a researcher can send the same approved text to each platform. The text can't change after the first export, so every row points to the same version.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `report_id` | uuid | no | references `reports` |
+| `format` | text | no | the report format's `name`: `markdown`, `hackerone` or `bugcrowd` |
+| `exported_text_id` | uuid | no | the text version that was exported, references `report_texts` together with `report_id` |
+| `export_path` | text | no | the file written in `./exports` |
+| `exported_by` | text | no | who exported it |
+| `exported_at` | timestamptz | no | |
+
+`(report_id, format)` is the primary key, so a format is exported once. Migration `0007_report_exports.sql` creates the table and fills it from the reports that were exported before.
 
 ### report_findings
 

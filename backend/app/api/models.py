@@ -433,13 +433,24 @@ class ReportTextOut(BaseModel):
     created_at: datetime | None
 
 
+class ExportOut(BaseModel):
+    format: str
+    path: str = Field(description="the file in the API's exports folder")
+    exported_by: str
+    exported_at: datetime
+    text_version: int
+
+
 class ReportOut(BaseModel):
     id: UUID
     finding_ids: list[UUID]
     status: Literal["draft", "exported"]
-    exported_at: datetime | None
+    exported_at: datetime | None = Field(description="when the first export happened")
     exported_by: str | None
     export_path: str | None
+    exports: list[ExportOut] = Field(
+        description="the files the report was exported as, one per format, oldest first"
+    )
     text: ReportTextOut = Field(description="the current version")
     versions: list[ReportTextOut] = Field(description="every version, oldest first")
     markdown: str = Field(description="the current version as the Markdown export lays it out")
@@ -497,9 +508,15 @@ class ExportIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     exported_by: Name
+    format: str = Field(
+        default="markdown",
+        description="the report format: markdown, hackerone or bugcrowd. A report is exported "
+        "once per format.",
+    )
 
 
 class Exported(BaseModel):
     report_id: UUID
+    format: str
     path: str = Field(description="where the file was written, inside the API's exports folder")
-    markdown: str
+    markdown: str = Field(description="the text of the file, which every format writes as Markdown")

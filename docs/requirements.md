@@ -262,7 +262,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | N5, 1 | partly | five plug-ins through one contract (#46, #53, #66, #67, #68, #70), providers through one interface (#34, #35, #36) | the five plug-ins ran through the contract in the scans of F1, 1. The evaluation with two models: #98. |
 | N5, 2 | met | #70, #35 | #70 changed only `plugins/spotbugs/`, `adapters/spotbugs.py`, its test and its fixtures. #35, the second provider, changed `llm/openai_provider.py`, its test, `llm/models.json`, `requirements.txt` and docs/llm-provider.md, and no core module. |
 | N5, 3 | not yet | | the plug-in guide is #137, and the test follows it in T7.1 |
-| N5, 4 | met | `ReportFormat` in `reports/formats.py` (#76) | `test_reports_service.py::test_a_second_format_needs_no_change_to_the_service`, with a plain text format. The HackerOne format of S2 is #130. |
+| N5, 4 | met | `ReportFormat` in `reports/formats.py` (#76) | `test_reports_service.py::test_a_second_format_needs_no_change_to_the_service`, with a plain text format. The HackerOne format of S2 (#130) is one more class in `reports/formats.py`, and the commit that adds it touches no other module of the service. Before it, #130 changed the store so that a report can be exported once per format, which any second format needs. |
 | N6, 1 | not yet | the Compose project (#31 and later) | the installation guide and its run on a clean machine: #137 |
 | N6, 2 | partly | the fingerprints, `adapters/fingerprint.py` (#53) | the ESLint image, run again on the Juice Shop commit, gave the fingerprints of all 1,540 ESLint findings of the scan (docs/evaluation.md, Duplicate labels). Two full scans of PyGoat have not been compared, and no issue names it yet. |
 | N6, 3 | partly | the response cache in `PostgresCallStore` (#34) | `test_triage_run.py::test_another_scan_of_the_same_code_is_answered_from_the_cache`, with scripted models. A finished evaluation run again: #99. |
@@ -271,7 +271,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | N7, 1 | partly | the review queue and finding detail (#82, #120), the triage run after each scan (#109) | `test_e2e_scan_to_report.py::test_a_scan_goes_on_its_own_from_triage_to_an_exported_report` checks the verdict, the score and the 11 justifications through the API, with scripted models. The check on the screen with a real triage run is open in #95. |
 | N7, 2 | not yet | `python -m app.eval usability` (#113), docs/usability-test.md | #102 |
 | S1 | not yet | | #131 |
-| S2 | not yet | | #130 |
+| S2 | met | `HackerOneFormat` and `BugcrowdFormat` in `reports/formats.py`, the VRT table `reports/vrt.py` (#130) | `test_reports_format.py`, `test_reports_service.py::test_hackerone_is_exported_after_the_same_approvals_as_markdown` and `test_bugcrowd_is_exported_after_the_same_approvals_as_markdown`, `test_api_reports.py::test_a_report_is_exported_once_in_each_format` |
 | S3 | not yet | | #132 |
 | S4 | not yet | | #133 |
 

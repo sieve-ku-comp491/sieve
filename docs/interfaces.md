@@ -421,7 +421,74 @@ Location: dockerized_labs/sql_injection_lab/app.py, lines 46 to 57
 
 Each place in `locations` has its own Location line, as the report preview shows it (docs/ui-mockups.md), so a program's triager knows where the code is.
 
-The HackerOne and Bugcrowd formats are stretch goals (T4.2). They use the same fields, with HackerOne's CVSS-based severity and Bugcrowd's VRT priority.
+The HackerOne and Bugcrowd formats (T4.2) use the same fields. Each file has a heading for every field of the platform's report form, so a researcher can paste each part into the field of the same name. A report is exported once per format, and every format needs the same approvals as the Markdown file (requirement F5).
+
+HackerOne (`hackerone`, `<report_id>.hackerone.md`):
+
+```markdown
+## Title
+
+## Asset
+
+## Weakness
+
+CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+
+## Severity
+
+Critical
+
+CVSS 4.0 vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+CVSS 4.0 score: 9.3
+
+## Description
+
+### Summary
+
+### Steps To Reproduce
+
+### Suggested fix
+
+### Supporting Material/References
+
+## Impact
+```
+
+The severity is the level and the CVSS v4.0 vector and score of the finding, which HackerOne's CVSS calculator takes. The weakness is the CWE entry among the references.
+
+Bugcrowd (`bugcrowd`, `<report_id>.bugcrowd.md`):
+
+```markdown
+## Summary title
+
+## Target
+
+## Technical severity
+
+VRT category: Server-Side Injection > SQL Injection (CWE-89)
+Priority: P1 (Critical)
+
+CVSS 4.0: Critical (score 9.3)
+Vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+
+## URL / Location of vulnerability
+
+## Description
+
+### Summary
+
+### Impact
+
+### Steps to reproduce
+
+### Suggested fix
+
+### References
+```
+
+The VRT category and priority come from Bugcrowd's own mapping from CWE to the Vulnerability Rating Taxonomy (`backend/app/reports/vrt.py`, release 2026-07-08, built by `scripts/build_vrt_table.py`). Where a CWE maps to several entries, the file names their common ancestor, so it never claims more than the taxonomy does. Where the VRT leaves the rating of the entry at "varies", or has no entry for the CWE, the priority comes from the CVSS level (critical P1, high P2, medium P3, low P4, none P5) and the file says so. Bugcrowd sets the real priority when it triages the submission.
+
+The asset of HackerOne and the target of Bugcrowd are chosen from the program's own list, which Sieve doesn't have, so both files give the affected code for choosing one.
 
 ## REST API
 
@@ -456,13 +523,13 @@ The report endpoints (backend/app/api/reports.py) call the report service. A dra
 |---|---|
 | `GET /findings/{id}/report` | the report of the finding or of its duplicate group, or null, with the latest draft job |
 | `POST /reports` with `finding_id` | queues the first draft for an approved finding, which for a group covers every approved member. Answers 200 with `report_id`, and queues nothing, when there is a report already. |
-| `GET /reports/{id}` | the report: its current text, every version, the Markdown, and in `refusals` why it can't be exported now |
+| `GET /reports/{id}` | the report: its current text, every version, the Markdown, the files it was exported as in `exports`, and in `refusals` why it can't be exported now in Markdown |
 | `PATCH /reports/{id}` with `editor`, `version` and the changed parts | saves a new version |
 | `POST /reports/{id}/redraft` with `{}` | queues a new draft |
 | `POST /reports/{id}/approve` with `approver` and `version` | approves that version, which has to be the latest |
-| `POST /reports/{id}/export` with `exported_by` | writes the Markdown file to `./exports` and returns its text |
+| `POST /reports/{id}/export` with `exported_by` and an optional `format` | writes the file of that format to `./exports` and returns its text. `format` is `markdown` (the default), `hackerone` or `bugcrowd`, and a report is exported once per format. |
 
-An unknown finding or report is 404. A missing approval, an exported report and a `version` that is no longer the latest are 409, and a text that is not a complete report is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
+An unknown finding or report is 404. A missing approval, a format the report was exported in already and a `version` that is no longer the latest are 409, and a text that is not a complete report or a `format` that doesn't exist is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
 
 The report preview (frontend/src/ReportPreview.jsx, `#/findings/{id}/report`) uses these endpoints as they are listed. It shows Draft the report only for an approved finding, reads the report again every 3 seconds while its `draft_job` is queued or running, and shows the job's `error` when it failed. Edit text, Draft again and Approve text send the `version` on screen. Export is offered only when `refusals` is empty, and the export check lists, as the API words them, every refusal its first two lines don't already show, such as a location that is no longer in an approved finding.
 

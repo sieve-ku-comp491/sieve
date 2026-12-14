@@ -36,6 +36,10 @@ from app.reports.store import ReportStore, StoredReport
 # of one PyGoat finding was cut off at 4,000.
 DEFAULT_MAX_TOKENS = 12000
 
+# The states of a member that counts for a report. Once a report is exported in one format, its
+# findings are reported, and the report can still be exported in another format.
+COUNTS = ("approved", "reported")
+
 
 class ReportService:
     def __init__(
@@ -152,7 +156,7 @@ class ReportService:
             report_format = self.formats[format]
         except KeyError:
             raise UnknownFormat(format) from None
-        refusals = self.export_check(report_id)
+        refusals = self.export_check(report_id, format)
         if refusals:
             raise NotApproved(refusals)
         stored = self.store.get_report(report_id)
@@ -180,11 +184,11 @@ class ReportService:
             raise
         return content
 
-    def export_check(self, report_id: str) -> list[str]:
-        """Why the report can't be exported now, empty when nothing is missing: the missing
-        approvals, or else where the text no longer fits its approved findings. export() refuses
-        for the same reasons, and the report preview lists them."""
-        refusals = self.store.export_refusals(report_id)
+    def export_check(self, report_id: str, format: str = "markdown") -> list[str]:
+        """Why the report can't be exported now in this format, empty when nothing is missing:
+        the missing approvals, or else where the text no longer fits its approved findings.
+        export() refuses for the same reasons, and the report preview lists them."""
+        refusals = self.store.export_refusals(report_id, format)
         if refusals:
             return refusals
         stored = self.store.get_report(report_id)
@@ -226,15 +230,15 @@ class ReportService:
     def _approved_members(self, finding_ids: tuple[str, ...]) -> FindingContext:
         """The context of the findings whose latest review approves them, which is what the
         report's text has to match. A member rejected since the draft is left out (F5, test 3),
-        and a member of the group approved since is taken in. Raises NotApproved when no finding
-        is approved."""
+        and a member of the group approved since is taken in. A reported member counts as
+        approved. Raises NotApproved when no finding is approved."""
         context = self.store.finding_context(finding_ids)
-        approved = tuple(fid for fid in finding_ids if context.states.get(fid) == "approved")
+        approved = tuple(fid for fid in finding_ids if context.states.get(fid) in COUNTS)
         approved += tuple(
             sorted(
                 fid
                 for fid, state in context.states.items()
-                if state == "approved" and fid not in finding_ids
+                if state in COUNTS and fid not in finding_ids
             )
         )
         if approved == tuple(finding_ids):

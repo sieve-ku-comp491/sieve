@@ -43,7 +43,7 @@ def documented_tables() -> dict[str, dict[str, str]]:
 
 def test_the_er_diagram_is_read():
     tables = documented_tables()
-    assert len(tables) == 16
+    assert len(tables) == 17
     assert tables["locations"]["id"] == "bigint"
     assert tables["scans"]["languages"] == "ARRAY"
 

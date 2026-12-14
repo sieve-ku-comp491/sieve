@@ -32,6 +32,7 @@ from app.reports import (
     ReportInvalid,
     ReportService,
     ReportText,
+    UnknownFormat,
     UnknownReport,
 )
 from app.reports.jobs import DraftJob, ReportJobs
@@ -72,6 +73,7 @@ class Reports:
             "exported_at": stored.exported_at,
             "exported_by": stored.exported_by,
             "export_path": stored.export_path,
+            "exports": [asdict(done) for done in stored.exports],
             "text": _text(current),
             "versions": [_text(text) for text in versions],
             "markdown": MarkdownFormat().render(report),
@@ -98,6 +100,8 @@ def _reasons(error: Exception) -> list[str]:
 def _refusal(error: Exception) -> HTTPException:
     if isinstance(error, UnknownReport):
         return HTTPException(404, "no such report")
+    if isinstance(error, UnknownFormat):
+        return HTTPException(422, f"no report format {error}")
     if isinstance(error, LookupError):
         return HTTPException(404, "no such finding")
     status = 422 if isinstance(error, ReportInvalid) else 409
@@ -212,12 +216,14 @@ def approve_report(report_id: UUID, body: TextApprovalIn, reports: Service):
     dependencies=CHANGES,
 )
 def export_report(report_id: UUID, body: ExportIn, reports: Service):
-    """Writes the report as Markdown to the exports folder and returns it. Refused with 409,
-    and no file is written, unless every finding is decided with an approval and the current
-    text is approved (requirement F5)."""
+    """Writes the report in the chosen format to the exports folder and returns it. A report is
+    exported once per format. Refused with 409, and no file is written, unless every finding
+    is decided with an approval and the current text is approved (requirement F5). An unknown
+    format is 422."""
     try:
-        markdown = reports.service.export(str(report_id), body.exported_by)
+        content = reports.service.export(str(report_id), body.exported_by, body.format)
         stored = reports.store.get_report(str(report_id))
     except (LookupError, ReportError) as error:
         raise _refusal(error) from error
-    return {"report_id": report_id, "path": stored.export_path, "markdown": markdown}
+    done = next(done for done in stored.exports if done.format == body.format)
+    return {"report_id": report_id, "format": body.format, "path": done.path, "markdown": content}
