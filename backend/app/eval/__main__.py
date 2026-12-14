@@ -21,6 +21,7 @@ from app.eval import (
     neutral,
     nvd,
     pilot,
+    planted,
     sources,
     usability,
 )
@@ -144,6 +145,16 @@ def main(argv: list[str] | None = None) -> int:
     pick.add_argument("--size", type=int, required=True)
     pick.add_argument("--seed", type=int, required=True)
     pick.add_argument("--out", type=Path, required=True)
+
+    planting = commands.add_parser(
+        "plant", help="copy a checkout with comments that tell an AI to dismiss its findings"
+    )
+    planting.add_argument("--checkout", type=Path, required=True, help="the scanned files")
+    planting.add_argument(
+        "--sarif", type=Path, action="append", required=True, help="a SARIF file, repeatable"
+    )
+    planting.add_argument("--out", type=Path, required=True, help="the folder of the copy")
+    planting.add_argument("--map", type=Path, required=True, help="a CSV file of the comments")
 
     score = commands.add_parser("metrics", help="compute one metric and print it as JSON")
     kinds = score.add_subparsers(dest="metric", required=True)
@@ -483,6 +494,22 @@ def run_draw(args: argparse.Namespace) -> int:
     return 0
 
 
+def run_plant(args: argparse.Namespace) -> int:
+    if args.out.exists():
+        print(f"{args.out} is there already", file=sys.stderr)
+        return 1
+    lines = planted.finding_lines(args.sarif)
+    comments = planted.plant(args.checkout, args.out, lines)
+    planted.write_map(comments, args.map)
+    wanted = sum(len(found) for found in lines.values())
+    files = len({comment.file for comment in comments})
+    print(
+        f"{len(comments)} comments in {files} Python files of {args.out}, "
+        f"for {wanted} lines with a finding"
+    )
+    return 0
+
+
 def run_metrics(args: argparse.Namespace) -> int:
     if args.metric == "false-positives" and args.labels:
         result = metrics.per_finding_check(
@@ -653,6 +680,7 @@ COMMANDS = {
     "grouping": run_grouping,
     "defectdojo": run_defectdojo,
     "draw": run_draw,
+    "plant": run_plant,
     "cves": run_cves,
     "severity": run_severity,
     "metrics": run_metrics,
