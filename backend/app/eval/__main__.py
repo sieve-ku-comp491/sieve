@@ -356,9 +356,12 @@ def run_baseline_cases(args: argparse.Namespace) -> int:
     for results in args.results:
         for item in severity_cases.read_items(results):
             items.setdefault(item.case_id, item)
-    made, not_scanned = severity_cases.cases(
-        list(items.values()), severity_cases.read_scans(args.scans)
-    )
+    try:
+        scans = severity_cases.read_scans(args.scans)
+    except findings.SarifError as error:
+        print(error, file=sys.stderr)
+        return 1
+    made, not_scanned = severity_cases.cases(list(items.values()), scans)
     severity_cases.write_cases(made, args.out)
     found = sum(1 for row in made if row.tool_severity)
     print(

@@ -3,8 +3,11 @@
 import csv
 import json
 
+import pytest
+
 from app.eval import metrics
 from app.eval.__main__ import main
+from app.eval.findings import SarifError
 from app.eval.severity_cases import Case, Item, case, cases, read_items, read_scans
 
 FILE = "src/main/java/org/x/Files.java"
@@ -89,6 +92,20 @@ def test_a_scanned_cve_without_a_finding_there_has_an_empty_severity(tmp_path):
         ("CVE-2", "", 0, 0),
     ]
     assert not_scanned == ["CVE-3"]
+
+
+def test_a_scan_that_cannot_be_read_is_not_taken_for_one_without_findings(tmp_path, capsys):
+    broken = tmp_path / "scans/CVE-1/semgrep/results.sarif"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{broken", encoding="utf-8")
+    with pytest.raises(SarifError):
+        read_scans(tmp_path / "scans")
+    results, out = tmp_path / "results.csv", tmp_path / "cases.csv"
+    write_results(results, ["CVE-1", "CWE-22", "7.5", FILE, "read@4-6"])
+    args = ["baseline-cases", "--results", str(results), "--scans", str(tmp_path / "scans")]
+    assert main([*args, "--out", str(out)]) == 1
+    assert "results.sarif" in capsys.readouterr().err
+    assert not out.exists()
 
 
 def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsys):

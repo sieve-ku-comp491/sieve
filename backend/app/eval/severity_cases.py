@@ -9,7 +9,8 @@ most severe tool severity among those findings, and an empty one when there is n
 `metrics severity-baseline` maps it to a CVSS level and compares it with the published one.
 
 A CVE without an item, or whose commit no analyzer scanned, is not a case: nothing can be
-said about it.
+said about it. A SARIF file that can't be read stops the command, so that a broken scan is
+never taken for a scan without findings.
 """
 
 import csv
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from app.cwe import related
-from app.eval.findings import SarifError, ToolFinding, read_sarif
+from app.eval.findings import ToolFinding, read_sarif
 
 COLUMNS = [
     "case_id",
@@ -80,14 +81,13 @@ def read_items(results: Path) -> list[Item]:
 
 def read_scans(folder: Path) -> dict[str, list[ToolFinding]]:
     """The findings of each CVE's scans: <folder>/<CVE>/<tool>/results.sarif. A CVE without a
-    SARIF file was not scanned and has no entry."""
+    SARIF file was not scanned and has no entry. Raises SarifError for a file that can't be
+    read."""
     scans: dict[str, list[ToolFinding]] = {}
     for sarif in sorted(folder.glob("*/*/results.sarif")):
         tool, cve = sarif.parent.name, sarif.parent.parent.name
-        try:
-            scans.setdefault(cve, []).extend(read_sarif(tool, sarif).findings)
-        except SarifError:
-            continue
+        findings = read_sarif(tool, sarif).findings
+        scans.setdefault(cve, []).extend(findings)
     return scans
 
 
