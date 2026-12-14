@@ -161,7 +161,7 @@ Three changes came out of the dev half. The prompt now follows FIRST's guidance 
 | Third prompt, vote on each metric of 5 | 0.67 (38) | 0.61 (35) |
 | Final: most common level of 5, new check parser | 0.70 (40) | 0.65 (37) |
 
-The final setup is the third prompt, template version `f7b959203a7f` in the call logs, 5 answers per model with the most common level, and the new check parser. The test run replayed only the first run's call logs, so the check's answers for the test CVEs are the first run's and no answer from the dev runs was reused. Every test CVE got a prediction.
+The final setup is the third prompt, template version `f7b959203a7f` in the call logs, 5 answers per model with the most common level, and the new check parser. The test run replayed only the first run's call logs, so the check's answers for the test CVEs are the first run's and no answer from the dev runs was reused. Every test CVE got a prediction. The results of the final setup are committed under `backend/app/eval/data/severity/`, one file per model: `dev-final/` and `test/` for the two halves, and `advisory-cves/` for the second set below. `metrics severity --cases` on a file gives that run's numbers.
 
 | Test half, 53 CVEs | deepseek-flash | gpt-6-luna |
 |---|---|---|
