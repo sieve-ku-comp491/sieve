@@ -91,8 +91,13 @@ def advisory(cve, cwes, *refs, home="https://github.com/o/r", **fields):
     }
 
 
-def commit(sha, parent, *files):
-    return {"sha": sha, "parents": [{"sha": parent}], "files": list(files)}
+def commit(sha, parent, *files, day="2026-11-01"):
+    return {
+        "sha": sha,
+        "parents": [{"sha": parent}],
+        "files": list(files),
+        "commit": {"committer": {"date": f"{day}T10:00:00Z"}},
+    }
 
 
 def changed(path, status="modified"):
@@ -353,6 +358,12 @@ def test_the_recent_cves_are_those_the_nvd_published_after_both_models_with_no_q
         ("CVE-2026-0002", "CWE-23"),
     ]
     assert {row.dataset for row in selection.locations} == {advisories.RECENT_DATASET}
+    # The log says when the fix was first public, which can be before the NVD's record.
+    assert (
+        "CVE-2026-0002",
+        "take",
+        "CWE-23 o/r@parent, first fix commit 2026-11-01, in the NVD 2026-12-01",
+    ) in (selection.log)
     assert (
         "CVE-2026-0003",
         "skip",
@@ -491,3 +502,21 @@ def test_the_committed_recent_cves_are_in_no_other_list():
     # Each has the CWE of a check or one related to it, which the item's message can name.
     counted = {cwe for group in advisories.RELATED.values() for cwe in group}
     assert {row.cwe for row in cves} <= counted & set(CWE_NAMES)
+
+
+def test_the_first_fix_is_the_earliest_commit_that_the_advisory_names():
+    listed = advisory(
+        "CVE-2026-0001",
+        ["CWE-22"],
+        "https://github.com/o/r/commit/abcdef1",
+        "https://github.com/o/r/commit/abcdef2",
+        "https://github.com/o/gone/commit/abcdef3",
+    )
+    github = FakeGitHub(
+        answers={
+            "repos/o/r/commits/abcdef1": commit("fix", "parent", day="2026-08-14"),
+            "repos/o/r/commits/abcdef2": commit("early", "older", day="2026-04-17"),
+        }
+    )
+    assert advisories.first_fix(github, listed) == "2026-04-17"
+    assert advisories.first_fix(github, advisory("CVE-2026-0002", ["CWE-22"])) == ""

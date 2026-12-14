@@ -27,7 +27,10 @@ its lines. A method that only the fix has is left out, as `severity` leaves it o
 
 The recent CVEs (docs/evaluation.md, Recent CVEs) are picked by the same rule turned around,
 with `recent=True`: the NVD published the CVE on RECENT_FROM or later, so neither model of the
-evaluation can have seen it in training. Every such CVE is needed, so there is no quota, and a
+evaluation can have seen its record or its score in training. Its fix can be older than the
+record, so the log gives the day of the earliest fix commit that the advisory names, and the
+evaluation says for which CVEs a model can have seen the fix. Every such CVE is needed, so
+there is no quota, and a
 CWE related to one of the four (app.cwe.RELATED_CWES), such as CWE-23 for CWE-22, counts too:
 the advisory's CWEs must belong to exactly one of the four, and the CVE keeps the CWE of the
 check when it has it, and its related CWE otherwise. Only advisories that GitHub published
@@ -261,6 +264,17 @@ class Changed:
     methods: list[tuple[str, int, int, str]]
 
 
+def first_fix(github: GitHub, advisory: dict) -> str:
+    """The day of the earliest commit among the advisory's GitHub commit references, or an empty
+    string when GitHub has none of them."""
+    days = []
+    for owner, repo, sha in commits(advisory):
+        info = github.api(f"repos/{owner}/{repo}/commits/{sha}")
+        if info:
+            days.append(info["commit"]["committer"]["date"][:10])
+    return min(days, default="")
+
+
 def changed_methods(github: GitHub, owner: str, repo: str, sha: str) -> Changed | str:
     """The methods that the commit changed, or why it has none that count."""
     info = github.api(f"repos/{owner}/{repo}/commits/{sha}")
@@ -407,7 +421,11 @@ def select(
                 for file, start, end, method in changed.methods
             ]
             taken += 1
-            log.append((cve, "take", f"{cwe} {owner}/{repo}@{changed.parent[:10]}"))
+            where = f"{cwe} {owner}/{repo}@{changed.parent[:10]}"
+            if recent:
+                fixed = first_fix(github, candidate.advisory)
+                where += f", first fix commit {fixed}, in the NVD {published[:10]}"
+            log.append((cve, "take", where))
     return Selection(chosen_cves, locations, log)
 
 
