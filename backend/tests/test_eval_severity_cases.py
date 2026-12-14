@@ -8,7 +8,15 @@ import pytest
 from app.eval import metrics
 from app.eval.__main__ import main
 from app.eval.findings import SarifError
-from app.eval.severity_cases import Case, Item, case, cases, read_items, read_scans
+from app.eval.severity_cases import (
+    Case,
+    Item,
+    case,
+    cases,
+    read_items,
+    read_scans,
+    trim_scans,
+)
 
 FILE = "src/main/java/org/x/Files.java"
 RESULT_COLUMNS = ["case_id", "cwe", "published_score", "file", "methods"]
@@ -75,7 +83,8 @@ def test_the_case_takes_the_most_severe_finding_at_the_location_with_a_related_c
         ("path-elsewhere", "CWE-22", "error", "src/main/java/org/x/Other.java", 5, 5),
     )
     made = case(item, read_scans(tmp_path)["CVE-1"])
-    assert made == Case("CVE-1", "CWE-22", "7.5", "error", "semgrep", 2, 1, 4)
+    # The finding of another weakness is counted apart, with its CWE and severity.
+    assert made == Case("CVE-1", "CWE-22", "7.5", "error", "semgrep", 2, 1, ("CWE-89",), "error", 4)
 
 
 def test_a_scanned_cve_without_a_finding_there_has_an_empty_severity(tmp_path):
@@ -87,9 +96,12 @@ def test_a_scanned_cve_without_a_finding_there_has_an_empty_severity(tmp_path):
     write_sarif(tmp_path / "CVE-1/semgrep/results.sarif", ("sql", "CWE-89", "error", FILE, 5, 5))
     write_sarif(tmp_path / "CVE-2/semgrep/results.sarif")
     made, not_scanned = cases(items, read_scans(tmp_path))
-    assert [(row.case_id, row.tool_severity, row.at_location, row.other_cwes) for row in made] == [
-        ("CVE-1", "", 0, 1),
-        ("CVE-2", "", 0, 0),
+    assert [
+        (row.case_id, row.tool_severity, row.at_location, row.others, row.other_cwes)
+        for row in made
+    ] == [
+        ("CVE-1", "", 0, 1, ("CWE-89",)),
+        ("CVE-2", "", 0, 0, ()),
     ]
     assert not_scanned == ["CVE-3"]
 
@@ -108,6 +120,41 @@ def test_a_scan_that_cannot_be_read_is_not_taken_for_one_without_findings(tmp_pa
     assert not out.exists()
 
 
+def test_a_cut_down_scan_gives_the_same_case(tmp_path):
+    item = Item("CVE-1", "CWE-22", "7.5", FILE, ((4, 6), (12, 15)))
+    write_sarif(
+        tmp_path / "scans/CVE-1/semgrep/results.sarif",
+        ("path-join", "CWE-23", "warning", FILE, 5, 5),
+        ("sql", "CWE-89", "error", FILE, 5, 5),
+        ("path-other", "CWE-22", "error", FILE, 8, 9),
+        ("path-elsewhere", "CWE-22", "error", "src/main/java/org/x/Other.java", 5, 5),
+        ("xss-elsewhere", "CWE-79", "error", "src/main/java/org/x/Page.java", 9, 9),
+    )
+    # A CVE without an item is not a case, so its scan isn't kept.
+    write_sarif(
+        tmp_path / "scans/CVE-9/semgrep/results.sarif", ("sql", "CWE-89", "error", FILE, 1, 1)
+    )
+    assert trim_scans([item], tmp_path / "scans", tmp_path / "kept") == 1
+
+    kept = json.loads((tmp_path / "kept/CVE-1/semgrep/results.sarif").read_text(encoding="utf-8"))
+    (run,) = kept["runs"]
+    assert [result["ruleId"] for result in run["results"]] == ["path-join", "sql", "path-other"]
+    assert [rule["id"] for rule in run["tool"]["driver"]["rules"]] == [
+        "path-join",
+        "sql",
+        "path-other",
+    ]
+    assert not (tmp_path / "kept/CVE-9").exists()
+    whole = case(item, read_scans(tmp_path / "scans")["CVE-1"])
+    assert case(item, read_scans(tmp_path / "kept")["CVE-1"]) == whole
+    assert (whole.tool_severity, whole.at_location, whole.other_cwes, whole.in_file) == (
+        "warning",
+        1,
+        ("CWE-89",),
+        3,
+    )
+
+
 def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsys):
     first, second = tmp_path / "one.csv", tmp_path / "two.csv"
     write_results(first, ["CVE-1", "CWE-22", "7.5", FILE, "read@4-6"])
@@ -123,6 +170,7 @@ def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsy
     write_sarif(scans / "CVE-2/semgrep/results.sarif", ("xss", "CWE-79", "note", FILE, 9, 9))
     out = tmp_path / "cases.csv"
     args = ["baseline-cases", "--results", str(first), "--results", str(second)]
+    args += ["--keep", str(tmp_path / "kept")]
     assert main([*args, "--scans", str(scans), "--out", str(out)]) == 0
     assert capsys.readouterr().out == (
         f"2 cases in {out}, 1 with a finding at the location, 1 CVEs not scanned\n"
@@ -130,3 +178,7 @@ def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsy
     result = metrics.severity_baseline(metrics.read_severity_baseline(out))
     # CVE-1 is published as high and the tool says error, which maps to high.
     assert (result["cases"], result["no_finding"], result["level_agreement"]) == (2, 1, 1.0)
+    # The cut-down scans are written for the two cases, and give the same cases again.
+    again = tmp_path / "again.csv"
+    assert main([*args[:5], "--scans", str(tmp_path / "kept"), "--out", str(again)]) == 0
+    assert again.read_text(encoding="utf-8") == out.read_text(encoding="utf-8")

@@ -86,6 +86,11 @@ def main(argv: list[str] | None = None) -> int:
         "--scans", type=Path, required=True, help="a folder with <CVE>/<tool>/results.sarif"
     )
     located.add_argument("--out", type=Path, required=True, help="the cases CSV")
+    located.add_argument(
+        "--keep",
+        type=Path,
+        help="a folder for each scan cut down to the results in its CVE's file, to commit",
+    )
 
     rate = commands.add_parser("severity", help="score each CVE's vulnerable code with the triage")
     rate.add_argument("--model", action="append", required=True, help="a model, repeatable")
@@ -358,10 +363,12 @@ def run_baseline_cases(args: argparse.Namespace) -> int:
             items.setdefault(item.case_id, item)
     try:
         scans = severity_cases.read_scans(args.scans)
+        made, not_scanned = severity_cases.cases(list(items.values()), scans)
+        if args.keep:
+            severity_cases.trim_scans(list(items.values()), args.scans, args.keep)
     except findings.SarifError as error:
         print(error, file=sys.stderr)
         return 1
-    made, not_scanned = severity_cases.cases(list(items.values()), scans)
     severity_cases.write_cases(made, args.out)
     found = sum(1 for row in made if row.tool_severity)
     print(

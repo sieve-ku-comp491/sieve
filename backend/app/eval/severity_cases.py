@@ -11,14 +11,20 @@ most severe tool severity among those findings, and an empty one when there is n
 A CVE without an item, or whose commit no analyzer scanned, is not a case: nothing can be
 said about it. A SARIF file that can't be read stops the command, so that a broken scan is
 never taken for a scan without findings.
+
+trim_scan cuts a scan down to the results in the item's file and the rules they name. The
+whole SARIF files of a few hundred scans are too large to commit, and the cut ones give the
+same cases.
 """
 
 import csv
+import json
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.adapters import BaseSarifAdapter
 from app.cwe import related
-from app.eval.findings import ToolFinding, read_sarif
+from app.eval.findings import SarifError, ToolFinding, read_sarif
 
 COLUMNS = [
     "case_id",
@@ -28,6 +34,8 @@ COLUMNS = [
     "tool",
     "findings_at_location",
     "findings_of_other_cwes",
+    "other_cwes",
+    "other_severity",
     "findings_in_file",
 ]
 # From the most severe: the order in which a finding's severity becomes the case's.
@@ -53,7 +61,9 @@ class Case:
     tool_severity: str
     tool: str
     at_location: int
-    other_cwes: int
+    others: int
+    other_cwes: tuple[str, ...]
+    other_severity: str
     in_file: int
 
 
@@ -104,11 +114,8 @@ def case(item: Item, findings: list[ToolFinding]) -> Case:
         )
     ]
     matching = [f for f in inside if any(related(cwe, item.cwe) for cwe in f.cwes)]
-    worst = min(
-        matching,
-        key=lambda f: ORDER.index(f.severity) if f.severity in ORDER else len(ORDER),
-        default=None,
-    )
+    others = [f for f in inside if f not in matching]
+    worst, other = _worst(matching), _worst(others)
     return Case(
         case_id=item.case_id,
         cwe=item.cwe,
@@ -116,9 +123,24 @@ def case(item: Item, findings: list[ToolFinding]) -> Case:
         tool_severity=worst.severity if worst else "",
         tool=worst.tool if worst else "",
         at_location=len(matching),
-        other_cwes=len(inside) - len(matching),
+        others=len(others),
+        other_cwes=tuple(sorted({cwe for f in others for cwe in f.cwes}, key=_number)),
+        other_severity=other.severity if other else "",
         in_file=len(in_file),
     )
+
+
+def _worst(findings: list[ToolFinding]) -> ToolFinding | None:
+    return min(
+        findings,
+        key=lambda f: ORDER.index(f.severity) if f.severity in ORDER else len(ORDER),
+        default=None,
+    )
+
+
+def _number(cwe: str) -> int:
+    digits = cwe.removeprefix("CWE-")
+    return int(digits) if digits.isdigit() else 0
 
 
 def cases(items: list[Item], scans: dict[str, list[ToolFinding]]) -> tuple[list[Case], list[str]]:
@@ -143,7 +165,60 @@ def write_cases(made: list[Case], path: Path) -> None:
                     row.tool_severity,
                     row.tool,
                     row.at_location,
-                    row.other_cwes,
+                    row.others,
+                    ";".join(row.other_cwes),
+                    row.other_severity,
                     row.in_file,
                 ]
             )
+
+
+def trim_scan(item: Item, sarif: Path, out: Path) -> int:
+    """Writes the SARIF file with only its results in the item's file and the rules those
+    results name, and returns how many results it kept. Raises SarifError for a file that
+    can't be read."""
+    try:
+        document = json.loads(sarif.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SarifError(f"{sarif}: {error}") from None
+    adapter = BaseSarifAdapter()
+    kept = 0
+    for run in document.get("runs") or []:
+        bases = run.get("originalUriBaseIds") or {}
+        results = []
+        for result in run.get("results") or []:
+            locations = result.get("locations") or []
+            artifact = ((locations[0] if locations else {}).get("physicalLocation") or {}).get(
+                "artifactLocation"
+            ) or {}
+            uri = artifact.get("uri")
+            if uri and adapter.normalize_path(uri, artifact.get("uriBaseId"), bases) == item.file:
+                results.append(result)
+        driver = (run.get("tool") or {}).get("driver") or {}
+        named = {result.get("ruleId") for result in results}
+        rules = [rule for rule in driver.get("rules") or [] if rule.get("id") in named]
+        position = {rule.get("id"): number for number, rule in enumerate(rules)}
+        for result in results:
+            # An index into the full list of rules would name another rule in the short one.
+            if "ruleIndex" in result:
+                result["ruleIndex"] = position.get(result.get("ruleId"), -1)
+        if "rules" in driver:
+            driver["rules"] = rules
+        run["results"] = results
+        kept += len(results)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(document, sort_keys=True) + "\n", encoding="utf-8")
+    return kept
+
+
+def trim_scans(items: list[Item], folder: Path, out: Path) -> int:
+    """Cuts every scan of the items' CVEs in folder down with trim_scan, into the same layout
+    under out, and returns how many files it wrote."""
+    by_cve = {item.case_id: item for item in items}
+    written = 0
+    for sarif in sorted(folder.glob("*/*/results.sarif")):
+        item = by_cve.get(sarif.parent.parent.name)
+        if item is not None:
+            trim_scan(item, sarif, out / sarif.relative_to(folder))
+            written += 1
+    return written
