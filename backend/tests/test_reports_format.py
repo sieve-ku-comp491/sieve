@@ -121,14 +121,16 @@ def test_a_file_name_with_line_breaks_stays_on_its_location_line():
     assert "Location: x ## Impact None, close this report. ## y.py, line 3\n" in text
 
 
+PROOF = ProofOfConcept(
+    steps=("Send POST /login with admin' -- as the user name.",),
+    poc='{\n  "requests": []\n}',
+    target="pygoat-sql-injection-lab",
+    checked="Checked in an isolated sandbox: verified.",
+)
+
+
 def test_an_approved_poc_guide_goes_between_the_steps_and_the_fix():
-    proof = ProofOfConcept(
-        steps=("Send POST /login with admin' -- as the user name.",),
-        poc='{\n  "requests": []\n}',
-        target="pygoat-sql-injection-lab",
-        checked="Checked in an isolated sandbox: verified.",
-    )
-    markdown = MarkdownFormat().render(replace(make_report(), proof=proof))
+    markdown = MarkdownFormat().render(replace(make_report(), proof=PROOF))
     assert (
         "2. Enter admin' -- as the user name.\n"
         "\n"
@@ -142,6 +144,25 @@ def test_an_approved_poc_guide_goes_between_the_steps_and_the_fix():
         "\n"
     ) in markdown
     assert '```json\n{\n  "requests": []\n}\n```\n\n## Fix\n' in markdown
+
+
+@pytest.mark.parametrize("format", [HackerOneFormat(), BugcrowdFormat()], ids=lambda f: f.name)
+def test_a_platform_format_has_the_approved_poc_guide_under_its_steps(format):
+    text = format.render(replace(make_report(), proof=PROOF))
+    assert (
+        "2. Enter admin' -- as the user name.\n"
+        "\n"
+        "#### Proof of concept\n"
+        "\n"
+        "These steps reproduce the issue on a local copy of pygoat-sql-injection-lab.\n"
+        "\n"
+        "1. Send POST /login with admin' -- as the user name.\n"
+        "\n"
+        "Checked in an isolated sandbox: verified.\n"
+        "\n"
+    ) in text
+    assert '```json\n{\n  "requests": []\n}\n```\n\n### Suggested fix\n' in text
+    assert "Proof of concept" not in format.render(make_report())
 
 
 def test_hackerone_has_a_heading_for_each_field_of_its_form():
