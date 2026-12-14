@@ -4,7 +4,7 @@ This document fixes the interfaces between Sieve's components, so each of us can
 
 - Plug-in contract: how the scan service runs an analyzer.
 - Triage API: what the triage agent reads and writes.
-- Report schema: what the report service produces from an approved finding.
+- Report schema: what the report service produces from an approved finding, and its PoC guide (docs/poc.md).
 - REST API: every endpoint of the back end, for the web app and the CLI.
 - Review screen API: what the review screen reads beyond the fields in docs/openapi.json.
 
@@ -421,6 +421,8 @@ Location: dockerized_labs/sql_injection_lab/app.py, lines 46 to 57
 
 Each place in `locations` has its own Location line, as the report preview shows it (docs/ui-mockups.md), so a program's triager knows where the code is.
 
+A report whose PoC guide a person approved (docs/poc.md, requirement S1) has one more section, "Proof of concept", after "Steps to reproduce": the guide's steps, how its latest sandbox check ended, and the PoC as JSON in a code block. A report without an approved guide has no such section, so its file is as above.
+
 The HackerOne and Bugcrowd formats (T4.2) use the same fields. Each file has a heading for every field of the platform's report form, so a researcher can paste each part into the field of the same name. A report is exported once per format, and every format needs the same approvals as the Markdown file (requirement F5).
 
 HackerOne (`hackerone`, `<report_id>.hackerone.md`):
@@ -508,6 +510,7 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | `POST /findings/{id}/reviews` | `api/reviews.py` | approves or rejects the finding, with `decision`, `reviewer` and an optional `comment` (docs/finding-states.md) |
 | `POST /findings/{id}/edits` | `api/reviews.py` | saves the reviewer's changes to the verdict, the reasoning or the CVSS v4.0 vector next to the AI's verdict |
 | `GET /findings/{id}/report` and the `/reports` endpoints | `api/reports.py` | the report of an approved finding (below) |
+| the `/reports/{id}/poc` endpoints | `api/poc.py` | the PoC guide of a report and its sandbox check (below, stretch goal S1) |
 
 There is no triage endpoint. The worker queues a scan's triage run itself when the scan ends as `completed` or `partial` with findings that aren't hidden (Triage API, Entry point), and the clients follow the run in `triage_run` of `GET /scans/{id}`: its models, budget, cost, status, error and `grouped_at`. `python -m app.triage` starts a run from the command line.
 
@@ -532,6 +535,18 @@ The report endpoints (backend/app/api/reports.py) call the report service. A dra
 An unknown finding or report is 404. A missing approval, a format the report was exported in already and a `version` that is no longer the latest are 409, and a text that is not a complete report or a `format` that doesn't exist is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
 
 The report preview (frontend/src/ReportPreview.jsx, `#/findings/{id}/report`) uses these endpoints as they are listed. It shows Draft the report only for an approved finding, reads the report again every 3 seconds while its `draft_job` is queued or running, and shows the job's `error` when it failed. Edit text, Draft again and Approve text send the `version` on screen. Export is offered only when `refusals` is empty, and the export check lists, as the API words them, every refusal its first two lines don't already show, such as a location that is no longer in an approved finding.
+
+The PoC endpoints (backend/app/api/poc.py) work on a report's PoC guide and its sandbox check (docs/poc.md). A guide from the model and a check are jobs that the worker runs, `poc_guide` and `poc_check`, so those two requests answer 202 with the job, and asking again while one is queued or running returns it.
+
+| Endpoint | Does |
+|---|---|
+| `GET /reports/{id}/poc` | the current guide, every version, every check with its log and image IDs, the local copy of the target it runs against or in `target_problem` why there is none, `status` (the latest check of the current version), and the latest guide and check jobs |
+| `POST /reports/{id}/poc` with `{}` | queues a new version of the guide from the model. 409 when no local copy runs the report's code. |
+| `PATCH /reports/{id}/poc` with `editor`, `version`, `steps` and `poc` | saves a guide written by hand as the next version. `version` is the one it changes, 0 for a first guide. 422 for a PoC that breaks the rules of docs/poc.md, such as a full URL. |
+| `POST /reports/{id}/poc/approve` with `approver` and `version` | approves that version, which has to be the latest |
+| `POST /reports/{id}/poc/check` with `{}` | queues a sandbox run of the approved guide. 409 when there is no guide or the latest version isn't approved. |
+
+A row of the review queue and the finding detail carry `poc_status`: `verified`, `not_verified` or `error` from the latest check of the latest guide of the finding's report, from the view `poc_status` (docs/database.md), and null before such a check. The report preview's Proof of concept panel (frontend/src/PocPanel.jsx) reads `GET /reports/{id}/poc` again every 3 seconds while a guide or check job is queued or running.
 
 The finding detail lists the reviewer's edits in `edits`, every row of `finding_edits` for the finding, newest first, with the fields of `latest_edit`, so the screen can show the edit history. The AI's verdict stays in `verdict`.
 

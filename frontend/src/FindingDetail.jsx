@@ -30,6 +30,7 @@ import {
   Empty,
   KeyList,
   PageHead,
+  PocMark,
   Problem,
   ToolButton,
 } from './ui.jsx'
@@ -318,6 +319,12 @@ function Detail({ f, reviewer, reload, onSaved }) {
               <span className="fact">
                 <Dot />
                 group of {f.group.members.length}
+              </span>
+            )}
+            {(f.poc_status || f.state === 'approved' || f.state === 'reported') && (
+              <span className="fact">
+                <Dot />
+                <PocMark status={f.poc_status} />
               </span>
             )}
           </>

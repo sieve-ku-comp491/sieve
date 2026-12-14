@@ -128,6 +128,26 @@ export function StateMark({ state, text }) {
   )
 }
 
+const POC_MARKS = {
+  verified: { tone: 't1', mark: <Icon name="check" size={12} />, word: 'verified' },
+  not_verified: { tone: 't2', mark: <Icon name="cross" size={12} />, word: 'not verified' },
+  error: { tone: 't4', mark: <i className="st edited" />, word: 'could not run' },
+}
+
+// Whether the PoC of a finding's report was verified in the sandbox
+// (docs/poc.md): the latest check of its latest guide, or "not checked".
+// `short` drops the words for a mark that a cell explains.
+export function PocMark({ status, short }) {
+  const { tone = 't4', mark = null, word = 'not checked' } = POC_MARKS[status] ?? {}
+  return (
+    <span className={`mark ${tone}`}>
+      <span className="mk">{mark}</span>
+      <span className={short ? 'vh' : undefined}>PoC {word}</span>
+      {short && <span aria-hidden="true">PoC</span>}
+    </span>
+  )
+}
+
 export function Button({ variant, size, keycap, busy, href, className, children, ...rest }) {
   const cls = classes('btn', variant === 'primary' && 'pri', size === 'xl' && 'xl', className)
   const body = (

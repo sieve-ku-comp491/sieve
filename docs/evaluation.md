@@ -15,7 +15,7 @@ The evaluation harness collects every dataset with known answers and computes th
 | `webgoat` | target | OWASP WebGoat v2026.5 | `7e198f39189f33e1912f7cbb60e24e42635ca06a` | duplicates, reports, PoC check |
 | `juice-shop` | target | OWASP Juice Shop v20.3.0 | `f189f521266f42c6bd05884468292000cee852ed` | duplicates, reports, PoC check, labeled sample |
 
-The tags of WebGoat and Juice Shop are pinned by the commit they pointed to on 12 Nov 2026, so a moved tag can't change what we test.
+The tags of WebGoat and Juice Shop are pinned by the commit they pointed to on 12 Nov 2026, so a moved tag can't change what we test. The PoC check runs the images of these commits, listed with their digests in `backend/app/poc/targets.toml`, and docs/poc.md records its runs on the three target apps (S1).
 
 ## Running it
 
