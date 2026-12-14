@@ -1,0 +1,24 @@
+cve_id,outcome,reason
+CVE-2026-84939,skip,"not recent, published in the NVD on 2026-09-10T06:17:06.460"
+CVE-2026-63194,skip,74a3366878: no changed method outside tests that the parent has; e1fd8f0479: no changed method outside tests that the parent has
+CVE-2026-120706,take,CWE-73 geoserver/geoserver@c62a9bc89a
+CVE-2026-63499,take,CWE-23 zeroturnaround/zt-zip@780a2fd9ac
+CVE-2026-63490,skip,"not recent, published in the NVD on 2026-08-20T15:18:04.577"
+CVE-2026-65829,skip,"not recent, published in the NVD on 2026-09-22T20:17:05.060"
+CVE-2026-69201,skip,bcd99cdc13: no changed method outside tests that the parent has
+CVE-2026-63436,take,CWE-22 zeroturnaround/zt-zip@0a9d0e1f33
+CVE-2026-119210,take,CWE-73 mariadb-corporation/mariadb-connector-j@12507c963c
+CVE-2026-86071,skip,"not recent, published in the NVD on 2026-09-16T19:17:58.623"
+CVE-2026-9083,skip,no GitHub commit reference
+CVE-2024-35233,take,CWE-22 geoserver/geoserver@ac2105f395
+CVE-2026-75598,skip,0c2744fcc0: no changed method outside tests that the parent has
+CVE-2026-77615,skip,701682c635: no changed method outside tests that the parent has; 94a3649080: no changed method outside tests that the parent has; 9b2f14ec4c: no changed method outside tests that the parent has; 6fe4af7306: no changed method outside tests that the parent has
+CVE-2026-133639,take,CWE-79 apache/struts@dbca7aa544
+CVE-2026-129293,skip,459210eac2: no changed method outside tests that the parent has; bb65cadfe9: no changed method outside tests that the parent has; c4f4dbe39d: no changed method outside tests that the parent has; f2c1ad7ce4: no changed method outside tests that the parent has
+CVE-2026-133643,take,CWE-79 apache/struts@c2825b2ad4
+CVE-2026-9086,skip,no GitHub commit reference
+CVE-2026-32773,skip,3c83c2c6a2: no changed method outside tests that the parent has; e739b7d349: no changed method outside tests that the parent has
+CVE-2025-53837,skip,"not recent, published in the NVD on 2026-09-18T16:17:03.527"
+CVE-2026-120704,take,CWE-94 geoserver/geoserver@f0ac64056d
+CVE-2026-76090,skip,e015939b78: no changed method outside tests that the parent has
+CVE-2026-71484,take,CWE-94 case-contract-testing/contract-case@203d8bae31

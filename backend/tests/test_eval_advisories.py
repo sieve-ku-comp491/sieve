@@ -9,6 +9,7 @@ import pytest
 from app.eval import advisories, expected, nvd, sources
 from app.eval.__main__ import main
 from app.eval.advisories import Cache, Candidate, Changed, candidates, changed_methods, commits
+from app.eval.cve_severity import CWE_NAMES
 
 OLD = """package org.x;
 
@@ -62,8 +63,10 @@ class FakeGitHub:
         self._advisories = advisories_by_cwe or {}
         self._answers = answers or {}
         self._files = files or {}
+        self.asked = []
 
-    def advisories(self, cwe):
+    def advisories(self, cwe, published_from=None):
+        self.asked.append((cwe, published_from))
         return self._advisories.get(cwe, [])
 
     def api(self, endpoint):
@@ -150,6 +153,38 @@ def test_candidates_keep_advisories_with_one_cwe_of_the_check_in_the_order_of_th
         ("CVE-2020-0005", "skip", "in CWE-Bench-Java"),
         ("CVE-2026-0006", "skip", "a recent CVE"),
         ("CVE-2026-63436", "skip", "a recent CVE"),
+    ]
+
+
+def test_for_the_recent_cves_a_related_cwe_counts_and_the_date_is_left_to_the_nvd():
+    log = []
+    found = candidates(
+        [
+            advisory("CVE-2026-0001", ["CWE-23"], nvd_published_at="2026-11-03T10:00:00Z"),
+            advisory("CVE-2026-0002", ["CWE-22", "CWE-23"]),
+            advisory("CVE-2026-0003", ["CWE-73", "CWE-36"]),
+            advisory("CVE-2026-0004", ["CWE-95", "CWE-200"]),
+            advisory("CVE-2026-0005", ["CWE-23", "CWE-79"]),
+            advisory("CVE-2026-63436", ["CWE-22"]),
+            advisory("CVE-2026-0006", ["CWE-22"], withdrawn_at="2026-11-04T00:00:00Z"),
+            advisory("CVE-2026-0007", ["CWE-89"]),
+        ],
+        bench=set(),
+        log=lambda *line: log.append(line),
+        recent=True,
+    )
+    # A CVE keeps the CWE of the check when it has it, and else its lowest related CWE.
+    assert {c.cve_id: c.cwe for c in found["CWE-22"]} == {
+        "CVE-2026-0001": "CWE-23",
+        "CVE-2026-0002": "CWE-22",
+        "CVE-2026-0003": "CWE-36",
+        "CVE-2026-63436": "CWE-22",
+    }
+    assert [(c.cve_id, c.cwe) for c in found["CWE-94"]] == [("CVE-2026-0004", "CWE-95")]
+    assert sorted(log) == [
+        ("CVE-2026-0005", "skip", "CWEs of the check: ['CWE-23', 'CWE-79']"),
+        ("CVE-2026-0006", "skip", "withdrawn"),
+        ("CVE-2026-0007", "skip", "CWEs of the check: []"),
     ]
 
 
@@ -285,6 +320,68 @@ def test_a_cve_published_before_the_recent_ones_counts(published, monkeypatch):
     assert [row.cve_id for row in selection.cves] == ["CVE-2020-0001"]
 
 
+def test_the_recent_cves_are_those_the_nvd_published_after_both_models_with_no_quota(
+    monkeypatch,
+):
+    monkeypatch.setattr(advisories, "QUOTA", {"CWE-22": 1})
+    ids = ["CVE-2026-0001", "CVE-2026-0002", "CVE-2026-0003"]
+    listed = [
+        advisory(cve, [cwe], f"https://github.com/o/r/commit/{cve[-4:]}aaa")
+        for cve, cwe in zip(ids, ["CWE-22", "CWE-23", "CWE-22"], strict=True)
+    ]
+    github = FakeGitHub(
+        {"CWE-22": [listed[0], listed[2]], "CWE-23": [listed[1], listed[0]]},
+        {
+            f"repos/o/r/commits/{cve[-4:]}aaa": commit("fix", "parent", changed(FILES))
+            for cve in ids
+        },
+        {(FILES, "parent"): OLD, (FILES, "fix"): NEW},
+    )
+    records = {
+        "CVE-2026-0001": record(published="2026-10-18T00:00:00.000"),
+        "CVE-2026-0002": record(published="2026-12-01T09:00:00.000"),
+        "CVE-2026-0003": record(published="2026-10-17T23:59:59.000"),
+    }
+    selection = advisories.select(github, records.get, set(), lambda cve: "x", recent=True)
+
+    # GitHub is asked for each related CWE, and only for what it published lately.
+    assert github.asked == [
+        (cwe, advisories.RECENT_SEARCH_FROM) for cwe in ["CWE-22", "CWE-23", "CWE-36", "CWE-73"]
+    ]
+    assert sorted((row.cve_id, row.cwe) for row in selection.cves) == [
+        ("CVE-2026-0001", "CWE-22"),
+        ("CVE-2026-0002", "CWE-23"),
+    ]
+    assert {row.dataset for row in selection.locations} == {advisories.RECENT_DATASET}
+    assert (
+        "CVE-2026-0003",
+        "skip",
+        "not recent, published in the NVD on 2026-10-17T23:59:59.000",
+    ) in (selection.log)
+
+
+def test_github_is_asked_for_recent_advisories_under_a_cache_name_of_their_own(tmp_path):
+    asked = []
+
+    class Recorded(advisories.GitHub):
+        def _get(self, url, accept):
+            asked.append(url)
+            return b'[{"cve_id": "CVE-2026-0001"}]', {}
+
+    github = Recorded("token", Cache(tmp_path))
+    assert github.advisories("CWE-23", "2026-09-01") == [{"cve_id": "CVE-2026-0001"}]
+    assert github.advisories("CWE-23") == [{"cve_id": "CVE-2026-0001"}]
+    assert github.advisories("CWE-23", "2026-09-01") == [{"cve_id": "CVE-2026-0001"}]
+    assert [url.split("?")[1] for url in asked] == [
+        "ecosystem=maven&cwes=23&type=reviewed&per_page=100&published=%3E%3D2026-09-01",
+        "ecosystem=maven&cwes=23&type=reviewed&per_page=100",
+    ]
+    assert sorted(path.name for path in (tmp_path / "advisories").iterdir()) == [
+        "cwe-23-from-2026-09-01.json",
+        "cwe-23.json",
+    ]
+
+
 def test_the_files_written_are_what_severity_reads(tmp_path, monkeypatch):
     monkeypatch.setattr(advisories, "QUOTA", {"CWE-22": 1})
     selection = advisories.select(one_fix(), lambda cve: record(), set(), lambda cve: "2026-12-08")
@@ -344,6 +441,23 @@ def test_the_command_writes_the_lists(tmp_path, monkeypatch, capsys, bench):
         assert ["CVE-2020-0002", "skip", "in CWE-Bench-Java"] in list(csv.reader(handle))
 
 
+def test_the_command_writes_the_recent_cves_to_their_own_folder(
+    tmp_path, monkeypatch, capsys, bench
+):
+    github = one_fix(nvd_published_at="2026-11-03T10:00:00Z")
+    monkeypatch.setattr(advisories, "GitHub", lambda token, cache: github)
+    monkeypatch.setattr(
+        advisories, "nvd_lookup", lambda cache, key: lambda cve: record("2026-11-03T10:00:00.000")
+    )
+    monkeypatch.setattr(advisories, "RECENT_OUT_DIR", tmp_path / "recent")
+    assert main(["advisory-cves", "--recent"]) == 0
+    assert capsys.readouterr().out == (
+        f"1 CVEs (1 CWE-22) and 2 locations in {tmp_path / 'recent'}\n"
+    )
+    rows = expected.read_csv(tmp_path / "recent" / "locations.csv")
+    assert {row.dataset for row in rows} == {advisories.RECENT_DATASET}
+
+
 def test_the_command_stops_when_github_fails(tmp_path, monkeypatch, capsys, bench):
     class Failing(FakeGitHub):
         def advisories(self, cwe):
@@ -365,3 +479,15 @@ def test_the_committed_lists_follow_the_rule():
     assert {row.case_id for row in rows} == {row.cve_id for row in cves}
     assert all(row.cvss_vector and row.vulnerable_commit for row in cves)
     assert not {row.cve_id for row in cves} & {row.cve_id for row in nvd.read_cves()}
+
+
+def test_the_committed_recent_cves_are_in_no_other_list():
+    cves = nvd.read_cves(advisories.RECENT_OUT_DIR / "cves.csv")
+    rows = expected.read_csv(advisories.RECENT_OUT_DIR / "locations.csv")
+    assert cves and {row.case_id for row in rows} == {row.cve_id for row in cves}
+    assert all(row.cvss_vector and row.vulnerable_commit for row in cves)
+    others = nvd.read_cves() + nvd.read_cves(advisories.OUT_DIR / "cves.csv")
+    assert not {row.cve_id for row in cves} & {row.cve_id for row in others}
+    # Each has the CWE of a check or one related to it, which the item's message can name.
+    counted = {cwe for group in advisories.RELATED.values() for cwe in group}
+    assert {row.cwe for row in cves} <= counted & set(CWE_NAMES)

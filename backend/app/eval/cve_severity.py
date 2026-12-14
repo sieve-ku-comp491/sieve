@@ -62,6 +62,10 @@ CWE_NAMES = {
         "Improper Limitation of a Pathname to a Restricted Directory ('Path Traversal')",
     ),
     "CWE-23": ("Relative path traversal", "Relative Path Traversal"),
+    "CWE-73": (
+        "External control of a file name or path",
+        "External Control of File Name or Path",
+    ),
     "CWE-78": (
         "OS command injection",
         "Improper Neutralization of Special Elements used in an OS Command "

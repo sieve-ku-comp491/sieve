@@ -55,7 +55,16 @@ def main(argv: list[str] | None = None) -> int:
     picked = commands.add_parser(
         "advisory-cves", help="pick a second set of CVEs from GitHub's reviewed advisories"
     )
-    picked.add_argument("--out", type=Path, default=advisories.OUT_DIR)
+    picked.add_argument(
+        "--recent",
+        action="store_true",
+        help="pick the recent CVEs instead, which the NVD published after both models' cutoff",
+    )
+    picked.add_argument(
+        "--out",
+        type=Path,
+        help="default app/eval/data/advisory-cves, or app/eval/data/recent-cves with --recent",
+    )
     picked.add_argument(
         "--cache",
         type=Path,
@@ -310,15 +319,18 @@ def run_advisory_cves(args: argparse.Namespace) -> int:
     github = advisories.GitHub(token, cache)
     lookup = advisories.nvd_lookup(cache, os.environ.get("NVD_API_KEY"))
     try:
-        selection = advisories.select(github, lookup, bench, advisories.checked_on(cache))
+        selection = advisories.select(
+            github, lookup, bench, advisories.checked_on(cache), recent=args.recent
+        )
     except (advisories.GitHubError, nvd.NvdError) as error:
         print(error, file=sys.stderr)
         return 1
-    advisories.write(selection, args.out)
+    out = args.out or (advisories.RECENT_OUT_DIR if args.recent else advisories.OUT_DIR)
+    advisories.write(selection, out)
     counts = Counter(row.cwe for row in selection.cves)
     print(
-        f"{len(selection.cves)} CVEs ({', '.join(f'{counts[c]} {c}' for c in advisories.QUOTA)}) "
-        f"and {len(selection.locations)} locations in {args.out}"
+        f"{len(selection.cves)} CVEs ({', '.join(f'{counts[c]} {c}' for c in sorted(counts))}) "
+        f"and {len(selection.locations)} locations in {out}"
     )
     return 0
 
