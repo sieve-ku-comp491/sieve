@@ -4,13 +4,13 @@ These documents turn the design in the proposal (Section 2.1, Tables 1 to 3) int
 
 | Document | What it covers | Issue |
 |---|---|---|
-| [requirements.md](requirements.md) | the functional and non-functional requirements, each with acceptance tests, and the pinned analyzers, datasets and target applications | #2 |
+| [requirements.md](requirements.md) | the functional and non-functional requirements, each with acceptance tests and its status in the MVP, and the pinned analyzers, datasets and target applications | #2 |
 | [use-cases.md](use-cases.md) | the use cases of the researcher, with the PlantUML diagram | #4 |
 | [architecture.md](architecture.md) | the component view and the deployment view: services, networks and background jobs | #5 |
 | [data-flow.md](data-flow.md) | how a finding moves from SARIF to an exported report, and what leaves the researcher's machine | #6 |
 | [finding-format.md](finding-format.md) | the finding format every adapter produces, the fingerprint and when a finding is hidden | #3 |
-| [interfaces.md](interfaces.md) | the plug-in contract, the triage API and the report schema | #3 |
-| [class-diagrams.md](class-diagrams.md) | the plug-in and SARIF adapter, the LLM provider and the report format | #8 |
+| [interfaces.md](interfaces.md) | the plug-in contract, the triage API, the report schema and every REST API endpoint | #3 |
+| [class-diagrams.md](class-diagrams.md) | the scan service and plug-in runner, the SARIF adapter, the LLM provider, the triage stage and the report format | #8 |
 | [llm-provider.md](llm-provider.md) | how every LLM call goes through LLMClient: prompt templates, the response cache, the budget, the providers and the call log, and how to add a provider | #21 |
 | [sequences.md](sequences.md) | scan and import, triage of one finding, and approval and export | #9 |
 | [database.md](database.md) | the PostgreSQL tables of the findings store, with the ER diagram | #7 |

@@ -19,7 +19,7 @@ from app.reports.models import (
     UnknownReport,
 )
 from app.reports.service import ReportService
-from app.reports.store import InMemoryReportStore, ReportStore, StoredReport
+from app.reports.store import InMemoryReportStore, ReportStore, StoredExport, StoredReport
 
 __all__ = [
     "FindingContext",
@@ -40,6 +40,7 @@ __all__ = [
     "RuleHit",
     "Severity",
     "StaleVersion",
+    "StoredExport",
     "StoredReport",
     "UnknownFormat",
     "UnknownReport",

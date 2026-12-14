@@ -1,0 +1,48 @@
+[
+  {
+    "app": "pygoat",
+    "model": "deepseek-flash",
+    "findings": 294,
+    "groups": {
+      "llm": 12,
+      "rule": 13,
+      "similarity": 1
+    },
+    "findings_in_groups": 62,
+    "questions": 31,
+    "stopped": null,
+    "calls": 31,
+    "cost_usd": "0.0035679840",
+    "cost_per_finding_usd": "0.00001214"
+  },
+  {
+    "app": "webgoat",
+    "model": "deepseek-flash",
+    "findings": 4170,
+    "groups": {
+      "llm": 1,
+      "rule": 268,
+      "similarity": 3
+    },
+    "findings_in_groups": 2668,
+    "questions": 1,
+    "stopped": null,
+    "calls": 1,
+    "cost_usd": "0.000257220",
+    "cost_per_finding_usd": "0.00000006"
+  },
+  {
+    "app": "juice-shop",
+    "model": "deepseek-flash",
+    "findings": 1681,
+    "groups": {
+      "rule": 211
+    },
+    "findings_in_groups": 487,
+    "questions": 0,
+    "stopped": null,
+    "calls": 0,
+    "cost_usd": "0",
+    "cost_per_finding_usd": "0.00000000"
+  }
+]

@@ -62,7 +62,7 @@ Approved covers both "approved as the AI left it" and "approved with edits": an 
 | `triaged`, `approved`, `rejected` | `edited` | reviewer saves an edit | An edit after an approval undoes it: the approval was for the text before the edit, and the report is drafted from the finding as the reviewer left it. |
 | `edited` | `approved`, `rejected` | reviewer | the review records which edit it decided on |
 | `approved` | `rejected`, and back | reviewer | The latest review counts. A finding that was approved and later rejected can't be exported (F5, test 1). |
-| `approved` | `reported` | report service, on export | only after the export check below passes |
+| `approved` | `reported` | report service, on the first export in any format | only after the export check below passes |
 
 `reported` is final. The exported file has left Sieve, so the API refuses new reviews and edits on a reported finding. If the researcher changes their mind, they withdraw the report by hand, and the next scan of the repository shows the finding again only if its code changed.
 
@@ -86,7 +86,7 @@ stateDiagram-v2
   draft --> draft : reviewer edits it, or it is drafted again
   draft --> text_approved : reviewer approves the text
   text_approved --> draft : reviewer edits it, or it is drafted again
-  text_approved --> exported : export check passes, Markdown file written
+  text_approved --> exported : export check passes, file written in one format
   exported --> [*]
 ```
 
@@ -164,7 +164,8 @@ left join lateral (
   order by v.created_at desc limit 1
 ) v on true;
 
-create function export_refusals(p_report uuid) returns table (reason text) language sql stable as $$
+create function export_refusals(p_report uuid, p_format text default 'markdown')
+returns table (reason text) language sql stable as $$
   with r as (select * from reports where id = p_report),
   latest_text as (
     select t.* from report_texts t join r on t.report_id = r.id order by t.version desc limit 1
@@ -174,7 +175,8 @@ create function export_refusals(p_report uuid) returns table (reason text) langu
     where (r.finding_id is not null and s.finding_id = r.finding_id)
        or (r.group_id is not null and s.group_id = r.group_id)
   )
-  select 'report is already exported' from r where r.status = 'exported'
+  select 'report is already exported as ' || p_format
+    where exists (select 1 from report_exports e where e.report_id = p_report and e.format = p_format)
   union all
   select 'report has no text' where not exists (select 1 from latest_text)
   union all
@@ -184,11 +186,13 @@ create function export_refusals(p_report uuid) returns table (reason text) langu
     from members where state in ('new', 'grouped', 'triaged', 'edited')
   union all
   select 'no approved finding in the report'
-    where not exists (select 1 from members where state = 'approved')
+    where not exists (select 1 from members where state in ('approved', 'reported'))
 $$;
 ```
 
-The export writes the file only when `export_refusals` returns no rows. It then sets the report to `exported`, and fills `review_id` in `report_findings` for each approved member, in the same transaction.
+The export writes the file only when `export_refusals` returns no rows for its format. It then records the export in `report_exports`, sets the report to `exported` if it is the first one, and fills `review_id` in `report_findings` for each approved member, in the same transaction.
+
+A report is exported once per format (requirement S2): the Markdown, HackerOne and Bugcrowd files each need their own export, and each one passes the check above. The first export makes the members `reported`, so a later export counts a `reported` member as approved. That is safe, because a `reported` finding takes no new review or edit, and the text of an exported report can't change. A format that was exported already is refused with `report is already exported as <format>`. The function above is the one of `0007_report_exports.sql`. `0004_finding_states.sql` had it with `p_report` alone.
 
 ## Saving decisions and edits through the API
 

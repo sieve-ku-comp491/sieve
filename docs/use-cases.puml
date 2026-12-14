@@ -25,7 +25,7 @@ actor "Researcher" as R
 rectangle "Sieve" {
 
   usecase "Edit the scope file" as UC1
-  usecase "Start a scan" as UC2
+  usecase "Start a scan and\nfollow its progress" as UC2
   usecase "Triage findings with AI\n(duplicates, verdict, severity)" as UC3
   usecase "View findings and\nduplicate groups" as UC4
   usecase "Read the AI verdict\nand reasoning" as UC5
