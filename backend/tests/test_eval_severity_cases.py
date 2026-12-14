@@ -1,0 +1,115 @@
+"""The cases of the severity baseline: the analyzers' own severity at a CVE's location."""
+
+import csv
+import json
+
+from app.eval import metrics
+from app.eval.__main__ import main
+from app.eval.severity_cases import Case, Item, case, cases, read_items, read_scans
+
+FILE = "src/main/java/org/x/Files.java"
+RESULT_COLUMNS = ["case_id", "cwe", "published_score", "file", "methods"]
+
+
+def write_results(path, *rows):
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(RESULT_COLUMNS)
+        writer.writerows(rows)
+
+
+def write_sarif(path, *results):
+    """A SARIF file with results given as (rule, CWE, level, file, first line, last line)."""
+    rules = {
+        rule: {"id": rule, "properties": {"tags": [f"external/cwe/{cwe.lower()}"]}}
+        for rule, cwe, *_ in results
+    }
+    listed = [
+        {
+            "ruleId": rule,
+            "level": level,
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": f"/src/{file}"},
+                        "region": {"startLine": first, "endLine": last},
+                    }
+                }
+            ],
+        }
+        for rule, _cwe, level, file, first, last in results
+    ]
+    run = {
+        "tool": {"driver": {"name": "semgrep", "rules": list(rules.values())}},
+        "results": listed,
+    }
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
+
+
+def test_items_are_the_file_and_method_lines_of_each_scored_cve(tmp_path):
+    results = tmp_path / "results.csv"
+    write_results(
+        results,
+        ["CVE-1", "CWE-22", "7.5", FILE, "read@4-6;check@12-15"],
+        ["CVE-2", "CWE-79", "6.1", "", ""],
+        ["CVE-3", "CWE-78", "9.8", "a/Run.java", "@30-30"],
+    )
+    assert read_items(results) == [
+        Item("CVE-1", "CWE-22", "7.5", FILE, ((4, 6), (12, 15))),
+        Item("CVE-3", "CWE-78", "9.8", "a/Run.java", ((30, 30),)),
+    ]
+
+
+def test_the_case_takes_the_most_severe_finding_at_the_location_with_a_related_cwe(tmp_path):
+    item = Item("CVE-1", "CWE-22", "7.5", FILE, ((4, 6), (12, 15)))
+    write_sarif(
+        tmp_path / "CVE-1/semgrep/results.sarif",
+        ("path-join", "CWE-23", "warning", FILE, 5, 5),  # a related CWE, inside read
+        ("file-open", "CWE-22", "error", FILE, 15, 18),  # overlaps the last line of check
+        ("sql", "CWE-89", "error", FILE, 5, 5),  # another weakness at the location
+        ("path-other", "CWE-22", "error", FILE, 8, 9),  # between the two methods
+        ("path-elsewhere", "CWE-22", "error", "src/main/java/org/x/Other.java", 5, 5),
+    )
+    made = case(item, read_scans(tmp_path)["CVE-1"])
+    assert made == Case("CVE-1", "CWE-22", "7.5", "error", "semgrep", 2, 1, 4)
+
+
+def test_a_scanned_cve_without_a_finding_there_has_an_empty_severity(tmp_path):
+    items = [
+        Item("CVE-1", "CWE-22", "7.5", FILE, ((4, 6),)),
+        Item("CVE-2", "CWE-79", "6.1", FILE, ((4, 6),)),
+        Item("CVE-3", "CWE-78", "9.8", FILE, ((4, 6),)),
+    ]
+    write_sarif(tmp_path / "CVE-1/semgrep/results.sarif", ("sql", "CWE-89", "error", FILE, 5, 5))
+    write_sarif(tmp_path / "CVE-2/semgrep/results.sarif")
+    made, not_scanned = cases(items, read_scans(tmp_path))
+    assert [(row.case_id, row.tool_severity, row.at_location, row.other_cwes) for row in made] == [
+        ("CVE-1", "", 0, 1),
+        ("CVE-2", "", 0, 0),
+    ]
+    assert not_scanned == ["CVE-3"]
+
+
+def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsys):
+    first, second = tmp_path / "one.csv", tmp_path / "two.csv"
+    write_results(first, ["CVE-1", "CWE-22", "7.5", FILE, "read@4-6"])
+    # The item of a CVE comes from the first results file that has it.
+    write_results(
+        second,
+        ["CVE-1", "CWE-22", "7.5", "another/File.java", "x@1-2"],
+        ["CVE-2", "CWE-79", "6.1", FILE, "show@20-30"],
+        ["CVE-3", "CWE-78", "9.8", FILE, "run@40-50"],
+    )
+    scans = tmp_path / "scans"
+    write_sarif(scans / "CVE-1/semgrep/results.sarif", ("path", "CWE-22", "error", FILE, 5, 5))
+    write_sarif(scans / "CVE-2/semgrep/results.sarif", ("xss", "CWE-79", "note", FILE, 9, 9))
+    out = tmp_path / "cases.csv"
+    args = ["baseline-cases", "--results", str(first), "--results", str(second)]
+    assert main([*args, "--scans", str(scans), "--out", str(out)]) == 0
+    assert capsys.readouterr().out == (
+        f"2 cases in {out}, 1 with a finding at the location, 1 CVEs not scanned\n"
+    )
+    result = metrics.severity_baseline(metrics.read_severity_baseline(out))
+    # CVE-1 is published as high and the tool says error, which maps to high.
+    assert (result["cases"], result["no_finding"], result["level_agreement"]) == (2, 1, 1.0)

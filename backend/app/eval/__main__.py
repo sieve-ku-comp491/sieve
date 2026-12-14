@@ -25,6 +25,7 @@ from app.eval import (
     nvd,
     pilot,
     planted,
+    severity_cases,
     sources,
     usability,
 )
@@ -70,6 +71,21 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="GitHub's and the NVD's answers, default eval-data/advisory-cves",
     )
+
+    located = commands.add_parser(
+        "baseline-cases", help="the analyzers' own severity at each CVE's vulnerable location"
+    )
+    located.add_argument(
+        "--results",
+        type=Path,
+        action="append",
+        required=True,
+        help="a results.csv of severity, whose items give the locations, repeatable",
+    )
+    located.add_argument(
+        "--scans", type=Path, required=True, help="a folder with <CVE>/<tool>/results.sarif"
+    )
+    located.add_argument("--out", type=Path, required=True, help="the cases CSV")
 
     rate = commands.add_parser("severity", help="score each CVE's vulnerable code with the triage")
     rate.add_argument("--model", action="append", required=True, help="a model, repeatable")
@@ -331,6 +347,23 @@ def run_advisory_cves(args: argparse.Namespace) -> int:
     print(
         f"{len(selection.cves)} CVEs ({', '.join(f'{counts[c]} {c}' for c in sorted(counts))}) "
         f"and {len(selection.locations)} locations in {out}"
+    )
+    return 0
+
+
+def run_baseline_cases(args: argparse.Namespace) -> int:
+    items: dict[str, severity_cases.Item] = {}
+    for results in args.results:
+        for item in severity_cases.read_items(results):
+            items.setdefault(item.case_id, item)
+    made, not_scanned = severity_cases.cases(
+        list(items.values()), severity_cases.read_scans(args.scans)
+    )
+    severity_cases.write_cases(made, args.out)
+    found = sum(1 for row in made if row.tool_severity)
+    print(
+        f"{len(made)} cases in {args.out}, {found} with a finding at the location, "
+        f"{len(not_scanned)} CVEs not scanned"
     )
     return 0
 
@@ -761,6 +794,7 @@ COMMANDS = {
     "plant": run_plant,
     "cves": run_cves,
     "advisory-cves": run_advisory_cves,
+    "baseline-cases": run_baseline_cases,
     "severity": run_severity,
     "metrics": run_metrics,
     "pilot": run_pilot,
