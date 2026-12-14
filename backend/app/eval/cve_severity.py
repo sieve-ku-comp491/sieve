@@ -284,10 +284,10 @@ def score_cves(
     progress: Callable[[str], None] | None = None,
 ) -> list[str]:
     """Scores each CVE that has a published vector with each model that hasn't scored it yet,
-    appending to the models' results. A CVE's checkout is removed once every model has scored
+    appending to the models' results. A CVE's checkout is removed when the run is done with
     it, unless keep. A model stops at its budget or at a provider's error, and a CVE stays out
-    of its results until it is scored, so the next run takes it up. Returns the CVEs whose
-    checkout failed."""
+    of its results until it is scored, so the next run fetches it again and takes it up.
+    Returns the CVEs whose checkout failed."""
     by_cve: dict[str, list[Expected]] = {}
     for row in rows:
         by_cve.setdefault(row.case_id, []).append(row)
