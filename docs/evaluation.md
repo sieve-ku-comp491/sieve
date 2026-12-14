@@ -281,6 +281,8 @@ The setup of the second set, prompt 3 with 5 answers per model, ran once on the 
 | Level too high, too low | 2, 2 | 4, 1 |
 | Cost per CVE, mean time | US$0.014, 143 s | US$0.0046, 50 s |
 
+The two results files are committed in `backend/app/eval/data/severity/recent-cves/`.
+
 Nine CVEs can't test the target of 0.7 on their own, since one CVE is 11 points, and always answering medium agrees on 5 of the 9. What they show is that the models do no better on CVEs they can't have seen in training, 3 of 7 and 4 of 9, than on the second set, whose CVEs they may have seen. All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is where both miss: the three path traversals in zt-zip and GeoServer are wrong for both, in both directions. Neither model wrote a CVE's ID in any reasoning or justification.
 
 Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
