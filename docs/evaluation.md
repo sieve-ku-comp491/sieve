@@ -974,20 +974,20 @@ A model doesn't answer the same question the same way twice, so on 14 Dec 2026 t
 
 | | deepseek-flash | gpt-6-luna |
 |---|---|---|
-| Items saved | 1,531 of 1,751 | 1,752 of 1,752 |
-| Cost | US$6.07 | US$2.16 |
-| Findings with a verdict in both runs | 1,721 | 2,009 |
-| The same verdict | 0.780 (1,342) | 0.827 (1,662) |
-| The same verdict, in the files of the test cases | 0.945 (860 of 910) | 0.922 (1,056 of 1,145) |
-| The same verdict, in the other files | 0.594 (482 of 811) | 0.701 (606 of 864) |
-| The same CVSS v4.0 level | 0.685 | 0.728 |
-| The same CVSS v4.0 vector | 0.510 | 0.551 |
-| False positives removed, first run and repeat | 0.886 and 0.909 | 0.812 and 0.786 |
+| Items saved | 1,716 of 1,751 | 1,752 of 1,752 |
+| Cost | US$6.65 | US$2.16 |
+| Findings with a verdict in both runs | 1,947 | 2,009 |
+| The same verdict | 0.797 (1,551) | 0.827 (1,662) |
+| The same verdict, in the files of the test cases | 0.945 (1,067 of 1,129) | 0.922 (1,056 of 1,145) |
+| The same verdict, in the other files | 0.592 (484 of 818) | 0.701 (606 of 864) |
+| The same CVSS v4.0 level | 0.696 | 0.728 |
+| The same CVSS v4.0 vector | 0.501 | 0.551 |
+| False positives removed, first run and repeat | 0.880 and 0.880 | 0.812 and 0.786 |
 | True positives kept, first run and repeat | 1.0 and 1.0 | 1.0 and 1.0 |
 
-deepseek-flash's repeat stopped after 1,531 items. DeepSeek limits how many calls an account makes at a time by its balance, and refused a call when the balance ran low, which ends a run. Its two shares are therefore over the 1,153 files whose findings all have a verdict in both runs, with 185 flagged real cases and 88 others, where the first run leaves 10 false positives and the repeat 8. gpt-6-luna's are over all cases: 22 and then 25 of the 117 false positives are left. Its repeat has one item more than its first run, because the grouping step asks the model about some pairs and one answer differed.
+deepseek-flash's repeat took two passes. DeepSeek limits how many calls an account makes at a time by its balance, and refused a call when the balance ran low, which ended the first pass after 1,531 items. A second run of the same scan, with 12 workers, took up the rest once the account had credit again, as a second pass did in M3.1. 35 items have no usable answer, against 25 in M3.1, and their findings count as kept. gpt-6-luna's repeat has one item more than its first run, because the grouping step asks the model about some pairs and one answer differed.
 
-Per case, the repeat gives what the first run gave: both targets of F4, test 3 hold again, and the false positives left move by 2 or 3 cases. Single verdicts move more. In the files of the test cases, 5% to 8% of the findings get another verdict. In the other files, almost all of them Semgrep's findings of a form without a CSRF token in the HTML templates, which no test case covers, 30% to 41% do: gpt-6-luna goes between true positive and unsure there, in 245 of its 258 changes, and deepseek-flash, which never answers unsure, between true and false positive. A template alone doesn't show whether its view checks the token, and the models have no steady answer for it.
+Per case, the repeat gives what the first run gave: both targets of F4, test 3 hold again. deepseek-flash leaves 14 of the 117 false positives in both runs, and gpt-6-luna 22 and then 25. They are not all the same cases: 7 of deepseek-flash's 14 are left in both runs, and 19 of gpt-6-luna's. Single verdicts move more. In the files of the test cases, 5% to 8% of the findings get another verdict. In the other files, almost all of them Semgrep's findings of a form without a CSRF token in the HTML templates, which no test case covers, 30% to 41% do: gpt-6-luna goes between true positive and unsure there, in 245 of its 258 changes, and deepseek-flash, which answered unsure once, between true and false positive. A template alone doesn't show whether its view checks the token, and the models have no steady answer for it.
 
 The score changes more than the verdict: about three findings in ten get another CVSS level in the repeat, and about half another vector, which is why the severity runs on the CVEs ask each model five times (#99).
 
