@@ -763,6 +763,8 @@ Every run of a guide's PoC in the sandbox. A row is written when the run ends, a
 
 The view `poc_status` gives each finding of `report_findings` the latest check of its report's latest guide, with `status` and `finished_at`. A finding with no row there is not checked. The review queue and the finding detail read it.
 
+Migration `0008_poc.sql` creates both tables and the view, and adds `poc_guide` and `poc_check` to the kinds of `jobs`.
+
 ### Times
 
 `verdicts`, `finding_edits`, `reviews` and `report_texts` default `created_at` to `clock_timestamp()` instead of `now()`. `now()` is the start of the transaction, so two decisions on one finding in one transaction would get the same time, and "the latest" would be undefined.
