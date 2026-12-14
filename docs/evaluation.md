@@ -27,6 +27,8 @@ From `backend/`, with the virtual environment from the README:
     python -m app.eval neutral benchmark-python
     python -m app.eval cves                        # look up CVSS vectors in the NVD
     python -m app.eval severity --help             # score the CVEs with the triage, see below
+    python -m app.eval advisory-cves --help        # pick the second set of CVEs, or the recent ones
+    python -m app.eval baseline-cases --help       # the analyzers' severity at each CVE's location
     python -m app.eval findings --help             # analyzer SARIF files as a findings CSV
     python -m app.eval metrics --help              # the metric scripts
     python -m app.eval pilot --help                # the pilot triage, see below
@@ -289,7 +291,7 @@ Nine CVEs are too few to say whether the models do better or worse on CVEs they 
 
 All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is not: of the three path traversals in zt-zip and GeoServer, gpt-6-luna has all three wrong, and deepseek-flash two, with no answer for the third. Neither model wrote a CVE's ID in any reasoning or justification.
 
-Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
+Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is in Severity baseline, below: Semgrep rates 2 of the 109.
 
 ## Neutral copies
 
@@ -485,7 +487,25 @@ These are the best times we got, and they don't show the margin that the limits 
 
 Table 5 of the proposal compares the severity step with "the analyzer's own severity". None of our tools gives a score (docs/finding-format.md), so the evaluation defines a mapping from the SARIF level in `tool_severity` to a CVSS level: error is high, warning is medium, note is low and none is none. No tool rates anything as critical. `python -m app.eval metrics severity-baseline --cases <cases.csv>` compares that level with the level of the published CVSS score. The CSV has one row per CVE, with `case_id`, `published_score` and the `tool_severity` of the most severe finding at the CVE's vulnerable location, and an empty value when the analyzers found nothing there.
 
-The mapping and the metric are done and tested on a small example. The numbers are not: they need the analyzers to run on the vulnerable commit of each of the 117 CVEs of CWE-Bench-Java, which means building 117 projects. That is a separate job, and it can start from the CVE list in `cves.csv`.
+The cases come from scans of each CVE's vulnerable commit:
+
+    python -m app.eval baseline-cases --results <a results.csv of severity> --scans <folder> --out cases.csv
+
+It reads the item of each CVE from the results of a `severity` run (Scoring the CVEs, above), its file and the lines of its methods, so the baseline looks at the code that the score step scored, and the SARIF files `<folder>/<CVE>/<tool>/results.sarif`. A finding is at the location when it is in the item's file, its lines overlap one of the item's methods, and it has the CVE's CWE or a related one (`RELATED_CWES`). The case gets the most severe tool severity among those findings, and an empty one when there is none. A CVE without an item, or whose commit wasn't scanned, is not a case.
+
+On 14 Dec 2026 the Semgrep plug-in scanned the vulnerable commit of each CVE with a vector, exported with the worker's exporter as a scan of the repository would export it, with the runner's container settings and the plug-in's limit of 600 seconds. Of the 114 CVEs of CWE-Bench-Java, 113 were scanned, in 136 minutes in all. CVE-2022-31159, in aws-sdk-java, ran out of time. 109 of the 113 have an item. All 9 recent CVEs were scanned. The cases are committed in `backend/app/eval/data/severity/baseline/`.
+
+| | CWE-Bench-Java | Recent CVEs |
+|---|---|---|
+| Cases | 109 | 9 |
+| With a finding of the CVE's CWE at the location | 2 | 0 |
+| With only findings of other CWEs there | 6 | 1 |
+| With any finding in the item's file | 15 | 2 |
+| Level agreement, of the cases with a finding | 1 of 2 | |
+
+So there is no analyzer severity to compare with for almost every CVE. Semgrep's security rules flag the vulnerable methods of 2 of the 109 CVEs with the CVE's weakness: CVE-2022-31194, a path traversal, as error, which maps to high and is published as high, and CVE-2022-46166, a code injection, as warning, which maps to medium and is published as critical. For the other 107, and for all 9 recent CVEs, it has no finding there, so `metrics severity-baseline` counts them in `no_finding`. The score step gave 103 and 110 of the same CVEs a level in the first run and agreed with the published one for 63 and 59 (Results on CWE-Bench-Java, above). The comparison of Table 5 is therefore one of coverage more than of agreement: the triage scores a vulnerability it is shown, and the analyzer rates one only where a rule of its own fires.
+
+SpotBugs is not in this baseline. It reads compiled classes, so each of the 114 projects would have to build at its vulnerable commit with the plug-in's build step, Maven on JDK 25, and many of the commits are years older than that JDK. This was not tried.
 
 ## Pilot triage
 
@@ -1207,5 +1227,5 @@ The three runs cost US$2.02 with deepseek-flash and US$0.83 with gpt-6-luna.
 
 ## Not covered yet
 
-- The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
+- SpotBugs in the severity baseline, which needs each CVE's project to build at its vulnerable commit, see Severity baseline.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
