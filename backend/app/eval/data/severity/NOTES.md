@@ -135,7 +135,7 @@ Then the chosen setup is run once on the fresh set, both models, --samples 5. Th
     sha256 selection.log   6fee90032b88e5f79c2c2f5cbd31767cb63e894e8f7f1e8fd84b2e30b1fece68
     sha256 build.py        c54007c9ab3243d7e9d40aade5d8ba89663c9210c8b04a3f00f3c8d5bc2f9688
 
-Correction: the call logs of every prompt 3 run (../severity-v3/dev, dev-s5, dev-final, test) have template version f7b959203a7f, which is what load_template gives for the committed prompt. The 7c0cae874cbe written earlier in these notes, and in docs/evaluation.md, was wrong, and is replaced here. The prompt didn't change between those runs.
+Correction: the call logs of every prompt 3 run (../severity-v3/dev, dev-s5, dev-final, test) have template version f7b959203a7f, which is what load_template gives for the committed prompt. An earlier text of these notes and of docs/evaluation.md had 7c0cae874cbe, which was wrong, and both now have f7b959203a7f. The prompt didn't change between those runs.
 
 ### Prompt 4 on all 110 (../severity-v4/dev-p4)
 
