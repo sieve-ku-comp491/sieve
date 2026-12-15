@@ -174,9 +174,9 @@ def write_cases(made: list[Case], path: Path) -> None:
 
 
 def trim_scan(item: Item, sarif: Path, out: Path) -> int:
-    """Writes the SARIF file with only its results in the item's file and the rules those
-    results name, and returns how many results it kept. Raises SarifError for a file that
-    can't be read."""
+    """Writes the SARIF file with only its results in the item's file and the rules of those
+    results, as the adapters find them, and returns how many results it kept. Raises
+    SarifError for a file that can't be read."""
     try:
         document = json.loads(sarif.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -194,16 +194,23 @@ def trim_scan(item: Item, sarif: Path, out: Path) -> int:
             uri = artifact.get("uri")
             if uri and adapter.normalize_path(uri, artifact.get("uriBaseId"), bases) == item.file:
                 results.append(result)
-        driver = (run.get("tool") or {}).get("driver") or {}
-        named = {result.get("ruleId") for result in results}
-        rules = [rule for rule in driver.get("rules") or [] if rule.get("id") in named]
-        position = {rule.get("id"): number for number, rule in enumerate(rules)}
-        for result in results:
+        # The rule of each result, found before the lists of rules get shorter: by its ID, by
+        # its index alone, or as the parent of a hierarchical ID.
+        found = [(result, adapter.find_rule(run, result)) for result in results]
+        kept_rules = {id(rule) for _, rule in found if rule}
+        tool = run.get("tool") or {}
+        position: dict[int, int] = {}
+        for component in [tool.get("driver"), *(tool.get("extensions") or [])]:
+            if isinstance(component, dict) and isinstance(component.get("rules"), list):
+                component["rules"] = [r for r in component["rules"] if id(r) in kept_rules]
+                position.update({id(r): number for number, r in enumerate(component["rules"])})
+        for result, rule in found:
             # An index into the full list of rules would name another rule in the short one.
+            index = position.get(id(rule), -1) if rule else -1
             if "ruleIndex" in result:
-                result["ruleIndex"] = position.get(result.get("ruleId"), -1)
-        if "rules" in driver:
-            driver["rules"] = rules
+                result["ruleIndex"] = index
+            if isinstance(result.get("rule"), dict) and "index" in result["rule"]:
+                result["rule"]["index"] = index
         run["results"] = results
         kept += len(results)
     out.parent.mkdir(parents=True, exist_ok=True)

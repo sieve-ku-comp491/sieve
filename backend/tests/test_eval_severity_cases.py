@@ -155,6 +155,37 @@ def test_a_cut_down_scan_gives_the_same_case(tmp_path):
     )
 
 
+def test_a_cut_down_scan_keeps_the_rule_of_a_result_that_names_it_by_index(tmp_path):
+    item = Item("CVE-1", "CWE-22", "7.5", FILE, ((4, 6),))
+
+    def rule(name, cwe):
+        return {"id": name, "properties": {"tags": [f"external/cwe/{cwe}"]}}
+
+    def result(file, **named):
+        region = {"startLine": 5, "endLine": 5}
+        place = {"artifactLocation": {"uri": f"/src/{file}"}, "region": region}
+        return {"level": "error", "locations": [{"physicalLocation": place}], **named}
+
+    rules = [rule("sql", "cwe-89"), rule("xss", "cwe-79"), rule("path", "cwe-22")]
+    results = [
+        result("src/main/java/org/x/Page.java", ruleId="xss", ruleIndex=1),
+        result(FILE, ruleIndex=2),  # no ruleId: the index alone names the rule
+        result(FILE, ruleId="sql/concat"),  # a hierarchical ID of the rule sql
+    ]
+    run = {"tool": {"driver": {"name": "tool", "rules": rules}}, "results": results}
+    scan = tmp_path / "scans/CVE-1/tool/results.sarif"
+    scan.parent.mkdir(parents=True)
+    scan.write_text(json.dumps({"runs": [run]}), encoding="utf-8")
+    whole = case(item, read_scans(tmp_path / "scans")["CVE-1"])
+    assert (whole.tool_severity, whole.at_location, whole.other_cwes) == ("error", 1, ("CWE-89",))
+
+    assert trim_scans([item], tmp_path / "scans", tmp_path / "kept") == 1
+    kept = json.loads((tmp_path / "kept/CVE-1/tool/results.sarif").read_text(encoding="utf-8"))
+    assert [r["id"] for r in kept["runs"][0]["tool"]["driver"]["rules"]] == ["sql", "path"]
+    assert [r.get("ruleIndex") for r in kept["runs"][0]["results"]] == [1, None]
+    assert case(item, read_scans(tmp_path / "kept")["CVE-1"]) == whole
+
+
 def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsys):
     first, second = tmp_path / "one.csv", tmp_path / "two.csv"
     write_results(first, ["CVE-1", "CWE-22", "7.5", FILE, "read@4-6"])
