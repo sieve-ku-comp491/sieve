@@ -30,11 +30,10 @@ with `recent=True`: the NVD published the CVE on RECENT_FROM or later, so neithe
 evaluation can have seen its record or its score in training. Its fix can be older than the
 record, so the log gives the day of the earliest fix commit that the advisory names, and the
 evaluation says for which CVEs a model can have seen the fix. Every such CVE is needed, so
-there is no quota, and a
-CWE related to one of the four (app.cwe.RELATED_CWES), such as CWE-23 for CWE-22, counts too:
-the advisory's CWEs must belong to exactly one of the four, and the CVE keeps the CWE of the
-check when it has it, and its related CWE otherwise. Only advisories that GitHub published
-since RECENT_SEARCH_FROM are read for them.
+there is no quota, and a CWE related to one of the four (app.cwe.RELATED_CWES), such as CWE-23
+for CWE-22, counts too: the advisory's CWEs must belong to exactly one of the four, and the
+CVE keeps the CWE of the check when it has it, and its related CWE otherwise. Only advisories
+that GitHub published since RECENT_SEARCH_FROM are read for them.
 
 The answers of GitHub and the NVD are kept in a cache folder, so the command can run again
 without the network and make the same lists: GitHub's advisories change every day.

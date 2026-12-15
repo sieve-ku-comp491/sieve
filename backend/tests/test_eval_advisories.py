@@ -359,16 +359,10 @@ def test_the_recent_cves_are_those_the_nvd_published_after_both_models_with_no_q
     ]
     assert {row.dataset for row in selection.locations} == {advisories.RECENT_DATASET}
     # The log says when the fix was first public, which can be before the NVD's record.
-    assert (
-        "CVE-2026-0002",
-        "take",
-        "CWE-23 o/r@parent, first fix commit 2026-11-01, in the NVD 2026-12-01",
-    ) in (selection.log)
-    assert (
-        "CVE-2026-0003",
-        "skip",
-        "not recent, published in the NVD on 2026-10-17T23:59:59.000",
-    ) in (selection.log)
+    taken = "CWE-23 o/r@parent, first fix commit 2026-11-01, in the NVD 2026-12-01"
+    assert ("CVE-2026-0002", "take", taken) in selection.log
+    skipped = "not recent, published in the NVD on 2026-10-17T23:59:59.000"
+    assert ("CVE-2026-0003", "skip", skipped) in selection.log
 
 
 def test_github_is_asked_for_recent_advisories_under_a_cache_name_of_their_own(tmp_path):
