@@ -2,10 +2,11 @@
 
 import csv
 import json
+from pathlib import Path
 
 import pytest
 
-from app.eval import metrics
+from app.eval import metrics, severity_cases
 from app.eval.__main__ import main
 from app.eval.findings import SarifError
 from app.eval.severity_cases import (
@@ -184,6 +185,17 @@ def test_a_cut_down_scan_keeps_the_rule_of_a_result_that_names_it_by_index(tmp_p
     assert [r["id"] for r in kept["runs"][0]["tool"]["driver"]["rules"]] == ["sql", "path"]
     assert [r.get("ruleIndex") for r in kept["runs"][0]["results"]] == [1, None]
     assert case(item, read_scans(tmp_path / "kept")["CVE-1"]) == whole
+
+
+@pytest.mark.parametrize("name", ["cwe-bench-java", "advisory-cves", "recent-cves"])
+def test_the_committed_scans_give_the_committed_cases(name, tmp_path):
+    data = Path(severity_cases.__file__).with_name("data") / "severity"
+    out = tmp_path / "cases.csv"
+    args = ["baseline-cases", "--results", str(data / name / "gpt-6-luna.csv")]
+    args += ["--scans", str(data / "baseline" / "scans" / name), "--out", str(out)]
+    assert main(args) == 0
+    committed = (data / "baseline" / f"{name}.csv").read_text(encoding="utf-8")
+    assert out.read_text(encoding="utf-8").splitlines() == committed.splitlines()
 
 
 def test_the_command_writes_cases_that_the_baseline_metric_reads(tmp_path, capsys):
