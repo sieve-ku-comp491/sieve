@@ -291,7 +291,7 @@ Nine CVEs are too few to say whether the models do better or worse on CVEs they 
 
 All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is not: of the three path traversals in zt-zip and GeoServer, gpt-6-luna has all three wrong, and deepseek-flash two, with no answer for the third. Neither model wrote a CVE's ID in any reasoning or justification.
 
-Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is in Severity baseline, below: Semgrep rates 2 of the 226 it was scanned on.
+Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is in Severity baseline, below: Semgrep rates 2 of the 226 cases.
 
 ## Neutral copies
 
@@ -493,7 +493,12 @@ The cases come from scans of each CVE's vulnerable commit:
 
 It reads the item of each CVE from the results of a `severity` run (Scoring the CVEs, above), its file and the lines of its methods, so the baseline looks at the code that the score step scored, and the SARIF files `<folder>/<CVE>/<tool>/results.sarif`. A finding is at the location when it is in the item's file, its lines overlap one of the item's methods, and it has the CVE's CWE or a related one (`RELATED_CWES`). The case gets the most severe tool severity among those findings, and an empty one when there is none, and it names the CWEs and the most severe severity of the other findings at the location. A CVE without an item, or whose commit wasn't scanned, is not a case, and a SARIF file that can't be read stops the command. `--keep` writes each scan with only its results in the item's file and the rules they name: the whole SARIF files of these scans are 37 MB gzipped, and the cut-down ones give the same cases.
 
-On 14 Dec 2026 the Semgrep plug-in scanned the vulnerable commit of each CVE with a vector, exported with the worker's exporter as a scan of the repository would export it, with the runner's container settings and the plug-in's limit of 600 seconds. Of the 114 CVEs of CWE-Bench-Java, 113 were scanned, in 136 minutes in all. CVE-2022-31159, in aws-sdk-java, ran out of time. 109 of the 113 have an item. All 108 CVEs of the second set were scanned, in 161 minutes, and all 9 recent CVEs. The cases are committed in `backend/app/eval/data/severity/baseline/`, with the cut-down scans under `scans/`, so the command gives the cases again from the repository.
+On 14 Dec 2026 the Semgrep plug-in scanned the vulnerable commit of each CVE with a vector, exported with the worker's exporter as a scan of the repository would export it, with the runner's container settings and the plug-in's limit of 600 seconds. Of the 114 CVEs of CWE-Bench-Java, 113 were scanned, in 136 minutes in all. CVE-2022-31159, in aws-sdk-java, ran out of time. 109 of the 113 have an item. All 108 CVEs of the second set were scanned, in 161 minutes, and all 9 recent CVEs. The cases are committed in `backend/app/eval/data/severity/baseline/`, with the cut-down scans under `scans/`, so the command gives the cases again from the repository, from backend/:
+
+    python -m app.eval baseline-cases --results app/eval/data/severity/cwe-bench-java/gpt-6-luna.csv \
+        --scans app/eval/data/severity/baseline/scans/cwe-bench-java --out cases.csv
+
+and the same with `advisory-cves` and `recent-cves` in both paths. Either model's results file gives the same cases, since the items don't depend on the model, and a test runs the three.
 
 | | CWE-Bench-Java | Second set | Recent CVEs |
 |---|---|---|---|
