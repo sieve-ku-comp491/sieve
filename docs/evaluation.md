@@ -928,6 +928,57 @@ T6.4 (#102) measures whether a person decides on a finding faster on the review 
 
 `draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
 
+## Report experiments
+
+T6.4 (#101) compares Sieve's reports with reports written by hand (requirement F6, test 3). This section was written before any report was drafted or rated.
+
+### Picking the findings
+
+Nine approved findings are rated, three from each of PyGoat, WebGoat and Juice Shop, at the commits pinned above. They come from the end-to-end run of each application, triaged with deepseek-flash.
+
+1. Take the triage items with the verdict `true_positive`. Leave out test code and copies of libraries.
+2. Sort them by fingerprint and shuffle them with the seed 20261214.
+3. Go down the list. The writer checks each finding in the code and takes it if it is a real vulnerability and its CWE differs from those already taken from that application, until there are three.
+
+Every finding passed over is recorded with the reason. A group counts as one finding.
+
+### The three versions
+
+Each finding gets three reports: a draft by deepseek-flash, a draft by gpt-6-luna and one written by hand. The models' drafts are first drafts from the same approved finding, with no edits.
+
+The hand-written report is by Daniyal, who doesn't rate. It is written before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
+
+### Rating
+
+Riad and Ali each rate all 27 reports, without talking about them first. The reports are laid out alike, named by a random code and listed in shuffled order, with nothing that says who wrote them. The key stays in `eval-data/reports/`, outside the repository, until both sheets are in. The raters have the code at the pinned commit.
+
+Each part is scored 2, 1 or 0. 2 means it can be sent as it is, 1 that it needs an edit, and 0 that it is wrong or of no use.
+
+| Criterion | 2 | 1 | 0 |
+|---|---|---|---|
+| Title and summary | names the weakness and the place, and matches the code | vague, or partly wrong | wrong weakness or place |
+| Impact | what an attacker gets, fitting the severity | generic, or somewhat over or under the severity | does not follow from the code |
+| Steps to reproduce | a triager can follow them to trigger the weakness | a step is missing or unclear | they would not trigger it |
+| Fix | removes the weakness in this code | right idea, needs work to apply here | would not remove it |
+| References | relevant pages that exist | one is off topic or missing | dead or made up |
+
+Each report also gets:
+
+- `made_up`: a statement the code does not support, quoted, or empty.
+- `submit`: `as_is`, `small_edits`, `rewrite` or `no`.
+
+The rating sheet has one row per report: `code`, `rater`, `title_summary`, `impact`, `steps`, `fix`, `references`, `made_up` and `submit`.
+
+### Numbers reported
+
+For each of the three sources: the mean of each criterion, the mean total out of 10, the share of reports with a made-up statement and the share rated `as_is` or `small_edits`. The share of scores on which the two raters agree exactly is reported with them. With nine findings and two raters these show large differences only. A rater may still guess which reports a model wrote from their style.
+
+### End-to-end runs and the baseline
+
+Each application gets one complete run: a scan started from the scan page, its triage with deepseek-flash, and a draft, approval and export of its three picked findings. Reported for each: the time of the scan, the triage and the report steps, the cost, and every step that failed with the reason. The share of runs that fail counts every run started, repeats included.
+
+The baseline is the time to do the same work by hand: run the same analyzers from the command line, then write the report of each of the nine findings. The writer times each report from opening the analyzer output to the finished text. The hand-written reports of the rating are the ones timed.
+
 ## Triage of a PyGoat scan
 
 On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in four runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
