@@ -1,6 +1,6 @@
 # UI mockups
 
-The screens of the review web app as the MVP builds them: the scan page and a scan's progress page, the review queue, the finding detail and the report preview. Requirement N7, test 1 checks the finding detail against them.
+The screens of the review web app as the MVP builds them: the scan page and a scan's progress page, the review queue, the finding detail and the report preview. Requirement N7, test 1 checks the finding detail against the design review's mockups in docs/ui/ (D1.1), not against these screenshots, which show what was built.
 
 Figma file: https://www.figma.com/design/dgtGG5MUcoDXTBwoS258YN/Sieve-UI-mockups?node-id=0-1
 
