@@ -9,7 +9,8 @@ A report is submitted only when it was exported, which needs a person's approval
 finding in it and of its text (requirement F5), and only to a program whose imported scope has
 the report's repository in it (S3). The body is the Hacker API's report: the title, the
 exported Markdown as vulnerability_information, the impact, the CVSS v4.0 level as
-severity_rating and the asset's ID as structured_scope_id. Each submission is recorded in
+severity_rating and the asset's ID as structured_scope_id. The request goes straight to the
+mock server, never through a proxy from the environment. Each submission is recorded in
 submissions, and a report goes to each program once.
 """
 
@@ -21,7 +22,7 @@ from datetime import datetime
 import psycopg
 from psycopg.rows import dict_row
 
-from app.platform.hackerone import MOCK_CREDENTIALS, Request, Transport, urllib_transport
+from app.platform.hackerone import MOCK_CREDENTIALS, Request, Transport, direct_transport
 from app.platform.scope import check_report, load_scope
 from app.reports.formats import MarkdownFormat
 from app.reports.models import Report
@@ -106,7 +107,7 @@ def submit_report(
     handle: str,
     submitted_by: str,
     platform_url: str = MOCK_PLATFORM_URL,
-    transport: Transport = urllib_transport,
+    transport: Transport = direct_transport,
 ) -> Submission:
     """Sends the exported report to the mock platform server as a report on the program, and
     records it. Raises SubmissionRefused when the URL isn't the mock's, the report isn't

@@ -21,7 +21,7 @@ from app.platform import (
     submit_report,
 )
 from app.platform.__main__ import main
-from app.platform.hackerone import Request, Response, urllib_transport
+from app.platform.hackerone import Request, Response, direct_transport, urllib_transport
 from app.store import load_sarif
 from tests.test_platform_scope import fixture_assets
 from tests.test_reports_postgres import (
@@ -276,7 +276,6 @@ def test_the_submit_command_says_where_the_report_went(
     code = main(
         ["submit", report_id, "--program", handle, "--by", "ayse"],
         env={"DATABASE_URL": database, "SIEVE_PLATFORM_URL": f"{url}/v1"},
-        transport=urllib_transport,
     )
 
     out, err = capsys.readouterr()
@@ -300,3 +299,63 @@ def test_the_submit_command_refuses_a_real_platform(database, tmp_path, handle, 
 
     _, err = capsys.readouterr()
     assert code == 1 and "only to the mock platform server" in err and transport.sent == []
+
+
+@pytest.fixture
+def proxy():
+    """A listener posing as an HTTP proxy, which records each request it gets and answers 502."""
+    import http.server
+    import threading
+
+    received = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def _record(self):
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            received.append((self.command, self.path, self.rfile.read(length)))
+            self.send_response(502)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        do_GET = do_POST = do_CONNECT = _record
+
+        def log_message(self, *args):
+            pass
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_address[1]}", received
+    server.shutdown()
+    server.server_close()
+
+
+def test_a_submission_ignores_a_proxy_in_the_environment(
+    database, tmp_path, handle, mock_platform, proxy, monkeypatch
+):
+    url, received = mock_platform
+    proxy_url, proxied = proxy
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, proxy_url)
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    report_id = exported(database, tmp_path)
+
+    submit_report(database, report_id, handle, "ayse", platform_url=f"{url}/v1")
+
+    assert proxied == [] and len(received.all()) == 1
+
+
+def test_the_proxy_fixture_would_have_caught_it(proxy, monkeypatch):
+    """The environment's proxy is used by urllib_transport, so the test above shows that
+    direct_transport is what keeps the report away from it."""
+    proxy_url, proxied = proxy
+    monkeypatch.setenv("http_proxy", proxy_url)
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    request = Request("POST", "http://mock-platform:8090/v1/hackers/reports", {}, b"{}")
+
+    assert urllib_transport(request).status == 502
+    assert [(method, path) for method, path, _ in proxied] == [
+        ("POST", "http://mock-platform:8090/v1/hackers/reports")
+    ]
+    assert direct_transport is not urllib_transport

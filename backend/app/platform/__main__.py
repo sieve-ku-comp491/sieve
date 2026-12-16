@@ -29,7 +29,7 @@ from app.platform.hackerone import (
     HackerOneError,
     Transport,
     check_handle,
-    urllib_transport,
+    direct_transport,
 )
 from app.platform.scope import (
     NoProgramScope,
@@ -59,7 +59,7 @@ def main(
     argv: list[str] | None = None,
     env: Mapping[str, str] | None = None,
     client_factory: ClientFactory = hackerone_client,
-    transport: Transport = urllib_transport,
+    transport: Transport = direct_transport,
 ) -> int:
     env = os.environ if env is None else env
     parser = argparse.ArgumentParser(prog="python -m app.platform")
