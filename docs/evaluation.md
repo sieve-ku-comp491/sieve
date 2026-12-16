@@ -27,6 +27,8 @@ From `backend/`, with the virtual environment from the README:
     python -m app.eval neutral benchmark-python
     python -m app.eval cves                        # look up CVSS vectors in the NVD
     python -m app.eval severity --help             # score the CVEs with the triage, see below
+    python -m app.eval advisory-cves --help        # pick the second set of CVEs, or the recent ones
+    python -m app.eval baseline-cases --help       # the analyzers' severity at each CVE's location
     python -m app.eval findings --help             # analyzer SARIF files as a findings CSV
     python -m app.eval metrics --help              # the metric scripts
     python -m app.eval pilot --help                # the pilot triage, see below
@@ -289,7 +291,7 @@ Nine CVEs are too few to say whether the models do better or worse on CVEs they 
 
 All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is not: of the three path traversals in zt-zip and GeoServer, gpt-6-luna has all three wrong, and deepseek-flash two, with no answer for the third. Neither model wrote a CVE's ID in any reasoning or justification.
 
-Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
+Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is in Severity baseline, below: Semgrep rates 2 of the 226 cases.
 
 ## Neutral copies
 
@@ -485,7 +487,50 @@ These are the best times we got, and they don't show the margin that the limits 
 
 Table 5 of the proposal compares the severity step with "the analyzer's own severity". None of our tools gives a score (docs/finding-format.md), so the evaluation defines a mapping from the SARIF level in `tool_severity` to a CVSS level: error is high, warning is medium, note is low and none is none. No tool rates anything as critical. `python -m app.eval metrics severity-baseline --cases <cases.csv>` compares that level with the level of the published CVSS score. The CSV has one row per CVE, with `case_id`, `published_score` and the `tool_severity` of the most severe finding at the CVE's vulnerable location, and an empty value when the analyzers found nothing there.
 
-The mapping and the metric are done and tested on a small example. The numbers are not: they need the analyzers to run on the vulnerable commit of each of the 117 CVEs of CWE-Bench-Java, which means building 117 projects. That is a separate job, and it can start from the CVE list in `cves.csv`.
+The cases come from scans of each CVE's vulnerable commit:
+
+    python -m app.eval baseline-cases --results <a results.csv of severity> --scans <folder> --out cases.csv --keep <folder>
+
+It reads the item of each CVE from the results of a `severity` run (Scoring the CVEs, above), its file and the lines of its methods, so the baseline looks at the code that the score step scored, and the SARIF files `<folder>/<CVE>/<tool>/results.sarif`. A finding is at the location when it is in the item's file, its lines overlap one of the item's methods, and it has the CVE's CWE or a related one (`RELATED_CWES`). The case gets the most severe tool severity among those findings, and an empty one when there is none, and it names the CWEs and the most severe severity of the other findings at the location. A CVE without an item, or whose commit wasn't scanned, is not a case, and a SARIF file that can't be read stops the command. `--keep` writes each scan with only its results in the item's file and the rules they name: the whole SARIF files of these scans are 37 MB gzipped, and the cut-down ones give the same cases.
+
+On 14 Dec 2026 the Semgrep plug-in scanned the vulnerable commit of each CVE with a vector, exported with the worker's exporter as a scan of the repository would export it, with the runner's container settings and the plug-in's limit of 600 seconds. Of the 114 CVEs of CWE-Bench-Java, 113 were scanned, in 136 minutes in all. CVE-2022-31159, in aws-sdk-java, ran out of time. 109 of the 113 have an item. All 108 CVEs of the second set were scanned, in 161 minutes, and all 9 recent CVEs. The cases are committed in `backend/app/eval/data/severity/baseline/`, with the cut-down scans under `scans/`, so the command gives the cases again from the repository, from backend/:
+
+    python -m app.eval baseline-cases --results app/eval/data/severity/cwe-bench-java/gpt-6-luna.csv \
+        --scans app/eval/data/severity/baseline/scans/cwe-bench-java --out cases.csv
+
+and the same with `advisory-cves` and `recent-cves` in both paths. Either model's results file gives the same cases, since the items don't depend on the model, and a test runs the three.
+
+| | CWE-Bench-Java | Second set | Recent CVEs |
+|---|---|---|---|
+| Cases | 109 | 108 | 9 |
+| With a finding of the CVE's CWE at the location | 2 | 0 | 0 |
+| With only findings of other CWEs there | 6 | 6 | 1 |
+| With any finding in the item's file | 15 | 16 | 2 |
+| Level agreement, of the cases with a finding | 1 of 2 | | |
+
+So there is no analyzer severity to compare with for almost every CVE. Over the three lists, Semgrep's security rules flag the vulnerable methods of 2 of 226 CVEs with the CVE's weakness, both in CWE-Bench-Java: CVE-2022-31194, a path traversal, as error, which maps to high and is published as high, and CVE-2022-46166, a code injection, as warning, which maps to medium and is published as critical. For the other 107, for all 108 of the second set and for all 9 recent CVEs, it has no such finding there, so `metrics severity-baseline` counts them in `no_finding`. On the same 109 CVEs of CWE-Bench-Java, the score step gave 102 and 109 a level in the first run and agreed with the published one for 63 and 59 (Results on CWE-Bench-Java, above). The comparison of Table 5 is therefore one of coverage more than of agreement: the triage scores a vulnerability it is shown, and the analyzer rates one only where a rule of its own fires.
+
+The 13 cases with only findings of other CWEs at the location show how far that count could stretch. The level is the one that the most severe of those findings maps to:
+
+| CVE | CVE's CWE, published level | CWEs of the findings there | Their level |
+|---|---|---|---|
+| CVE-2013-7285 | CWE-78, critical | CWE-470 | medium |
+| CVE-2020-29204 | CWE-79, medium | CWE-352 | medium |
+| CVE-2021-4178 | CWE-94, medium | CWE-502 | medium |
+| CVE-2022-31192 | CWE-79, medium | CWE-93 | medium |
+| CVE-2022-44262 | CWE-94, critical | CWE-470 | medium |
+| CVE-2023-51770 | CWE-94, high | CWE-470 | medium |
+| CVE-2016-0784 | CWE-22, medium | CWE-93 | medium |
+| CVE-2017-17837 | CWE-79, medium | CWE-614, CWE-1004 | medium |
+| CVE-2020-2244 | CWE-79, medium | CWE-1333 | low |
+| CVE-2021-21234 | CWE-22, high | CWE-352 | medium |
+| CVE-2025-26074 | CWE-78, critical | CWE-94 | medium |
+| CVE-2026-62379 | CWE-94, critical | CWE-470, CWE-502 | medium |
+| CVE-2026-120704 | CWE-94, high | CWE-470 | medium |
+
+The first six are of CWE-Bench-Java, the next six of the second set and the last is a recent CVE. Seven of them could be the CVE's flaw under another CWE, which `RELATED_CWES` doesn't put together: unsafe reflection (CWE-470) or deserialization (CWE-502) where the CVE is a code or command injection, and a code injection where it is a command injection. The other six are another weakness in the same method, such as a missing CSRF token, a CRLF injection or a cookie flag. Counting the seven, Semgrep has a severity for 9 of the 226 CVEs, and its level agrees with the published one for 2 of the 9, since all seven are warnings and six of those CVEs are published as high or critical.
+
+SpotBugs is not in this baseline. It reads compiled classes, so each of the 114 projects would have to build at its vulnerable commit with the plug-in's build step, Maven on JDK 25, and many of the commits are years older than that JDK. This was not tried.
 
 ## Pilot triage
 
@@ -1207,5 +1252,5 @@ The three runs cost US$2.02 with deepseek-flash and US$0.83 with gpt-6-luna.
 
 ## Not covered yet
 
-- The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
+- SpotBugs in the severity baseline, which needs each CVE's project to build at its vulnerable commit, see Severity baseline.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.
