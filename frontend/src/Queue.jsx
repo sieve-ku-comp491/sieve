@@ -34,6 +34,7 @@ import {
   KeyList,
   Keycap,
   Meter,
+  PocMark,
   Problem,
   Section,
   Severity,
@@ -843,6 +844,11 @@ function FindingRow({ row, current, room, onFocus, onOpen, onToggle }) {
           </a>
           {say && <span className="q-say">{say}</span>}
         </span>
+        {item.poc_status && (
+          <span className="q-poc">
+            <PocMark status={item.poc_status} short />
+          </span>
+        )}
       </span>
       <span className="q-file" role="cell">
         {member ? (

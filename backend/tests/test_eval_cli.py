@@ -56,7 +56,13 @@ def test_false_positives_per_finding_with_labels(tmp_path, capsys):
 
 @pytest.mark.parametrize(
     "command",
-    [["expected"], ["neutral", "benchmark-python"], ["neutral", "benchmark-java"], ["cves"]],
+    [
+        ["expected"],
+        ["neutral", "benchmark-python"],
+        ["neutral", "benchmark-java"],
+        ["cves"],
+        ["advisory-cves"],
+    ],
 )
 def test_commands_need_fetch_first(command, tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path))

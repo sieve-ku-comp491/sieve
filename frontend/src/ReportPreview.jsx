@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { patchJson, postJson, useApi } from './api.js'
+import PocPanel from './PocPanel.jsx'
 import {
   findingTitle,
   levelLabel,
@@ -42,7 +43,7 @@ const COVERED = [
   /^current report text is not approved$/,
   /^finding \S+ is \w+, not decided$/,
   /^no approved finding in the report$/,
-  /^report is already exported$/,
+  /^report is already exported( as \w+)?$/,
 ]
 
 function isActive(job) {
@@ -867,6 +868,7 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
               </p>
             </div>
           </Panel>
+          {report && <PocPanel report={report} reviewer={reviewer} />}
           {report && <Versions report={report} />}
         </div>
       </div>

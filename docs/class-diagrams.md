@@ -905,7 +905,7 @@ classDiagram
 
 ## Report format
 
-A report format turns a `Report` into the text of one exported file. Markdown is the core format, and `default_formats()` gives only `MarkdownFormat`. The HackerOne and Bugcrowd formats are stretch goals (T4.2, #130) and don't exist in the code yet. The fields of `Report` follow the report schema in docs/interfaces.md. `Severity` and `Location` here are the report's own, in `backend/app/reports/models.py`, not the triage stage's.
+A report format turns a `Report` into the text of one exported file. Markdown is the core format, and `default_formats()` also gives `HackerOneFormat` and `BugcrowdFormat` (T4.2, #130), each in `backend/app/reports/formats.py` and registered there without a change to `ReportService`. A report is exported once per format. The fields of `Report` follow the report schema in docs/interfaces.md. `Severity` and `Location` here are the report's own, in `backend/app/reports/models.py`, not the triage stage's.
 
 ```mermaid
 classDiagram
@@ -921,11 +921,13 @@ classDiagram
     +render(report: Report) str
   }
   class HackerOneFormat {
-    <<stretch>>
+    +name: str
+    +file_extension: str
     +render(report: Report) str
   }
   class BugcrowdFormat {
-    <<stretch>>
+    +name: str
+    +file_extension: str
     +render(report: Report) str
   }
   class Report {
@@ -999,7 +1001,7 @@ classDiagram
     +redraft(report_id: str) Report
     +approve_text(report_id: str, version: int, approver: str) Report
     +export(report_id: str, exported_by: str, format: str) str
-    +export_check(report_id: str) list~str~
+    +export_check(report_id: str, format: str) list~str~
     +get(report_id: str) Report
     +versions(report_id: str) list~ReportText~
   }
@@ -1013,7 +1015,7 @@ classDiagram
     +texts(report_id: str) list~ReportText~
     +add_text(report_id: str, text: ReportText, finding_ids: tuple~str~, after: int) ReportText
     +approve_text(report_id: str, version: int, approver: str, at: datetime) ReportText
-    +export_refusals(report_id: str) list~str~
+    +export_refusals(report_id: str, format: str) list~str~
     +mark_exported(report_id: str, version: int, path: str, exported_by: str, at: datetime, format: str)
   }
   class PostgresReportStore {
@@ -1033,6 +1035,14 @@ classDiagram
     +export_path: str
     +exported_by: str
     +format: str
+    +exports: tuple~StoredExport~
+  }
+  class StoredExport {
+    +format: str
+    +path: str
+    +exported_by: str
+    +exported_at: datetime
+    +text_version: int
   }
   class ReportJobs {
     +item(finding_id: str) Item
@@ -1095,6 +1105,7 @@ classDiagram
   ReportStore <|.. PostgresReportStore
   ReportStore <|.. InMemoryReportStore
   ReportStore ..> StoredReport
+  StoredReport o-- StoredExport
   ReportStore ..> ReportText
   ReportJobs ..> Item
   Item --> DraftJob
@@ -1114,6 +1125,6 @@ classDiagram
 
 `edit()`, when the reviewer changes a part of the text, and `redraft()`, when the reviewer asks for a new draft, each save a new version without an approval, so the text has to be approved again with `approve_text()`. The earlier versions stay. `edit()` changes the six text parts, and raises `ReportInvalid` if the result is not a complete report. A draft and an edit are held to the same limits: a title of at most 200 characters, a summary, impact and fix of at most 10,000 each, at most 30 steps and 30 references of at most 2,000 characters each, and no control character other than tab and line breaks. An edit that changes nothing saves nothing, so it doesn't undo an approval. `redraft()` sends the earlier text and the number of the new draft as data, so it is a different request and the cache can't answer it with the same text. It drafts from the members that are approved at that time, and those become the report's findings, so after a member is rejected or approved or the reviewer edits the severity, a new draft brings the text up to date. The export refuses a member approved after the text was drafted, or one the text was drafted from that is no longer approved, and asks for a new draft. The store checks this again in the export's own transaction, under its locks, so a rejection that lands while the export file is written can't slip through. An edit's CWE check also counts only the members the text was drafted from. `approve_text()` takes the version the reviewer read, and raises `StaleVersion` if a newer one has been saved, so a newer text can't be approved unseen. An exported report is final: `edit()`, `redraft()` and `approve_text()` raise `ReportExported` for it, as the API refuses new edits on a reported finding (docs/finding-states.md).
 
-The store behind the service is an interface. The tests use an in-memory store, and the Postgres store on the tables of docs/database.md implements the same interface. Given the data folder, the Postgres store drafts from the scan's checkout: the lines around the findings and the verdict's cited lines, 20 on each side as in the triage item, with every finding of the scan in those files masked by its adapter first, so a secret Gitleaks found a few lines away stays hidden. Without the data folder, or for a file it can't read, it sends the flagged lines only. HackerOne's format maps the severity to its CVSS-based rating, and Bugcrowd's maps it to a VRT priority.
+The store behind the service is an interface. The tests use an in-memory store, and the Postgres store on the tables of docs/database.md implements the same interface. Given the data folder, the Postgres store drafts from the scan's checkout: the lines around the findings and the verdict's cited lines, 20 on each side as in the triage item, with every finding of the scan in those files masked by its adapter first, so a secret Gitleaks found a few lines away stays hidden. Without the data folder, or for a file it can't read, it sends the flagged lines only. HackerOne's format gives the severity as the CVSS v4.0 vector and score with the level HackerOne names. Bugcrowd's finds the VRT entry of the finding's CWE in `reports/vrt.py`, a table generated from Bugcrowd's own CWE mapping by `scripts/build_vrt_table.py`, and gives the entry's priority, or the CVSS level's when the VRT rates the entry as varying or has no entry for the CWE.
 
 A draft calls an LLM, and only the worker has the API keys. So the API makes `ReportService` without a client, for edits, approvals and exports, and `ReportJobs` in `backend/app/reports/jobs.py` queues each draft as a `report_draft` job: `queue_draft()` for the first draft of an approved finding or group, `queue_redraft()` for a new one. An `Item` is the finding or its group, with its approved members, its report and its latest `DraftJob`. The worker runs the job with `run_draft_job()`, which makes a `ReportService` with an `LLMClient` on the first model of the scan's latest triage run and what is left of that run's budget, so a draft's calls are charged to the run.

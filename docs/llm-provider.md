@@ -110,7 +110,7 @@ The cache key is the SHA-256 of the model, the messages, max_tokens, effort, tem
 
 Only complete answers with text are cached. A refusal, a cut-off or empty answer, or a failed call is sent again the next time.
 
-`PostgresCallStore` is both the call log and the cache. Its `get` returns the latest complete answer with text and the same key from `llm_calls`, leaving out cache hits and failed calls. Running a finished evaluation again therefore makes no API calls (N6 test 3). Tests and the manual check use `InMemoryResponseCache` and `InMemoryCallLog` instead.
+`PostgresCallStore` is both the call log and the cache. Its `get` returns the latest complete answer with text and the same key from `llm_calls`, leaving out cache hits and failed calls. Running a finished evaluation again therefore makes no API calls, except for a call that had no complete answer the first time, which is sent again (N6 test 3; docs/evaluation.md, A finished run again, from the cache). Tests and the manual check use `InMemoryResponseCache` and `InMemoryCallLog` instead.
 
 ## Call log
 

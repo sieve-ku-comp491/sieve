@@ -35,9 +35,14 @@ erDiagram
   duplicate_groups |o--o{ reports : "reported in"
   reports ||--|{ report_texts : "has versions"
   llm_calls |o--o{ report_texts : "drafted"
+  reports ||--o{ report_exports : "exported as"
   reports ||--o{ report_findings : "covers"
   findings ||--o{ report_findings : "covered by"
   reviews |o--o{ report_findings : "approved"
+  reports ||--o{ poc_guides : "has PoC versions"
+  llm_calls |o--o{ poc_guides : "drafted"
+  poc_guides ||--o{ poc_checks : "run in"
+  jobs |o--o{ poc_checks : "ran"
   program_scopes ||--o{ program_assets : "lists"
 
   scans {
@@ -256,10 +261,47 @@ erDiagram
     timestamptz approved_at
     timestamptz created_at
   }
+  report_exports {
+    uuid report_id PK
+    text format PK
+    uuid exported_text_id FK
+    text export_path
+    text exported_by
+    timestamptz exported_at
+  }
   report_findings {
     uuid report_id PK
     uuid finding_id PK
     uuid review_id FK
+  }
+  poc_guides {
+    uuid id PK
+    uuid report_id FK
+    int version
+    text source
+    uuid llm_call_id FK
+    text author
+    text target
+    text_array steps
+    jsonb poc
+    text approved_by
+    timestamptz approved_at
+    timestamptz created_at
+  }
+  poc_checks {
+    uuid id PK
+    uuid guide_id FK
+    uuid job_id FK
+    text status
+    text reason
+    text target
+    text target_image
+    text target_image_id
+    text runner_image
+    text runner_image_id
+    text log
+    timestamptz started_at
+    timestamptz finished_at
   }
   program_scopes {
     uuid id PK
@@ -469,9 +511,9 @@ The queue of background jobs (docs/architecture.md, deployment view). Like `anal
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
 | `id` | uuid | no | primary key, returned by the API when it starts a job |
-| `kind` | text | no | `scan`, `triage` or `report_draft` |
+| `kind` | text | no | `scan`, `triage`, `report_draft`, `poc_guide` or `poc_check` |
 | `status` | text | no | `queued`, `running`, `succeeded` or `failed` |
-| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group. Never image names, paths or flags (docs/architecture.md). |
+| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group, and `{"report_id": "..."}` for a PoC guide or a PoC check (docs/poc.md). Never image names, paths or flags (docs/architecture.md). |
 | `error` | text | yes | why the job failed |
 | `created_at` | timestamptz | no | |
 | `started_at` | timestamptz | yes | |
@@ -487,7 +529,7 @@ These tables hold everything that happens after a scan: the triage runs, the AI'
 
 What the AI produced is never overwritten. A reviewer's change goes into its own row next to the original, so both stay (requirement F5), and every AI decision links to the calls that produced it (requirement N3).
 
-Like `analyzer_runs` and `jobs`, five of these tables are not among the eight in the proposal: `triage_runs`, `verdict_llm_calls`, `finding_edits`, `report_texts` and `report_findings`. Each one stores something a requirement asks for, given in its section.
+Like `analyzer_runs` and `jobs`, six of these tables are not among the eight in the proposal: `triage_runs`, `verdict_llm_calls`, `finding_edits`, `report_texts`, `report_exports` and `report_findings`. Each one stores something a requirement asks for, given in its section.
 
 ### triage_runs
 
@@ -634,14 +676,16 @@ One report for one triage item: an approved finding, or the approved members of 
 | `finding_id` | uuid | yes | the finding, for a report on one finding. References `findings`. |
 | `group_id` | uuid | yes | the group, for a report on a duplicate group. References `duplicate_groups`. |
 | `status` | text | no | `draft` or `exported` |
-| `format` | text | no | the report format's `name`. Default `markdown`. |
-| `exported_text_id` | uuid | yes | the text version that was exported, references `report_texts` together with `id`, so it must be one of this report's own versions |
-| `export_path` | text | yes | the file written in `./exports` |
-| `exported_by` | text | yes | who exported it |
+| `format` | text | no | the `name` of the format of the first export. Default `markdown`. |
+| `exported_text_id` | uuid | yes | the text version of the first export, references `report_texts` together with `id`, so it must be one of this report's own versions |
+| `export_path` | text | yes | the file of the first export, written in `./exports` |
+| `exported_by` | text | yes | who made the first export |
 | `created_at` | timestamptz | no | |
-| `exported_at` | timestamptz | yes | |
+| `exported_at` | timestamptz | yes | when the first export happened |
 
 Check constraints: exactly one of `finding_id` and `group_id` is set, and `exported_at`, `exported_text_id`, `export_path` and `exported_by` are set exactly when `status` is `exported`.
+
+The first export sets the status to `exported`, which locks the text and makes the findings `reported` (docs/finding-states.md). The fields above describe that first export. Every export, the first included, has a row in `report_exports`.
 
 ### report_texts
 
@@ -671,6 +715,21 @@ Every version of a report's text. The report service writes version 1 from the L
 
 `references` is a reserved word in SQL, so the column is written `"references"` in queries.
 
+### report_exports
+
+The files a report was exported as, one per format (requirement S2). Exporting a report in HackerOne's format doesn't use up its Markdown export, so a researcher can send the same approved text to each platform. The text can't change after the first export, so every row points to the same version.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `report_id` | uuid | no | references `reports` |
+| `format` | text | no | the report format's `name`: `markdown`, `hackerone` or `bugcrowd` |
+| `exported_text_id` | uuid | no | the text version that was exported, references `report_texts` together with `report_id` |
+| `export_path` | text | no | the file written in `./exports` |
+| `exported_by` | text | no | who exported it |
+| `exported_at` | timestamptz | no | |
+
+`(report_id, format)` is the primary key, so a format is exported once. Migration `0007_report_exports.sql` creates the table and fills it from the reports that were exported before.
+
 ### report_findings
 
 The findings a report covers. For a group, these are the members whose latest review approves them. A rejected member is left out (requirement F5).
@@ -682,6 +741,46 @@ The findings a report covers. For a group, these are the members whose latest re
 | `review_id` | uuid | yes | the review that approved the finding when the report was exported, references `reviews`. Filled at export, so every exported report links to the reviews behind it (F5, test 4). |
 
 `(report_id, finding_id)` is the primary key.
+
+### poc_guides
+
+Every version of a report's PoC guide (docs/poc.md, requirement S1), like `report_texts`: the PoC service writes a version from the LLM's draft or from the reviewer's hand, and a person approves a version before its PoC runs in the sandbox or goes into the export. A new version has no approval.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key |
+| `report_id` | uuid | no | references `reports` |
+| `version` | integer | no | 1, 2, 3 and so on. `(report_id, version)` is unique, and the highest version is the current guide. |
+| `source` | text | no | `llm_draft` or `reviewer_edit` |
+| `llm_call_id` | uuid | yes | the call that drafted it, references `llm_calls`. Set exactly when `source` is `llm_draft`. |
+| `author` | text | yes | the reviewer who wrote it. Set exactly when `source` is `reviewer_edit`. |
+| `target` | text | no | the name of the local copy in `backend/app/poc/targets.toml` that the PoC runs against |
+| `steps` | text[] | no | the steps a person follows, at least one |
+| `poc` | jsonb | no | the PoC the sandbox runs: `requests` and `success` (docs/poc.md) |
+| `approved_by` | text | yes | who approved this version |
+| `approved_at` | timestamptz | yes | when. Set together with `approved_by`. |
+| `created_at` | timestamptz | no | |
+
+### poc_checks
+
+Every run of a guide's PoC in the sandbox. A row is written when the run ends, and the job says whether one is waiting or running.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key, also in the names of the run's Docker network and containers |
+| `guide_id` | uuid | no | the version that ran, references `poc_guides` |
+| `job_id` | uuid | yes | the `poc_check` job, references `jobs`. Empty for a check run from the command line. |
+| `status` | text | no | `verified`, `not_verified`, or `error` when the PoC couldn't run to its end, such as a missing image or a target that didn't start |
+| `reason` | text | no | why, such as the marker the last answer contained |
+| `target` | text | no | the local copy's name in `targets.toml` |
+| `target_image`, `target_image_id` | text | no, yes | the image as `targets.toml` names it, and the ID of the local image that ran |
+| `runner_image`, `runner_image_id` | text | no, yes | the same for the PoC container's image |
+| `log` | text | no | the PoC container's output, then the last 100 lines of the target's |
+| `started_at`, `finished_at` | timestamptz | no | |
+
+The view `poc_status` gives each finding of `report_findings` the latest check of its report's latest guide, with `status` and `finished_at`. A finding with no row there is not checked. The review queue and the finding detail read it.
+
+Migration `0008_poc.sql` creates both tables and the view, and adds `poc_guide` and `poc_check` to the kinds of `jobs`.
 
 ## Platform side (stretch)
 
@@ -712,6 +811,8 @@ The program's structured scope as the API listed it at the last import: the asse
 | `eligible_for_bounty` | boolean | no | |
 | `max_severity` | text | yes | the highest severity the program accepts for it |
 | `instruction` | text | yes | the program's note on the asset |
+
+Migration `0009_program_scopes.sql` creates both tables.
 
 ### Times
 
@@ -746,3 +847,4 @@ Besides the primary keys and the unique constraints above:
 | `reports` | `(finding_id)` | the report of a finding |
 | `reports` | `(group_id)` | the report of a group |
 | `report_findings` | `(finding_id)` | whether a finding has been reported |
+| `poc_checks` | `(guide_id, finished_at)` | the latest check of a PoC guide |

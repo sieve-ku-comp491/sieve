@@ -14,8 +14,20 @@ the run has one. One call per model, without tools. When no model gives a usable
 item gets no severity, and so no verdict is saved for it, and the next run tries again. A
 cut-off answer isn't cached, so the next run asks the model again, but an answer that came back
 complete is answered again from the cache: only another model or a changed prompt helps then.
+
+With samples above 1, each model is asked that many times, because the same model can choose
+other metrics when it is asked again, and the vote makes the severity depend less on one answer.
+The vote takes the level that most of the model's usable answers have, the earliest answer's of
+the levels that tie, with the vector and justifications of the earliest answer at that level.
+The most common level is the one most likely to be right when the level is what counts, and one
+answer's vector stays whole, so its justifications fit together. A vote on each metric alone can
+make a vector that no answer gave, with a higher score than most of them: C:H/I:N, C:N/I:H and
+C:H/I:H vote for C:H/I:H. In an evaluation run, the v4.0 and the v3.1 vector are voted on apart,
+so they can come from different answers. The second model is asked only when none of the first
+model's answers is usable.
 """
 
+from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
@@ -68,15 +80,19 @@ class SeverityScore:
         effort: str | None = None,
         max_tokens: int = MAX_TOKENS,
         cvss_v31: bool = False,
+        samples: int = 1,
     ):
         if not models:
             raise ValueError("the score step needs a model")
+        if samples < 1:
+            raise ValueError("the score step needs at least one sample")
         self._client = client
         self._tools = tools
         self._models = list(models)
         self._effort = effort
         self._max_tokens = max_tokens
         self._cvss_v31 = cvss_v31
+        self._samples = samples
         self._template = load_template(TEMPLATE)
 
     def score(self, item: TriageItem, verdict: Verdict) -> Severity | None:
@@ -94,23 +110,32 @@ class SeverityScore:
         code = item_code(item) + self._cited_code(item, verdict)
         calls: list[str] = []
         for model in self._models:
-            response = self._client.ask(
-                self._template,
-                values,
-                code,
-                model=model,
-                max_tokens=self._max_tokens,
-                effort=self._effort,
-            )
-            if response.call_id:
-                calls.append(response.call_id)
-            if response.stop_reason is not StopReason.COMPLETE:
-                continue
-            reply = read_reply(response.text)
-            v4 = _cvss(reply, "cvss_v4", PREFIX, BASE_METRICS, score_v4)
-            v31 = _cvss(reply, "cvss_v31", V31_PREFIX, V31_METRICS, score_v31)
-            if v4 is not None and (v31 is not None or not self._cvss_v31):
-                return Severity(v4, v31 if self._cvss_v31 else None, response.model_version, calls)
+            answers: list[tuple[Cvss, Cvss | None, str]] = []
+            for sample in range(self._samples):
+                response = self._client.ask(
+                    self._template,
+                    values,
+                    code,
+                    model=model,
+                    max_tokens=self._max_tokens,
+                    effort=self._effort,
+                    sample=sample,
+                )
+                if response.call_id:
+                    calls.append(response.call_id)
+                if response.stop_reason is not StopReason.COMPLETE:
+                    continue
+                reply = read_reply(response.text)
+                v4 = _cvss(reply, "cvss_v4", PREFIX, BASE_METRICS, score_v4)
+                v31 = _cvss(reply, "cvss_v31", V31_PREFIX, V31_METRICS, score_v31)
+                if v4 is not None and (v31 is not None or not self._cvss_v31):
+                    answers.append((v4, v31, response.model_version))
+            if answers:
+                v4, _, version = answers[_vote([answer[0] for answer in answers])]
+                v31 = None
+                if self._cvss_v31:
+                    v31 = answers[_vote([answer[1] for answer in answers])][1]
+                return Severity(v4, v31, version, calls)
         return None
 
     def _cited_code(self, item: TriageItem, verdict: Verdict) -> list[CodeBlock]:
@@ -130,6 +155,15 @@ class SeverityScore:
                 text = "\n".join(lines[cited.start_line - 1 : end])
                 blocks.append(CodeBlock(cited.file, cited.start_line, end, text))
         return blocks
+
+
+def _vote(answers: Sequence[Cvss | None]) -> int:
+    """The index of the earliest answer with the level that most answers have, the earliest
+    answer's of the levels that tie."""
+    levels = [answer.level if answer else None for answer in answers]
+    counts = Counter(levels)
+    # max() keeps the first of the levels with the most votes, so a tie goes to the earliest.
+    return levels.index(max(levels, key=counts.__getitem__))
 
 
 def _cvss(reply, key: str, prefix: str, metrics: Sequence[str], score) -> Cvss | None:
