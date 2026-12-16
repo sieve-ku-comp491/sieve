@@ -928,6 +928,25 @@ T6.4 (#102) measures whether a person decides on a finding faster on the review 
 
 `draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
 
+### API cost per finding so far (N1, test 3)
+
+The first numbers for the cost side of #102, from the triage runs recorded in this document, before the final runs. Each cost is the whole triage of a finding: grouping, the false-positive check and the score step. A run that stopped at a rate limit or an empty balance counts with the runs that finished it, as its section says.
+
+| Scan | Language | Findings | deepseek-flash | Per finding | gpt-6-luna | Per finding |
+|---|---|---|---|---|---|---|
+| PyGoat at `2aa4cc1`, four runs (Triage of a PyGoat scan) | Python | 293 | US$1.32 | US$0.0045 | | |
+| PyGoat at `2aa4cc1`, the M5.3 run of 10 Dec from the scan page (#95) | Python | 283 | US$0.60 | US$0.0021 | | |
+| Python Benchmark (Triage of the Python Benchmark, Triage of both Benchmarks with gpt-6-luna) | Python | 2,009 | US$6.12 | US$0.0030 | US$2.14 | US$0.0011 |
+| Java Benchmark, the findings that flag a case (Triage of the Java Benchmark, and with gpt-6-luna) | Java | 4,766 | US$6.03 | US$0.0013 | US$3.05 | US$0.0006 |
+| Labeled Juice Shop sample, mean of three runs (Triage of the labeled Juice Shop sample) | JavaScript, TypeScript | 175 | US$0.38 | US$0.0022 | US$0.19 | US$0.0011 |
+
+Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on PyGoat with deepseek-flash, is under a quarter of it, and it includes the rescoring of run 4. gpt-6-luna costs a third to a half of deepseek-flash on the same findings. The final number is `python -m app.eval metrics cost` on the per-finding costs of the final runs, which also gives Sieve's time per finding for N2.
+
+### Still to measure
+
+- The time a person takes per finding on the review screen against the raw output (N2, and N7, test 2), from the sessions of docs/usability-test.md, with the wrong decisions and the SUS score.
+- The cost and time per finding of the final runs with `metrics cost`.
+
 ## Triage of a PyGoat scan
 
 On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in four runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
