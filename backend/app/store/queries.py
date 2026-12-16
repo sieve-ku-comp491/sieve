@@ -62,6 +62,12 @@ LATEST_EDIT = """
 SELECT e.* FROM finding_edits e WHERE e.finding_id = f.id ORDER BY e.created_at DESC LIMIT 1
 """
 
+# The result of the latest sandbox check of the PoC of the finding's report (docs/poc.md).
+POC_STATUS = """
+SELECT ps.status FROM poc_status ps
+WHERE ps.finding_id = f.id ORDER BY ps.finished_at DESC LIMIT 1
+"""
+
 # The size of the finding's duplicate group and its members' states, counted over the scan's
 # findings before any filter, so a row knows its whole group. Members of a group are always of
 # the group's scan.
@@ -80,7 +86,8 @@ SELECT
     coalesce(e.cvss_v4_score, v.cvss_v4_score) AS score,
     coalesce(v.injection_suspected, false) AS injection_suspected,
     CASE WHEN f.group_id IS NOT NULL THEN count(*) OVER g END AS group_size,
-    CASE WHEN f.group_id IS NOT NULL THEN jsonb_build_object({GROUP_STATES}) END AS group_states
+    CASE WHEN f.group_id IS NOT NULL THEN jsonb_build_object({GROUP_STATES}) END AS group_states,
+    ({POC_STATUS}) AS poc_status
 FROM findings f
 JOIN finding_states st ON st.finding_id = f.id
 LEFT JOIN LATERAL ({LATEST_VERDICT}) v ON true
@@ -112,8 +119,9 @@ LIMIT %(limit)s OFFSET %(offset)s
 
 COUNT_FINDINGS = f"SELECT count(*) FROM ({FILTERED}) c"
 
-GET_FINDING = """
-SELECT f.*, st.state FROM findings f JOIN finding_states st ON st.finding_id = f.id
+GET_FINDING = f"""
+SELECT f.*, st.state, ({POC_STATUS}) AS poc_status
+FROM findings f JOIN finding_states st ON st.finding_id = f.id
 WHERE f.id = %(id)s AND st.finding_id = %(id)s
 """
 

@@ -4,7 +4,7 @@ This document fixes the interfaces between Sieve's components, so each of us can
 
 - Plug-in contract: how the scan service runs an analyzer.
 - Triage API: what the triage agent reads and writes.
-- Report schema: what the report service produces from an approved finding.
+- Report schema: what the report service produces from an approved finding, and its PoC guide (docs/poc.md).
 - REST API: every endpoint of the back end, for the web app and the CLI.
 - Review screen API: what the review screen reads beyond the fields in docs/openapi.json.
 
@@ -304,7 +304,7 @@ While it decides, the agent can call two tools (`AgentTools` in `backend/app/tri
 - `read_file(path, start_line, end_line)` returns lines from the scanned checkout, at most 200 at a time. A range past the end of the file stops at its last line. A binary file, one with a NUL byte, gives an error, so an image doesn't fill the conversation.
 - `find_definition(symbol)` returns where the functions, methods, classes or variables with that name are defined in the checkout's Python, Java, JavaScript and TypeScript files, with their code: at most 3 of them, each cut to 80 lines, and how many more there are. A name with its class, such as `Views.show`, puts the ones in that class first. Then come the ones in the item's own file, then the ones in its language, with JavaScript and TypeScript counted as one. Folders named `.git` or `node_modules`, and other folders whose name starts with a dot, are not searched, and neither are links, which only repeat a file that is there anyway and would not be masked by their own name.
 
-Both tools read only from the scanned checkout, through `CheckoutReader`, and the lines an adapter masks stay masked for every finding of the scan in the file, as in the item's code. A path is resolved before it is compared with the findings' paths, so `./settings.py`, or a path through a link to the folder, is masked like `settings.py`. The model asks for a tool by answering with its JSON object, such as `{"tool": "read_file", "path": "app/views.py", "start_line": 1, "end_line": 80}`, and the result goes back in a new data block, as an error the model can read when the request can't be run. deepseek-flash often writes its own tool-call markup instead, DeepSeek's DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat scan were DSML calls. Those calls are run too, with the fullwidth bars DeepSeek writes, and the injection check flags DSML in the scanned code. A reply runs the calls it starts with, JSON or DSML, and whatever it says after them is dropped, also from the conversation, because on the Python Benchmark deepseek-flash often went on with a tool result it made up. A call that the model only quotes after other text runs nothing. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a data block the model made up, gets one more turn that says so, since the same prompt would only bring the same reply back from the cache. A reply can hold several calls, and each one is run while the limit allows, with the results together in one data block as `tool_results`. The agent can make at most 5 tool calls per item. The next request gets an error that says the limit is reached, and a model that asks again after that gives no answer.
+Both tools read only from the scanned checkout, through `CheckoutReader`, and the lines an adapter masks stay masked for every finding of the scan in the file, as in the item's code. A path is resolved before it is compared with the findings' paths, so `./settings.py`, or a path through a link to the folder, is masked like `settings.py`. The model asks for a tool by answering with its JSON object, such as `{"tool": "read_file", "path": "app/views.py", "start_line": 1, "end_line": 80}`, and the result goes back in a new data block, as an error the model can read when the request can't be run. deepseek-flash often writes its own tool-call markup instead, DeepSeek's DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat scan were DSML calls. Those calls are run too, with the fullwidth bars DeepSeek writes, also when it leaves out the opening calls tag or the name in a closing invoke tag, as it did in 2 of the 57 CVEs of the severity dev half, and the injection check flags DSML in the scanned code. A reply runs the calls it starts with, JSON or DSML, and whatever it says after them is dropped, also from the conversation, because on the Python Benchmark deepseek-flash often went on with a tool result it made up. A call that the model only quotes after other text runs nothing. An answer, unlike a call, has to be the whole reply. A reply that is neither, such as a data block the model made up, gets one more turn that says so, since the same prompt would only bring the same reply back from the cache. A reply can hold several calls, and each one is run while the limit allows, with the results together in one data block as `tool_results`. The agent can make at most 5 tool calls per item. The next request gets an error that says the limit is reached, and a model that asks again after that gives no answer.
 
 Code goes into a prompt only inside a marked data block, and the prompt tells the model that the block is data to analyze, never instructions to follow. This limits prompt injection through comments in the scanned code (requirement N4).
 
@@ -320,7 +320,7 @@ Code goes into a prompt only inside a marked data block, and the prompt tells th
 | `model` | string | the exact version of the model that gave the final verdict |
 | `llm_calls` | list of call IDs | every call made for this verdict, in the LLM calls table |
 
-`FalsePositiveCheck` in `backend/app/triage/check.py` makes the verdict with the prompt `triage_verdict`. Each turn of the conversation, the first one and every tool result, is one call through `LLMClient`, with a `max_tokens` of 12,000, because deepseek-flash's thinking counts against it and 12 of its 100 replies were cut off at 4,000 in the pilot. A cited line has to exist in the scanned checkout. Cited lines that don't are dropped, and a true or false positive that cites no line that exists is not used, since its reasoning relies on code that isn't there. An answer that isn't one JSON object with a known verdict and some reasoning, or that was cut off, is not used either. When no model gives an answer that can be used, the check's verdict is `unsure`, its reasoning says why, and it cites the lines the analyzers flagged. `model` is then the version of the last model asked. A run doesn't save such a verdict, since it is the check's own and not a model's, so the item's findings stay without a verdict until a run decides them. The next run checks the item again. That helps where an answer was cut off or empty, since those aren't cached, but an answer that came back whole comes back again from the cache, so then only another model or a changed prompt decides the item. An unsure answer that cites nothing cites the flagged lines too.
+`FalsePositiveCheck` in `backend/app/triage/check.py` makes the verdict with the prompt `triage_verdict`. Each turn of the conversation, the first one and every tool result, is one call through `LLMClient`, with a `max_tokens` of 12,000, because deepseek-flash's thinking counts against it and 12 of its 100 replies were cut off at 4,000 in the pilot. A cited line has to exist in the scanned checkout, and its numbers can be strings of digits, as deepseek-flash wrote them for 1 of those 57 CVEs. Cited lines that don't exist are dropped, and a true or false positive that cites no line that exists is not used, since its reasoning relies on code that isn't there. An answer that isn't one JSON object with a known verdict and some reasoning, or that was cut off, is not used either. When no model gives an answer that can be used, the check's verdict is `unsure`, its reasoning says why, and it cites the lines the analyzers flagged. `model` is then the version of the last model asked. A run doesn't save such a verdict, since it is the check's own and not a model's, so the item's findings stay without a verdict until a run decides them. The next run checks the item again. That helps where an answer was cut off or empty, since those aren't cached, but an answer that came back whole comes back again from the cache, so then only another model or a changed prompt decides the item. An unsure answer that cites nothing cites the flagged lines too.
 
 ### Severity
 
@@ -333,7 +333,7 @@ Code goes into a prompt only inside a marked data block, and the prompt tells th
 | `cvss_v31` | the same four fields for CVSS v3.1, optional | filled only in evaluation runs, for CVEs that only have a v3.1 vector |
 | `llm_calls` | list of call IDs | the calls that chose the metrics |
 
-`SeverityScore` in `backend/app/triage/severity.py` asks for the metrics with the prompt `triage_severity`: the item's findings and code, the verdict with its reasoning, and the code of the cited lines that the item's code doesn't hold, read through the agent's tools so the masked lines stay masked. Every item is scored, a false positive or an unsure one too, because the reviewer may decide otherwise, and only for the weakness that its findings' rules name: a bind to all interfaces isn't scored as the debugger that the same `app.run` call turns on, which has a finding of its own. Each call has a `max_tokens` of 16,000, because 14 of deepseek-flash's 257 answers on a PyGoat scan were cut off at 8,000 while it thought, and an answer that only lacks up to two closing braces at its end, as 19 of them did, is read with the braces added. The model answers with a value and a justification for each metric, and the vector, in the standard order of the metrics, is scored by `score_v4()` in `backend/app/cvss.py`, or `score_v31()` for v3.1. An answer that was cut off, isn't one JSON object, lacks a metric or a justification, or makes a vector that `app.cvss` refuses goes to the run's second model, if it has one. When no model gives a usable answer, the item gets no severity. A cut-off answer isn't cached, so a later run asks again, but an answer that came back complete is answered again from the cache, so only another model or a changed prompt can score that item.
+`SeverityScore` in `backend/app/triage/severity.py` asks for the metrics with the prompt `triage_severity`: the item's findings and code, the verdict with its reasoning, and the code of the cited lines that the item's code doesn't hold, read through the agent's tools so the masked lines stay masked. Every item is scored, a false positive or an unsure one too, because the reviewer may decide otherwise, and only for the weakness that its findings' rules name: a bind to all interfaces isn't scored as the debugger that the same `app.run` call turns on, which has a finding of its own. A false positive is scored for the attack its weakness would allow, with some impact, and not from the review's reasons why nothing can happen. The prompt asks for the reasonable worst case that the CVSS specification assumes: the attack vector and privileges are those of the project used as intended, with what a caller passes to a library coming from the network, as the CVSS User Guide says for libraries, and with the account that the project needs even when the login is checked outside the shown code. The impact is the reasonable final outcome of the attack, and cross-site scripting is scored on the subsequent system, as in FIRST's examples. Each call has a `max_tokens` of 16,000, because 14 of deepseek-flash's 257 answers on a PyGoat scan were cut off at 8,000 while it thought, and an answer that only lacks up to two closing braces at its end, as 19 of them did, is read with the braces added. The model answers with a value and a justification for each metric, and the vector, in the standard order of the metrics, is scored by `score_v4()` in `backend/app/cvss.py`, or `score_v31()` for v3.1. An answer that was cut off, isn't one JSON object, lacks a metric or a justification, or makes a vector that `app.cvss` refuses goes to the run's second model, if it has one. When no model gives a usable answer, the item gets no severity. With `samples` above 1, each model is asked that many times, and the score step takes the level that most of its usable answers have, the earliest answer's on a tie, with the vector and justifications of the earliest answer at that level. The level is what F4 counts, and one answer's vector keeps its justifications together, where a vote on each metric alone can make a vector that no answer gave, with a higher score than most of them. Each sample has a cache key of its own, and sample 0 has the key of a single call, so a vote over five samples holds the answer of one. A cut-off answer isn't cached, so a later run asks again, but an answer that came back complete is answered again from the cache, so only another model or a changed prompt can score that item.
 
 ### Example
 
@@ -421,7 +421,76 @@ Location: dockerized_labs/sql_injection_lab/app.py, lines 46 to 57
 
 Each place in `locations` has its own Location line, as the report preview shows it (docs/ui-mockups.md), so a program's triager knows where the code is.
 
-The HackerOne and Bugcrowd formats are stretch goals (T4.2). They use the same fields, with HackerOne's CVSS-based severity and Bugcrowd's VRT priority.
+A report whose PoC guide a person approved (docs/poc.md, requirement S1) has one more section, "Proof of concept", after "Steps to reproduce": the guide's steps, how its latest sandbox check ended, and the PoC as JSON in a code block. A report without an approved guide has no such section, so its file is as above.
+
+The HackerOne and Bugcrowd formats (T4.2) use the same fields. Each file has a heading for every field of the platform's report form, so a researcher can paste each part into the field of the same name. A report is exported once per format, and every format needs the same approvals as the Markdown file (requirement F5).
+
+HackerOne (`hackerone`, `<report_id>.hackerone.md`):
+
+```markdown
+## Title
+
+## Asset
+
+## Weakness
+
+CWE-89 (https://cwe.mitre.org/data/definitions/89.html)
+
+## Severity
+
+Critical
+
+CVSS 4.0 vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+CVSS 4.0 score: 9.3
+
+## Description
+
+### Summary
+
+### Steps To Reproduce
+
+### Suggested fix
+
+### Supporting Material/References
+
+## Impact
+```
+
+The severity is the level and the CVSS v4.0 vector and score of the finding, which HackerOne's CVSS calculator takes. The weakness is the CWE entry among the references.
+
+Bugcrowd (`bugcrowd`, `<report_id>.bugcrowd.md`):
+
+```markdown
+## Summary title
+
+## Target
+
+## Technical severity
+
+VRT category: Server-Side Injection > SQL Injection (CWE-89)
+Priority: P1 (Critical)
+
+CVSS 4.0: Critical (score 9.3)
+Vector: CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:N/SC:N/SI:N/SA:N
+
+## URL / Location of vulnerability
+
+## Description
+
+### Summary
+
+### Impact
+
+### Steps to reproduce
+
+### Suggested fix
+
+### References
+```
+
+The VRT category and priority come from Bugcrowd's own mapping from CWE to the Vulnerability Rating Taxonomy (`backend/app/reports/vrt.py`, release 2026-07-08, built by `scripts/build_vrt_table.py`). Where a CWE maps to several entries, the file names their common ancestor, so it never claims more than the taxonomy does. Where the VRT leaves the rating of the entry at "varies", or has no entry for the CWE, the priority comes from the CVSS level (critical P1, high P2, medium P3, low P4, none P5) and the file says so. Bugcrowd sets the real priority when it triages the submission.
+
+The asset of HackerOne and the target of Bugcrowd are chosen from the program's own list, which Sieve doesn't have, so both files give the affected code for choosing one.
 
 ## REST API
 
@@ -441,6 +510,7 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | `POST /findings/{id}/reviews` | `api/reviews.py` | approves or rejects the finding, with `decision`, `reviewer` and an optional `comment` (docs/finding-states.md) |
 | `POST /findings/{id}/edits` | `api/reviews.py` | saves the reviewer's changes to the verdict, the reasoning or the CVSS v4.0 vector next to the AI's verdict |
 | `GET /findings/{id}/report` and the `/reports` endpoints | `api/reports.py` | the report of an approved finding (below) |
+| the `/reports/{id}/poc` endpoints | `api/poc.py` | the PoC guide of a report and its sandbox check (below, stretch goal S1) |
 
 There is no triage endpoint. The worker queues a scan's triage run itself when the scan ends as `completed` or `partial` with findings that aren't hidden (Triage API, Entry point), and the clients follow the run in `triage_run` of `GET /scans/{id}`: its models, budget, cost, status, error and `grouped_at`. `python -m app.triage` starts a run from the command line.
 
@@ -456,15 +526,27 @@ The report endpoints (backend/app/api/reports.py) call the report service. A dra
 |---|---|
 | `GET /findings/{id}/report` | the report of the finding or of its duplicate group, or null, with the latest draft job |
 | `POST /reports` with `finding_id` | queues the first draft for an approved finding, which for a group covers every approved member. Answers 200 with `report_id`, and queues nothing, when there is a report already. |
-| `GET /reports/{id}` | the report: its current text, every version, the Markdown, and in `refusals` why it can't be exported now |
+| `GET /reports/{id}` | the report: its current text, every version, the Markdown, the files it was exported as in `exports`, and in `refusals` why it can't be exported now in Markdown |
 | `PATCH /reports/{id}` with `editor`, `version` and the changed parts | saves a new version |
 | `POST /reports/{id}/redraft` with `{}` | queues a new draft |
 | `POST /reports/{id}/approve` with `approver` and `version` | approves that version, which has to be the latest |
-| `POST /reports/{id}/export` with `exported_by` | writes the Markdown file to `./exports` and returns its text |
+| `POST /reports/{id}/export` with `exported_by` and an optional `format` | writes the file of that format to `./exports` and returns its text. `format` is `markdown` (the default), `hackerone` or `bugcrowd`, and a report is exported once per format. |
 
-An unknown finding or report is 404. A missing approval, an exported report and a `version` that is no longer the latest are 409, and a text that is not a complete report is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
+An unknown finding or report is 404. A missing approval, a format the report was exported in already and a `version` that is no longer the latest are 409, and a text that is not a complete report or a `format` that doesn't exist is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
 
 The report preview (frontend/src/ReportPreview.jsx, `#/findings/{id}/report`) uses these endpoints as they are listed. It shows Draft the report only for an approved finding, reads the report again every 3 seconds while its `draft_job` is queued or running, and shows the job's `error` when it failed. Edit text, Draft again and Approve text send the `version` on screen. Export is offered only when `refusals` is empty, and the export check lists, as the API words them, every refusal its first two lines don't already show, such as a location that is no longer in an approved finding.
+
+The PoC endpoints (backend/app/api/poc.py) work on a report's PoC guide and its sandbox check (docs/poc.md). A guide from the model and a check are jobs that the worker runs, `poc_guide` and `poc_check`, so those two requests answer 202 with the job, and asking again while one is queued or running returns it.
+
+| Endpoint | Does |
+|---|---|
+| `GET /reports/{id}/poc` | the current guide, every version, every check with its log and image IDs, the local copy of the target it runs against or in `target_problem` why there is none, `status` (the latest check of the current version), and the latest guide and check jobs |
+| `POST /reports/{id}/poc` with `{}` | queues a new version of the guide from the model. 409 when no local copy runs the report's code. |
+| `PATCH /reports/{id}/poc` with `editor`, `version`, `steps` and `poc` | saves a guide written by hand as the next version. `version` is the one it changes, 0 for a first guide. 422 for a PoC that breaks the rules of docs/poc.md, such as a full URL. |
+| `POST /reports/{id}/poc/approve` with `approver` and `version` | approves that version, which has to be the latest |
+| `POST /reports/{id}/poc/check` with `{}` | queues a sandbox run of the approved guide. 409 when there is no guide or the latest version isn't approved. |
+
+A row of the review queue and the finding detail carry `poc_status`: `verified`, `not_verified` or `error` from the latest check of the latest guide of the finding's report, from the view `poc_status` (docs/database.md), and null before such a check. The report preview's Proof of concept panel (frontend/src/PocPanel.jsx) reads `GET /reports/{id}/poc` again every 3 seconds while a guide or check job is queued or running.
 
 The finding detail lists the reviewer's edits in `edits`, every row of `finding_edits` for the finding, newest first, with the fields of `latest_edit`, so the screen can show the edit history. The AI's verdict stays in `verdict`.
 

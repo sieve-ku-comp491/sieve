@@ -9,7 +9,8 @@ logged, and the verdict lists the IDs of all of them (requirement N3).
 
 A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
 markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
-scan were DSML calls. Those are read too, with the fullwidth bars DeepSeek writes. A reply runs
+scan were DSML calls. Those are read too, with the fullwidth bars DeepSeek writes, also when
+the opening calls tag or the name in a closing invoke tag is left out. A reply runs
 the calls it starts with, and whatever it says after them is dropped: on the Python Benchmark,
 deepseek-flash often went on with a tool result it made up. A call that the model only quotes
 after other text, such as markup from the scanned code, runs nothing, and so does a call in a
@@ -23,7 +24,8 @@ The first model checks every item. When its answer is unsure, can't be used, or 
 the second model decides, if the run has one (docs/evaluation.md, The two models). An answer
 can't be used when it isn't one JSON object with a known verdict and some reasoning, when a
 true or false positive cites no line that exists in the checkout, or when the model keeps
-asking for tools after the limit. Cited lines that don't exist in the checkout are dropped. An
+asking for tools after the limit. A cited line number may be a string of digits, as
+deepseek-flash sometimes writes it. Cited lines that don't exist in the checkout are dropped. An
 item that no model gives a usable answer for gets the check's own unsure, with its flagged
 lines cited, and answered set to False, so a run doesn't save it (app.triage.run).
 
@@ -58,12 +60,14 @@ FENCE = re.compile(r"^\s*```(?:json)?\s*\n(.*?)\n\s*```\s*$", re.DOTALL | re.IGN
 # DeepSeek's tool-call markup, DSML: a calls tag around an invoke tag with each tool's name, and
 # a parameter tag for each argument, where string="false" marks a JSON value. The tags are
 # written with fullwidth vertical bars, U+FF5C, as in <||DSML|| invoke name="read_file">.
+# deepseek-flash sometimes leaves out the opening calls tag, so calls can start at the first
+# invoke tag, or the name in the closing invoke tag, as in </||DSML||>.
 BAR = "\uff5c"
 DSML = rf"<{BAR}+\s*DSML\s*{BAR}+\s*"
 END = rf"</{BAR}+\s*DSML\s*{BAR}+\s*"
-DSML_CALLS = re.compile(DSML + r"calls\s*>(.*?)" + END + r"calls\s*>", re.DOTALL)
+DSML_CALLS = re.compile(rf"(?:{DSML}calls\s*>|(?={DSML}invoke\b))(.*?){END}calls\s*>", re.DOTALL)
 DSML_INVOKE = re.compile(
-    DSML + r'invoke\s+name="([^"]+)"\s*>(.*?)' + END + r"invoke\s*>", re.DOTALL
+    DSML + r'invoke\s+name="([^"]+)"\s*>(.*?)' + END + r"(?:invoke\s*)?>", re.DOTALL
 )
 DSML_PARAMETER = re.compile(
     DSML
@@ -263,8 +267,9 @@ class FalsePositiveCheck:
         for entry in cited[:MAX_CITED_LINES]:
             if not isinstance(entry, dict):
                 continue
-            file, start, end = entry.get("file"), entry.get("start_line"), entry.get("end_line")
-            if not isinstance(file, str) or not _is_int(start) or not _is_int(end):
+            file = entry.get("file")
+            start, end = _line_number(entry.get("start_line")), _line_number(entry.get("end_line"))
+            if not isinstance(file, str) or start is None or end is None:
                 continue
             relative = self._tools.canonical(file)
             count = None if relative is None else self._tools.line_count(relative)
@@ -418,5 +423,9 @@ def _limit_reached(tool: object, limit: int) -> ToolResult:
     return ToolResult({"tool_result": {"tool": str(tool), "error": message}}, [])
 
 
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+def _line_number(value: object) -> int | None:
+    """A line number, also one written as a string of digits, as deepseek-flash sometimes
+    writes the cited lines, or None."""
+    if isinstance(value, str) and value.strip().isascii() and value.strip().isdigit():
+        return int(value)
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
