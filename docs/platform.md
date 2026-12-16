@@ -31,7 +31,7 @@ The program allows a report on the repository only when its imported scope has a
 
 Assets of other types, such as `URL` or `WILDCARD` for a running web application, never allow a repository.
 
-An asset the program lists as out of scope excludes the repository loosely, and wins over an in-scope wildcard. Any asset type counts, the owner and the name are compared in lowercase, and the listing excludes the repository when it names its host and its path segments match the repository's as far as both go, with `*` read as a pattern. So with `https://github.com/acme/*` in scope, a report on `https://github.com/acme/legacy-app` is refused when the program lists as out of scope `https://github.com/acme/Legacy-App`, `github.com/acme/legacy-app` as a `URL` or `OTHER` asset, `https://github.com/acme/legacy-app/tree/main`, `https://github.com/acme/legacy-*` or the owner `https://github.com/acme`.
+An asset the program lists as out of scope excludes the repository loosely, and wins over an in-scope wildcard. Any asset type counts, the owner and the name are compared in lowercase, and the listing excludes the repository when it names its host, with or without `www.`, and its path segments match the repository's as far as both go, with `*` read as a pattern. So with `https://github.com/acme/*` in scope, a report on `https://github.com/acme/legacy-app` is refused when the program lists as out of scope `https://github.com/acme/Legacy-App`, `github.com/acme/legacy-app` as a `URL` or `OTHER` asset, `https://github.com/acme/legacy-app/tree/main`, `https://github.com/acme/legacy-*` or the owner `https://github.com/acme`.
 
 A refusal names the repository and the program, and the out-of-scope asset when there is one:
 

@@ -129,7 +129,9 @@ def _excludes(asset: Asset, repository: str) -> bool:
     except ValueError:
         return False
     target = urllib.parse.urlsplit(repository.lower())
-    if not host or not fnmatch.fnmatchcase(target.hostname or "", host):
+    # www.github.com and github.com are the same host to a program's reader.
+    host = host.removeprefix("www.")
+    if not host or not fnmatch.fnmatchcase((target.hostname or "").removeprefix("www."), host):
         return False
     wanted = [segment for segment in parts.path.split("/") if segment]
     if len(wanted) >= 2:

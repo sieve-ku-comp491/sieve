@@ -105,6 +105,7 @@ def acme(*assets: Asset) -> ProgramScope:
         ("SOURCE_CODE", "https://github.com/acme/legacy-*"),
         ("SOURCE_CODE", "https://github.com/acme/legacy-app.git"),
         ("SOURCE_CODE", "https://GitHub.com/acme"),
+        ("SOURCE_CODE", "https://www.github.com/acme/legacy-app"),
     ],
 )
 def test_an_out_of_scope_listing_in_any_form_wins_over_the_wildcard(asset_type, identifier):
