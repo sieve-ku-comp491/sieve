@@ -97,10 +97,13 @@ class LLMClient:
         max_tokens: int = DEFAULT_MAX_TOKENS,
         effort: str | None = None,
         history: Sequence[Message] = (),
+        sample: int = 0,
     ) -> LLMResponse:
         """Renders the template and sends it to the model, or answers from the cache.
 
-        Without a model, the call goes to default_model from models.json. Raises
+        Without a model, the call goes to default_model from models.json. sample numbers the
+        asks of a request that is asked more than once, so that each gets an answer of its own
+        and not the cached answer of another, and sample 0 is the request asked once. Raises
         BudgetExceeded, before anything is sent, when the worst-case cost doesn't fit in the
         budget, and ProviderError when the call fails.
         """
@@ -116,7 +119,7 @@ class LLMClient:
         )
         info = self.catalog.get(model)
         provider = self._provider(info.provider)
-        key = cache_key(request)
+        key = cache_key(request, sample)
 
         cached = self.cache.get(key)
         if cached is not None:
