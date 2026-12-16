@@ -31,8 +31,10 @@ from app.dedup.llm import LLMStep
 from app.dedup.rules import RuleStep
 from app.dedup.similarity import SimilarityStep
 from app.eval.duplicates import LABELS_DIR
+from app.llm.cache import ResponseCache
 from app.llm.call_log import CallRecord
 from app.llm.client import LLMClient
+from app.llm.types import Attempt, LLMResponse, StopReason, Usage
 
 FIELDS = [
     "finding_id",
@@ -187,6 +189,43 @@ class JsonLinesCallLog:
         }
         self._handle.write(json.dumps(line, ensure_ascii=False) + "\n")
         self._handle.flush()
+
+
+def replay(path: Path, cache: ResponseCache) -> int:
+    """Puts the answers of a call log that JsonLinesCallLog wrote into the cache, so that a run
+    asks a model only what the logged run didn't, and returns how many it put.
+
+    As in PostgresCallStore, only complete answers with text are put. Of two with the same key,
+    from two calls made at the same time, the later one is put, as the logged run's own cache
+    kept it. Answers that came from the cache in the logged run are put too, because the call
+    they repeat can be in another log. The tokens of each answer are those of its call, in one
+    attempt of the model version that answered.
+    """
+    answers: dict[str, LLMResponse] = {}
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            call = json.loads(line)
+            text = call["response_text"] or ""
+            if call["error"] or call["stop_reason"] != "complete" or not text.strip():
+                continue
+            version = call["model_version"] or call["model"]
+            usage = Usage(
+                call["input_tokens"],
+                call["output_tokens"],
+                call["cache_read_tokens"],
+                call["cache_write_tokens"],
+            )
+            answers[call["cache_key"]] = LLMResponse(
+                text=text,
+                model_version=version,
+                stop_reason=StopReason.COMPLETE,
+                raw_stop_reason=call["raw_stop_reason"],
+                attempts=(Attempt(version, usage),),
+                request_id=call["request_id"],
+            )
+    for key, response in answers.items():
+        cache.put(key, response)
+    return len(answers)
 
 
 @dataclass

@@ -18,6 +18,7 @@ from app.eval import expected, metrics, nvd
 from app.eval.cve_severity import (
     MAX_FINDINGS,
     NO_METHOD,
+    NO_SEVERITY,
     NO_VERDICT,
     CostLog,
     ManualAdapter,
@@ -377,22 +378,30 @@ def test_a_failed_checkout_is_reported_and_not_scored(tmp_path, upstream):
     assert not run.results.exists() and lines[0].startswith("CVE-2026-0001: checkout failed")
 
 
-def test_the_command_writes_results_calls_and_a_summary(tmp_path, upstream, monkeypatch, capsys):
-    monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path / "data"))
-    provider = Scripted(first=[verdict(PATHS, 15), answer(v31=V31)])
+def use_provider(monkeypatch, provider) -> None:
+    """Makes the command's clients of the model "first" call the provider."""
     catalog = Catalog({"first": ModelInfo("first", "fake", PRICE)}, "t")
     monkeypatch.setattr(
         cli,
         "_model_clients",
-        lambda model: (
+        lambda model, cache=None: (
             lambda budget, log: LLMClient(
-                {"fake": provider}, catalog, Budget(budget), log, InMemoryResponseCache()
+                {"fake": provider}, catalog, Budget(budget), log, cache or InMemoryResponseCache()
             )
         ),
     )
+
+
+def command(tmp_path, upstream) -> list[str]:
     nvd.write_cves(cves(upstream), tmp_path / "cves.csv")
     expected.write_csv(ROWS, tmp_path / "data/expected/cwe-bench-java.csv")
-    command = ["severity", "--model", "first", "--budget", "1", "--cves", f"{tmp_path}/cves.csv"]
+    return ["severity", "--model", "first", "--budget", "1", "--cves", f"{tmp_path}/cves.csv"]
+
+
+def test_the_command_writes_results_calls_and_a_summary(tmp_path, upstream, monkeypatch, capsys):
+    monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path / "data"))
+    use_provider(monkeypatch, Scripted(first=[verdict(PATHS, 15), answer(v31=V31)]))
+    command = globals()["command"](tmp_path, upstream)
 
     assert cli.main([*command, "--only", "CVE-2026-0001"]) == 0
 
@@ -406,3 +415,53 @@ def test_the_command_writes_results_calls_and_a_summary(tmp_path, upstream, monk
     assert "first: 1 of 1 CVEs scored" in out
     assert cli.main([*command, "--only", "CVE-2099-0001"]) == 2
     assert "not in" in capsys.readouterr().err
+
+
+def test_a_run_can_use_the_answers_of_an_earlier_run_again(tmp_path, upstream, monkeypatch, capsys):
+    monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path / "data"))
+    use_provider(monkeypatch, Scripted(first=[verdict(PATHS, 15), CUT_OFF]))
+    args = [*command(tmp_path, upstream), "--only", "CVE-2026-0001"]
+    assert cli.main(args) == 0
+    calls = tmp_path / "data/severity/first/calls.jsonl"
+    assert read_results(calls.with_name("results.csv"))[0].problem == NO_SEVERITY
+
+    # The second run gets the check's answer from the first run's log, and asks the provider
+    # only the score step's question again, whose answer was cut off.
+    provider = Scripted(first=[answer(v31=V31)])
+    use_provider(monkeypatch, provider)
+    assert cli.main([*args, "--dir", str(tmp_path / "again"), "--replay", str(calls)]) == 0
+
+    assert len(provider.requests) == 1
+    assert provider.requests[0].messages[0].content.startswith("You choose the CVSS")
+    (result,) = read_results(tmp_path / "again/first/results.csv")
+    assert result.predicted_vector == V31_VECTOR and result.verdict == "true_positive"
+    lines = [json.loads(line) for line in (tmp_path / "again/first/calls.jsonl").open()]
+    assert [line["cached"] for line in lines] == [True, False]
+    assert f"answers to use again from {calls}: 1" in capsys.readouterr().out
+    assert cli.main([*args, "--replay", str(tmp_path / "missing.jsonl")]) == 2
+
+
+def test_a_run_with_samples_votes_each_vector_from_that_many_answers(
+    tmp_path, upstream, monkeypatch
+):
+    monkeypatch.setenv("SIEVE_EVAL_DIR", str(tmp_path / "data"))
+    medium = {**V31, "C": "L", "I": "L", "A": "N"}
+    replies = [verdict(PATHS, 15), answer(v31=medium), answer(v31=V31), answer(v31=V31)]
+    use_provider(monkeypatch, Scripted(first=replies))
+    args = [*command(tmp_path, upstream), "--only", "CVE-2026-0001"]
+
+    assert cli.main([*args, "--samples", "3"]) == 0
+
+    calls = tmp_path / "data/severity/first/calls.jsonl"
+    (result,) = read_results(calls.with_name("results.csv"))
+    assert (result.predicted_vector, result.calls) == (V31_VECTOR, 4)
+
+    # With one sample, the same answers give the first sample's vector, and nothing is asked.
+    provider = Scripted(first=[])
+    use_provider(monkeypatch, provider)
+    assert cli.main([*args, "--dir", str(tmp_path / "one"), "--replay", str(calls)]) == 0
+
+    assert provider.requests == []
+    (result,) = read_results(tmp_path / "one/first/results.csv")
+    assert result.predicted_vector == "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:L/I:L/A:N"
+    assert cli.main([*args, "--samples", "0"]) == 2
