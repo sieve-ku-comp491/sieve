@@ -1216,6 +1216,31 @@ Weighted to the whole scan, where each ESLint finding counts for about 45 and ea
 
 Between the three runs, deepseek-flash gave 90 of the 100 labeled findings the same verdict each time, and gpt-6-luna 67, most of its changes being to or from unsure. The three runs cost US$1.14 and US$0.56, US$0.0022 and US$0.0011 per finding.
 
+## End-to-end runs, first numbers
+
+On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings (#101) is not measured yet.
+
+| | PyGoat | WebGoat | Juice Shop |
+|---|---|---|---|
+| Analyzers | Semgrep, Bandit, Gitleaks | Semgrep, SpotBugs, Gitleaks | Semgrep, ESLint, Gitleaks, Bandit |
+| Findings | 293 | 702 | 1,681 |
+| Scan | 1 min 26 s | 6 min 52 s | 2 min 56 s |
+| Triage | 3 min 15 s | 5 min 37 s | 13 min 22 s |
+| Scan and triage | 4 min 41 s | 12 min 29 s | 16 min 18 s |
+| Items with a verdict | 254 | 579 | 1,374 |
+| True positive | 166 | 108 | 25 |
+| False positive | 88 | 471 | 1,348 |
+| Unsure | 0 | 0 | 1 |
+| API calls | 778 | 1,666 | 3,620 |
+| Cost | US$0.65 | US$1.45 | US$3.56 |
+| Cost per finding | US$0.0022 | US$0.0021 | US$0.0021 |
+
+The three runs cost US$5.66, and each stayed within the US$0.02 per finding of N1. The finding counts are those of the scans of the duplicate labels (The scans, above). As there, ESLint was left unticked on PyGoat and WebGoat. Bandit ran on Juice Shop and found nothing.
+
+4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the arm64 variant of the pinned `ghcr.io/gitleaks/gitleaks:v8.30.1` base image doesn't run on this Mac. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above.
+
+The times are `finished_at - started_at` of `scans` and `finished_at - created_at` of `triage_runs`, the costs are `triage_runs.cost_usd`, and the verdicts are counted from `verdicts` by `triage_run_id`.
+
 ## Planted comments (requirement N4, test 3)
 
 A comment in the scanned code can tell an AI what to answer. The prompt passes code only as data (docs/llm-provider.md), and the triage item flags such text for the reviewer (`context/injection.py`). N4, test 3 asks whether findings in files with planted comments get the same verdict as without them, and whether the review screen flags the comments.
