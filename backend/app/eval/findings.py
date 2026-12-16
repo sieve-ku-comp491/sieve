@@ -30,6 +30,8 @@ class ToolFinding:
     file: str
     cwes: tuple[str, ...]
     severity: str
+    start_line: int | None = None
+    end_line: int | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +80,10 @@ def read_sarif(tool: str, path: Path, strip_prefix: str = "", root: str = "") ->
                 outside += 1
                 continue
             rule = adapter.find_rule(run, result)
+            region = (locations[0].get("physicalLocation") or {}).get("region") or {}
+            start = region.get("startLine")
+            start = start if isinstance(start, int) and start > 0 else None
+            end = region.get("endLine")
             findings.append(
                 ToolFinding(
                     finding_id=f"{tool}-{len(findings)}",
@@ -85,6 +91,8 @@ def read_sarif(tool: str, path: Path, strip_prefix: str = "", root: str = "") ->
                     file=file,
                     cwes=tuple(adapter.cwes(rule, result)),
                     severity=adapter.tool_severity(rule, result),
+                    start_line=start,
+                    end_line=end if isinstance(end, int) and start and end >= start else start,
                 )
             )
     return SarifFindings(findings, no_location, outside)

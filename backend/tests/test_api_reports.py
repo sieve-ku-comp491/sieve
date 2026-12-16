@@ -103,8 +103,9 @@ class Api:
     def approve_text(self, report_id, version):
         return self.post(f"/reports/{report_id}/approve", {"approver": "Ayse", "version": version})
 
-    def export(self, report_id):
-        return self.post(f"/reports/{report_id}/export", {"exported_by": "Ayse"})
+    def export(self, report_id, format=None):
+        body = {"exported_by": "Ayse"} | ({} if format is None else {"format": format})
+        return self.post(f"/reports/{report_id}/export", body)
 
     def files(self) -> list[str]:
         return sorted(p.name for p in self.exports.iterdir()) if self.exports.exists() else []
@@ -137,6 +138,63 @@ def test_a_report_goes_from_draft_to_markdown(api):
     assert (saved["status"], saved["exported_by"]) == ("exported", "Ayse")
     assert saved["export_path"] == exported.json()["path"]
     assert api.export(report["id"]).status_code == 409
+
+
+def test_a_report_is_exported_once_in_each_format(api):
+    """S2: the same approved report goes to HackerOne and to Bugcrowd, and keeps its Markdown."""
+    target = api.finding()
+    decide(api.client, target, "approve")
+    report_id = api.draft(target)["id"]
+    api.approve_text(report_id, 1)
+
+    unknown = api.export(report_id, "pdf")
+    assert unknown.status_code == 422 and api.files() == []
+
+    hackerone = api.export(report_id, "hackerone")
+    assert hackerone.status_code == 200, hackerone.text
+    assert hackerone.json()["format"] == "hackerone"
+    assert hackerone.json()["markdown"].startswith("## Title\n\nSQL injection in the login form")
+    bugcrowd = api.export(report_id, "bugcrowd")
+    assert bugcrowd.status_code == 200, bugcrowd.text
+    assert (
+        "VRT category: Server-Side Injection > SQL Injection (CWE-89)"
+        in bugcrowd.json()["markdown"]
+    )
+    assert api.export(report_id).status_code == 200
+    assert api.files() == [
+        f"{report_id}.bugcrowd.md",
+        f"{report_id}.hackerone.md",
+        f"{report_id}.md",
+    ]
+
+    saved = api.client.get(f"/reports/{report_id}").json()
+    assert saved["status"] == "exported"
+    assert sorted(done["format"] for done in saved["exports"]) == [
+        "bugcrowd",
+        "hackerone",
+        "markdown",
+    ]
+    for format in ("hackerone", "bugcrowd", "markdown"):
+        again = api.export(report_id, format)
+        assert again.status_code == 409
+        assert again.json()["detail"] == f"report is already exported as {format}"
+
+
+def test_the_platform_formats_need_the_approvals_that_markdown_needs(api):
+    """F5, tests 1 and 2, for both platform formats."""
+    target = api.finding()
+    decide(api.client, target, "approve")
+    report_id = api.draft(target)["id"]
+    for format in ("hackerone", "bugcrowd"):
+        refused = api.export(report_id, format)
+        assert refused.status_code == 409
+        assert refused.json()["detail"] == "current report text is not approved"
+
+    api.approve_text(report_id, 1)
+    assert decide(api.client, target, "reject").status_code == 201
+    for format in ("hackerone", "bugcrowd"):
+        assert api.export(report_id, format).status_code == 409
+    assert api.files() == []
 
 
 def test_an_unreviewed_or_rejected_finding_gets_no_report(api):

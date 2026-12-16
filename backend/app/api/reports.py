@@ -24,6 +24,9 @@ from app.api.models import (
     TextApprovalIn,
 )
 from app.api.security import json_from_the_ui
+from app.poc.postgres import PostgresPocStore
+from app.poc.service import PocService
+from app.poc.targets import load_targets
 from app.reports import (
     MarkdownFormat,
     NotApproved,
@@ -32,6 +35,7 @@ from app.reports import (
     ReportInvalid,
     ReportService,
     ReportText,
+    UnknownFormat,
     UnknownReport,
 )
 from app.reports.jobs import DraftJob, ReportJobs
@@ -51,7 +55,9 @@ class Reports:
         if not settings.database_url:
             raise HTTPException(503, "DATABASE_URL is not set")
         store = PostgresReportStore(settings.database_url, data_dir=settings.data_dir)
-        self.service = ReportService(store, None, settings.exports_dir)
+        # The approved PoC guide goes into the preview and the export (docs/poc.md).
+        self.pocs = PocService(PostgresPocStore(settings.database_url), store, load_targets())
+        self.service = ReportService(store, None, settings.exports_dir, proofs=self.pocs.proof)
         self.jobs = ReportJobs(settings.database_url)
         self.store = store
 
@@ -64,7 +70,8 @@ class Reports:
             refusals = self.service.export_check(report_id)
         except ReportError as error:
             refusals = _reasons(error)
-        report = Report.of(report_id, stored.finding_ids, current, stored.status)
+        proof = self.pocs.proof(report_id)
+        report = Report.of(report_id, stored.finding_ids, current, stored.status, proof=proof)
         return {
             "id": report_id,
             "finding_ids": list(stored.finding_ids),
@@ -72,6 +79,7 @@ class Reports:
             "exported_at": stored.exported_at,
             "exported_by": stored.exported_by,
             "export_path": stored.export_path,
+            "exports": [asdict(done) for done in stored.exports],
             "text": _text(current),
             "versions": [_text(text) for text in versions],
             "markdown": MarkdownFormat().render(report),
@@ -98,6 +106,8 @@ def _reasons(error: Exception) -> list[str]:
 def _refusal(error: Exception) -> HTTPException:
     if isinstance(error, UnknownReport):
         return HTTPException(404, "no such report")
+    if isinstance(error, UnknownFormat):
+        return HTTPException(422, f"no report format {error}")
     if isinstance(error, LookupError):
         return HTTPException(404, "no such finding")
     status = 422 if isinstance(error, ReportInvalid) else 409
@@ -212,12 +222,14 @@ def approve_report(report_id: UUID, body: TextApprovalIn, reports: Service):
     dependencies=CHANGES,
 )
 def export_report(report_id: UUID, body: ExportIn, reports: Service):
-    """Writes the report as Markdown to the exports folder and returns it. Refused with 409,
-    and no file is written, unless every finding is decided with an approval and the current
-    text is approved (requirement F5)."""
+    """Writes the report in the chosen format to the exports folder and returns it. A report is
+    exported once per format. Refused with 409, and no file is written, unless every finding
+    is decided with an approval and the current text is approved (requirement F5). An unknown
+    format is 422."""
     try:
-        markdown = reports.service.export(str(report_id), body.exported_by)
+        content = reports.service.export(str(report_id), body.exported_by, body.format)
         stored = reports.store.get_report(str(report_id))
     except (LookupError, ReportError) as error:
         raise _refusal(error) from error
-    return {"report_id": report_id, "path": stored.export_path, "markdown": markdown}
+    done = next(done for done in stored.exports if done.format == body.format)
+    return {"report_id": report_id, "format": body.format, "path": done.path, "markdown": content}

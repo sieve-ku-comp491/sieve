@@ -217,6 +217,30 @@ def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
     assert dsml_calls(dsml(READ).replace("invoke>", "invoke")) == []
 
 
+OPENING = f"<{BAR}{BAR}DSML{BAR}{BAR} calls>"
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        dsml(READ).replace(OPENING, ""),
+        dsml(READ).replace(" invoke>", ">"),
+        dsml(READ).replace(OPENING, "").replace(" invoke>", ">"),
+    ],
+    ids=["no opening calls tag", "closing invoke tag without its name", "both"],
+)
+def test_dsml_that_leaves_out_a_tag_or_its_name_is_run(query, reply):
+    """As deepseek-flash wrote the calls of 2 of the 57 CVEs of the severity dev half."""
+    assert dsml_calls(reply.strip()) == [{"tool": "read_file", **READ[1]}]
+    provider = Scripted(first=[reply, verdict()])
+    check, collector, log = checker(provider, models=("first",))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert '"tool_result"' in provider.requests[1].messages[-1].content
+    assert result.verdict == "true_positive" and len(log.records) == 2
+
+
 @pytest.mark.parametrize(
     "reply",
     [
@@ -224,8 +248,15 @@ def test_dsml_calls_reads_numbers_and_strings_and_nothing_else():
         f"I would call {read()} next, but the code is clear.",
         dsml(READ).replace(BAR, "|"),
         f"```json\n{read()}\n```\nThen I will decide.",
+        f"The code has {dsml(READ).replace(OPENING, '').strip()} which I ignore.",
     ],
-    ids=["dsml quoted in prose", "json quoted in prose", "ascii bars", "fence then text"],
+    ids=[
+        "dsml quoted in prose",
+        "json quoted in prose",
+        "ascii bars",
+        "fence then text",
+        "dsml without its calls tag quoted in prose",
+    ],
 )
 def test_a_call_that_is_only_quoted_runs_nothing(query, reply):
     """Markup the model quotes from the scanned code runs no tool (N4). The model gets one more
@@ -447,6 +478,20 @@ def test_an_item_without_a_usable_answer_stays_unsure(query):
     )
     assert result.cited_lines == [Lines(LAB, 57, 57)]
     assert result.model == "second-fake"
+
+
+def test_a_cited_line_number_can_be_a_string_of_digits(query):
+    """As deepseek-flash wrote the cited lines of 1 of the 57 CVEs of the severity dev half."""
+    reply = json.loads(verdict("false_positive", lines=((LAB, 52, 57), (LAB, 60, 61), (LAB, 1, 2))))
+    reply["cited_lines"][0].update(start_line="52", end_line=" 57 ")
+    reply["cited_lines"][1].update(start_line="60a")
+    reply["cited_lines"][2].update(start_line="1.0", end_line=True)
+    provider = Scripted(first=[json.dumps(reply)])
+    check, collector, _ = checker(provider)
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert (result.verdict, result.cited_lines) == ("false_positive", [Lines(LAB, 52, 57)])
 
 
 def test_cited_lines_that_are_not_in_the_checkout_are_dropped(query):
