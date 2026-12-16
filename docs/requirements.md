@@ -219,7 +219,7 @@ These are built only after the minimum viable product works end to end (M5.3, we
 
 ## Status in the MVP
 
-This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 was still open (#95). Some rows were updated later, with the PR that changed them: N7, test 1 on 10 Dec, after the run of M5.3 on `a62b592`, N5, test 4 and S2 with the report formats (#148), F4, test 3, N3, test 3, N4, test 3 and N6, test 3 with the evaluation of the check (#158), F4, test 4 and N6, test 5 with the CVE runs (#157, #160), and S3 with the scope import (#132). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
+This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 was still open (#95). Some rows were updated later, with the PR that changed them: N7, test 1 on 10 Dec, after the run of M5.3 on `a62b592`, N5, test 4 and S2 with the report formats (#148), F4, test 3, N3, test 3, N4, test 3 and N6, test 3 with the evaluation of the check (#158), F4, test 4 and N6, test 5 with the CVE runs (#157, #160), and S3 and S4 with the platform module (#132, #133). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
 
 | Test | Status | Built in | Verified by, or the issue that covers it |
 |---|---|---|---|
@@ -273,7 +273,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | S1 | not yet | | #131 |
 | S2 | met | `HackerOneFormat` and `BugcrowdFormat` in `reports/formats.py`, the VRT table `reports/vrt.py` (#130) | `test_reports_format.py`, `test_reports_service.py::test_hackerone_is_exported_after_the_same_approvals_as_markdown` and `test_bugcrowd_is_exported_after_the_same_approvals_as_markdown`, `test_api_reports.py::test_a_report_is_exported_once_in_each_format` |
 | S3 | met | `platform/hackerone.py`, `platform/scope.py` and `python -m app.platform` (#132) | `test_platform_scope.py::test_the_scope_check_rejects_every_out_of_scope_asset`, `test_an_out_of_scope_listing_in_any_form_wins_over_the_wildcard` and `test_a_report_on_an_asset_outside_the_scope_is_refused_naming_it`, on saved Hacker API answers in `tests/platform_fixture` (docs/platform.md) |
-| S4 | not yet | | #133 |
+| S4 | met | `platform/mock_server.py`, `platform/submit.py`, the `mock-platform` service of `docker-compose.yml` and `python -m app.platform submit` (#133) | `test_platform_submit.py::test_a_test_submission_reaches_the_mock_server` and `test_no_request_goes_to_a_real_platform`, `test_platform_mock_server.py` (docs/platform.md) |
 
 ## Analyzers, datasets and target applications
 
