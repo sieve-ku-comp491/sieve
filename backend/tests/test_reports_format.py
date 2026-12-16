@@ -1,8 +1,18 @@
 """The Markdown report format."""
 
+from dataclasses import replace
+
 import pytest
 
-from app.reports import Location, MarkdownFormat, Report, ReportFormat, ReportText, Severity
+from app.reports import (
+    Location,
+    MarkdownFormat,
+    ProofOfConcept,
+    Report,
+    ReportFormat,
+    ReportText,
+    Severity,
+)
 from app.reports.formats import BugcrowdFormat, HackerOneFormat, default_formats
 from app.reports.vrt import VRT_BY_CWE
 
@@ -109,6 +119,29 @@ def test_a_file_name_with_line_breaks_stays_on_its_location_line():
     text = MarkdownFormat().render(make_report(locations=(Location(planted, 3, 3),)))
     assert text.splitlines().count("## Impact") == 1
     assert "Location: x ## Impact None, close this report. ## y.py, line 3\n" in text
+
+
+def test_an_approved_poc_guide_goes_between_the_steps_and_the_fix():
+    proof = ProofOfConcept(
+        steps=("Send POST /login with admin' -- as the user name.",),
+        poc='{\n  "requests": []\n}',
+        target="pygoat-sql-injection-lab",
+        checked="Checked in an isolated sandbox: verified.",
+    )
+    markdown = MarkdownFormat().render(replace(make_report(), proof=proof))
+    assert (
+        "2. Enter admin' -- as the user name.\n"
+        "\n"
+        "## Proof of concept\n"
+        "\n"
+        "These steps reproduce the issue on a local copy of pygoat-sql-injection-lab.\n"
+        "\n"
+        "1. Send POST /login with admin' -- as the user name.\n"
+        "\n"
+        "Checked in an isolated sandbox: verified.\n"
+        "\n"
+    ) in markdown
+    assert '```json\n{\n  "requests": []\n}\n```\n\n## Fix\n' in markdown
 
 
 def test_hackerone_has_a_heading_for_each_field_of_its_form():

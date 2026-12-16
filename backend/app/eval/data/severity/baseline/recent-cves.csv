@@ -1,0 +1,10 @@
+case_id,cwe,published_score,tool_severity,tool,findings_at_location,findings_of_other_cwes,other_cwes,other_severity,findings_in_file
+CVE-2024-35233,CWE-22,9.1,,,0,0,,,1
+CVE-2026-119210,CWE-73,5.9,,,0,0,,,0
+CVE-2026-120704,CWE-94,7.2,,,0,2,CWE-470,warning,2
+CVE-2026-120706,CWE-73,8.2,,,0,0,,,0
+CVE-2026-133639,CWE-79,6.1,,,0,0,,,0
+CVE-2026-133643,CWE-79,6.1,,,0,0,,,0
+CVE-2026-63436,CWE-22,6.1,,,0,0,,,0
+CVE-2026-63499,CWE-23,6.9,,,0,0,,,0
+CVE-2026-71484,CWE-94,7.3,,,0,0,,,0

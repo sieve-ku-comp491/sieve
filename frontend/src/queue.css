@@ -469,6 +469,14 @@ button.q-rr:hover {
   flex: none;
 }
 
+/* The sandbox check of the PoC of the finding's report (docs/poc.md), at the
+   end of the cell, where a long message gives way to it. */
+.q-poc {
+  flex: none;
+  font-family: var(--ui);
+  font-size: var(--tb-fs-2);
+}
+
 .q-say {
   flex: 1 1 120px;
   min-width: 0;
