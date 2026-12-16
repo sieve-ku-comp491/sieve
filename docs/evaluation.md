@@ -84,20 +84,31 @@ On 12 Nov 2026, 114 of the 117 CVEs with a known location have a vector: 93 in C
 
 ### Recent CVEs
 
-The recent CVEs are published after the training cutoff of both models that the pilot triage chose. gpt-6-luna's cutoff is 18 May 2026, from its model page (see its note in models.json). DeepSeek doesn't publish a cutoff for V4.1 Flash, so we take the release of the snapshot we call, DeepSeek-V4.1-Flash-1017 on 17 Oct 2026 in DeepSeek's change log (https://api-docs.deepseek.com/updates), as the latest date it can know about. A CVE published on 18 Oct 2026 or later is newer than both. `deepseek-flash` is an alias for DeepSeek's latest model, so it can move to a newer snapshot before T6.4, and the cutoff with it. Before T6.4, the change log and the `model_version` that `llm_calls` records for a test call show whether it has.
+The recent CVEs are published after the training cutoff of both models that the pilot triage chose. gpt-6-luna's cutoff is 18 May 2026, from its model page (see its note in models.json). DeepSeek doesn't publish a cutoff for V4.1 Flash, so we take the release of the snapshot we call, DeepSeek-V4.1-Flash-1017 on 17 Oct 2026 in DeepSeek's change log (https://api-docs.deepseek.com/updates), as the latest date it can know about. A CVE published on 18 Oct 2026 or later is newer than both. `deepseek-flash` is an alias for DeepSeek's latest model, so it can move to a newer snapshot, and the cutoff with it. On 14 Dec 2026, the day of the run on these CVEs, the newest entry of the change log was of 13 Nov and named no new model, so the alias still pointed to the snapshot of 17 Oct.
 
-On 25 Nov 2026 we searched GitHub's reviewed advisories for Maven packages published since 18 Oct 2026, with the four CWEs of the severity check and the related ones in `RELATED_CWES`, and looked each one up in the NVD. The publication date that counts is the NVD's, because a model can have seen a CVE from the day it was published, before GitHub reviewed it. Two are newer than both models:
+    python -m app.eval advisory-cves --recent
 
-| CVE | Project | CWE | Published in the NVD | Vector in the NVD | Fix commit |
+picks them from GitHub's reviewed advisories for Maven packages, by the rule of the second set (A second set of CVEs, below) turned around: the NVD published the CVE on 18 Oct 2026 or later. The publication date that counts is the NVD's, because a model can have seen a CVE's record and score from the day it was published, before GitHub reviewed it. Every such CVE is needed, so there is no quota, and the CWEs related to the four of the check in `RELATED_CWES` count too, such as CWE-23 and CWE-73 for CWE-22. An advisory's CWEs must belong to one of the four, and the CVE keeps its own CWE. GitHub is asked only for the advisories it published since 1 Sep 2026. The lists are in `backend/app/eval/data/recent-cves/`, in the three files of the second set.
+
+A search by hand on 25 Nov 2026 found two, both in zt-zip. On 14 Dec the command finds 9, in 5 repositories:
+
+| CVE | Project | CWE | First fix commit | Published in the NVD | Vector in the NVD |
 |---|---|---|---|---|---|
-| CVE-2026-63436 | zeroturnaround/zt-zip | CWE-22 | 3 Nov 2026 | CVSS 3.1, 6.1, from GitHub as the CNA | `59a76ad` |
-| CVE-2026-63499 | zeroturnaround/zt-zip | CWE-23 | 3 Nov 2026 | CVSS 4.0, 6.9, from GitHub as the CNA | `1b62546` |
+| CVE-2024-35233 | geoserver/geoserver | CWE-22 | 17 Apr 2026 | 8 Dec 2026 | CVSS 3.1, 9.1, GitHub |
+| CVE-2026-119210 | mariadb-corporation/mariadb-connector-j | CWE-73 | 19 Oct 2026 | 29 Oct 2026 | CVSS 3.1, 5.9, GitHub |
+| CVE-2026-120704 | geoserver/geoserver | CWE-94 | 15 Oct 2026 | 8 Dec 2026 | CVSS 3.1, 7.2, GitHub |
+| CVE-2026-120706 | geoserver/geoserver | CWE-73 | 23 Sep 2026 | 8 Dec 2026 | CVSS 4.0, 8.2, GitHub |
+| CVE-2026-133639 | apache/struts | CWE-79 | 31 Oct 2026 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
+| CVE-2026-133643 | apache/struts | CWE-79 | 7 Nov 2026 | 30 Nov 2026 | CVSS 3.1, 6.1, CISA's ADP |
+| CVE-2026-63436 | zeroturnaround/zt-zip | CWE-22 | 30 Jun 2026 | 3 Nov 2026 | CVSS 3.1, 6.1, GitHub |
+| CVE-2026-63499 | zeroturnaround/zt-zip | CWE-23 | 1 Jul 2026 | 3 Nov 2026 | CVSS 4.0, 6.9, GitHub |
+| CVE-2026-71484 | case-contract-testing/contract-case | CWE-94 | 5 Jul 2026 | 9 Dec 2026 | CVSS 3.1, 7.3, GitHub |
 
-Both are still awaiting analysis in the NVD, so neither has the NVD's own vector yet, and `cves` would take the CNA's. For CVE-2026-63436 the two GitHub sources disagree: the CNA record in the NVD has `AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:L` (6.1), and GitHub's reviewed advisory has `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:L` (8.2). We use the one in the NVD, as for the other CVEs, and check it again before T6.4 in case the NVD's analysts add their own.
+The NVD's date is when the record and its score became public, not the fix. The fix commit is on GitHub earlier, for some CVEs by months, and `selection.csv` gives the day of the earliest fix commit that each advisory names. A model can have seen that commit without the CVE's ID or score. Counting the fix too, 3 of the 9 are newer than deepseek-flash's snapshot of 17 Oct, CVE-2026-119210, CVE-2026-133639 and CVE-2026-133643, and 8 are newer than gpt-6-luna's cutoff of 18 May, all but CVE-2024-35233. The rule and the list were fixed before the run with the NVD's date, so the results below are for all 9, and for these CVEs beside them.
 
-The search also gave two Keycloak CVEs, CVE-2026-9083 (CWE-22) and CVE-2026-9086 (CWE-79). GitHub reviewed them on 29 Oct 2026, but the NVD published them on 25 Jun 2026, before DeepSeek's snapshot, so they are not recent enough. Two more fit the CWEs but not the language: CVE-2026-75598 in GradleUp/shadow (CWE-22) is in Kotlin, and CVE-2026-76090 in softwaremill/tapir (CWE-94, CVSS 4.0) is in Scala. No Java candidate is in CWE-78 or CWE-94.
+None has the NVD's own vector yet, so each has the vector of GitHub as the CNA, or of CISA's ADP. For CVE-2026-63436 the two GitHub sources disagree: the CNA record in the NVD has `AV:L/AC:L/PR:N/UI:R/S:U/C:N/I:H/A:L` (6.1), and GitHub's reviewed advisory has `AV:N/AC:L/PR:N/UI:N/S:U/C:N/I:H/A:L` (8.2). We use the one in the NVD, as for the other CVEs. CVE-2024-35233 has an ID of 2024 and was published on 8 Dec 2026.
 
-We propose the two zt-zip CVEs, whose fix commits give the vulnerable location. Only CVE-2026-63499 has a CVSS 4.0 vector. Two CVEs are too few for a severity check of their own, so before T6.4 we can also search the NVD for CVEs that GitHub hasn't reviewed, or wait for more to be published. Ali helps choose them.
+`selection.csv` has the 14 advisories that the rule passed over. The NVD published 5 in August and September 2026, before DeepSeek's snapshot. 7 have no fix commit that changes a Java method outside tests, among them CVE-2026-75598 in GradleUp/shadow, which is in Kotlin, and CVE-2026-76090 in softwaremill/tapir, in Scala. The two Keycloak CVEs of the search by hand, CVE-2026-9083 and CVE-2026-9086, have no commit reference, and the NVD published them on 25 Jun 2026. No recent CVE is in CWE-78. Results on the recent CVEs, below, has the run.
 
 ### Scoring the CVEs
 
@@ -188,7 +199,7 @@ CVE-2023-45277 is in the dev half and CVE-2023-45278 in the test half, and both 
 
 ### A second set of CVEs
 
-After the test half, every CVE of CWE-Bench-Java that can be scored had been used to choose the setup, and the recent CVEs are only two. So the setup was measured once more, on CVEs that no run had seen. `python -m app.eval advisory-cves` picks them from GitHub's reviewed advisories for Maven packages, by a rule written down before any model saw them, in the docstring of `backend/app/eval/advisories.py`:
+After the test half, every CVE of CWE-Bench-Java that can be scored had been used to choose the setup, and the recent CVEs were only two then. So the setup was measured once more, on CVEs that no run had seen. `python -m app.eval advisory-cves` picks them from GitHub's reviewed advisories for Maven packages, by a rule written down before any model saw them, in the docstring of `backend/app/eval/advisories.py`:
 
 - The advisory is not withdrawn, its CVE is neither in CWE-Bench-Java nor a recent CVE, and exactly one of its CWEs is one of the four of the check.
 - Within each CWE, the advisories are taken in the order of the SHA-256 of `sieve-severity-fresh:` and the CVE ID, until the CWE has as many CVEs as CWE-Bench-Java has that can be scored: 49 for CWE-22, 29 for CWE-79, 19 for CWE-94 and 13 for CWE-78.
@@ -243,7 +254,42 @@ A fixed level for each CWE does about as well as the models. This was looked at 
 
 Two pairs of CVEs share one fix and so one item: CVE-2024-42468 and CVE-2024-42469 in openHAB, and CVE-2018-1270 and CVE-2018-1275 in Spring. The second CVE of each pair got the first's answers from the run's cache, and one prediction can match only one of the openHAB pair's levels, high and critical. The 6 CVEs without a prediction are all the check's: deepseek-flash's answer was cut at the token limit twice and twice had a tool call that the parser couldn't read, and gpt-6-luna's answer was empty twice. 19 of deepseek-flash's score answers were cut at the token limit too, which leaves the vote fewer samples, but every CVE with a verdict got a vector. deepseek-flash wrote a CVE's own ID once, calling the code of CVE-2019-0221 "the known SSI printenv XSS" in a check answer, and in another check it guessed two IDs for a Jenkins plug-in advisory from memory, both wrong. gpt-6-luna named none.
 
-Still to do for F4, test 4: the target is not met on either held-out set, and both sets are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
+### Results on the recent CVEs
+
+The setup of the second set, prompt 3 with 5 answers per model, ran once on the 9 recent CVEs on 14 Dec 2026, with a budget of US$0.50 per model:
+
+    python -m app.eval severity --model deepseek-flash --model gpt-6-luna --budget 0.50 --workers 9 --samples 5 \
+        --cves app/eval/data/recent-cves/cves.csv --locations app/eval/data/recent-cves/locations.csv \
+        --dir ../eval-data/severity-recent/run
+
+| CVE | CWE | Published | deepseek-flash | gpt-6-luna |
+|---|---|---|---|---|
+| CVE-2024-35233 | CWE-22 | 9.1, critical | 7.5, high | 6.5, medium |
+| CVE-2026-119210 | CWE-73 | 5.9, medium | 7.5, high | 7.5, high |
+| CVE-2026-120704 | CWE-94 | 7.2, high | 6.6, medium | 7.2, high |
+| CVE-2026-120706 | CWE-73 | 8.2, high | 8.7, high | 8.7, high |
+| CVE-2026-133639 | CWE-79 | 6.1, medium | 6.1, medium | 6.1, medium |
+| CVE-2026-133643 | CWE-79 | 6.1, medium | no answer from the check | 6.1, medium |
+| CVE-2026-63436 | CWE-22 | 6.1, medium | 7.5, high | 9.1, critical |
+| CVE-2026-63499 | CWE-23 | 6.9, medium | no answer from the check | 8.8, high |
+| CVE-2026-71484 | CWE-94 | 7.3, high | 7.4, high | 9.8, critical |
+
+| Recent CVEs, 9 | deepseek-flash | gpt-6-luna |
+|---|---|---|
+| Level agreement | 3 of 7 | 4 of 9 |
+| No usable answer from the check | 2 | 0 |
+| Base metrics matched | 0.73 | 0.77 |
+| Mean score error | 0.83 | 1.34 |
+| Level too high, too low | 2, 2 | 4, 1 |
+| Cost per CVE, mean time | US$0.014, 143 s | US$0.0046, 50 s |
+
+The two results files are committed in `backend/app/eval/data/severity/recent-cves/`.
+
+Nine CVEs are too few to say whether the models do better or worse on CVEs they can't have seen. One CVE is 11 points, the 95% intervals are 0.16 to 0.75 for 3 of 7 and 0.19 to 0.73 for 4 of 9, and they take in the second set's 0.54 and 0.52, the test half's 0.60 and the target of 0.7. Always answering medium agrees on 5 of the 9. Of the CVEs whose fix is newer than the model too, deepseek-flash scored 2 of its 3 and has 1 right, and gpt-6-luna has 4 of its 8 right.
+
+All 9 vectors come from GitHub or CISA's ADP, and on the second set the models agreed with such vectors 0.38 and 0.31 of the time. As there, cross-site scripting is right, and path traversal is not: of the three path traversals in zt-zip and GeoServer, gpt-6-luna has all three wrong, and deepseek-flash two, with no answer for the third. Neither model wrote a CVE's ID in any reasoning or justification.
+
+Still to do for F4, test 4: the target is not met on either held-out set or on the recent CVEs, and all three are now used. A further change to the score step needs CVEs that no run has seen to be measured, and GitHub has no more CWE-78 CVEs that fit the rule. The analyzers' own severity on the same CVEs is also still to do (see Severity baseline).
 
 ## Neutral copies
 
@@ -1161,6 +1207,5 @@ The three runs cost US$2.02 with deepseek-flash and US$0.83 with gpt-6-luna.
 
 ## Not covered yet
 
-- The final list of recent CVEs, their vectors from the NVD and their vulnerable locations, see Recent CVEs above.
 - The numbers of the severity baseline, which need the analyzers to run on the CVEs' projects, see the baseline run.
 - The target applications have no expected results of their own: they are scanned for duplicates, reports and the PoC check.

@@ -25,6 +25,16 @@ before any model saw them:
 A method changes when the fix changes or removes one of its lines, or adds lines between two of
 its lines. A method that only the fix has is left out, as `severity` leaves it out.
 
+The recent CVEs (docs/evaluation.md, Recent CVEs) are picked by the same rule turned around,
+with `recent=True`: the NVD published the CVE on RECENT_FROM or later, so neither model of the
+evaluation can have seen its record or its score in training. Its fix can be older than the
+record, so the log gives the day of the earliest fix commit that the advisory names, and the
+evaluation says for which CVEs a model can have seen the fix. Every such CVE is needed, so
+there is no quota, and a CWE related to one of the four (app.cwe.RELATED_CWES), such as CWE-23
+for CWE-22, counts too: the advisory's CWEs must belong to exactly one of the four, and the
+CVE keeps the CWE of the check when it has it, and its related CWE otherwise. Only advisories
+that GitHub published since RECENT_SEARCH_FROM are read for them.
+
 The answers of GitHub and the NVD are kept in a cache folder, so the command can run again
 without the network and make the same lists: GitHub's advisories change every day.
 """
@@ -47,17 +57,30 @@ from pathlib import Path
 
 from app.checkout import CheckoutReader
 from app.context.functions import TreeSitterFunctionLookup
+from app.cwe import RELATED_CWES
 from app.eval import nvd
 from app.eval.cve_severity import is_test
 from app.eval.expected import Expected, write_csv
 
 DATASET = "github-advisories"
 OUT_DIR = Path(__file__).with_name("data") / "advisory-cves"
+RECENT_DATASET = "recent-cves"
+RECENT_OUT_DIR = Path(__file__).with_name("data") / "recent-cves"
 # The CVEs of CWE-Bench-Java that `severity` can score, by CWE (docs/evaluation.md).
 QUOTA = {"CWE-22": 49, "CWE-79": 29, "CWE-94": 19, "CWE-78": 13}
+# Each CWE of the check and the CWEs related to it, which count for the recent CVEs.
+RELATED = {
+    cwe: sorted(
+        next((group for group in RELATED_CWES if cwe in group), {cwe}), key=lambda c: int(c[4:])
+    )
+    for cwe in QUOTA
+}
 SALT = "sieve-severity-fresh:"
 RECENT_FROM = "2026-10-18"
 RECENT = {"CVE-2026-63436", "CVE-2026-63499"}
+# GitHub publishes an advisory within days of the CVE, so the recent CVEs are among the
+# advisories it published since this day, and the NVD's own date then decides.
+RECENT_SEARCH_FROM = "2026-09-01"
 MAX_JAVA_FILES = 30
 MAX_REPO_KB = 3_000_000
 API_URL = "https://api.github.com"
@@ -94,13 +117,16 @@ class GitHub:
         self._token = token
         self._cache = cache
 
-    def advisories(self, cwe: str) -> list[dict]:
+    def advisories(self, cwe: str, published_from: str | None = None) -> list[dict]:
         """Every reviewed advisory for Maven packages with the CWE, as GitHub has them now, or
-        as the cache has them from the first run."""
+        as the cache has them from the first run. With published_from, only those that GitHub
+        published on that day or later."""
 
         def fetch() -> list[dict]:
             number = cwe.removeprefix("CWE-")
             url = f"{API_URL}/advisories?ecosystem=maven&cwes={number}&type=reviewed&per_page=100"
+            if published_from:
+                url += f"&published=%3E%3D{published_from}"
             found: list[dict] = []
             while url:
                 body, headers = self._get(url, "application/vnd.github+json")
@@ -109,7 +135,8 @@ class GitHub:
                 url = match.group(1) if match else ""
             return found
 
-        return self._cache.get("advisories", cwe.lower(), fetch)
+        name = cwe.lower() + (f"-from-{published_from}" if published_from else "")
+        return self._cache.get("advisories", name, fetch)
 
     def api(self, endpoint: str) -> dict | None:
         """The answer to an API endpoint such as repos/owner/name, or None when there is none."""
@@ -175,31 +202,42 @@ class Candidate:
 
 
 def candidates(
-    advisories: Iterable[dict], bench: set[str], log: Callable[[str, str, str], None]
+    advisories: Iterable[dict],
+    bench: set[str],
+    log: Callable[[str, str, str], None],
+    recent: bool = False,
 ) -> dict[str, list[Candidate]]:
-    """The advisories that count, by CWE, each CWE's in the order they are taken in."""
+    """The advisories that count, by CWE of the check, each CWE's in the order they are taken
+    in. With recent, the related CWEs count too, a candidate keeps its own CWE, and the date
+    is left to the NVD's record."""
     by_cwe: dict[str, list[Candidate]] = {cwe: [] for cwe in QUOTA}
+    counted = {member: cwe for cwe in QUOTA for member in (RELATED[cwe] if recent else [cwe])}
     seen = set()
     for advisory in advisories:
         cve = advisory.get("cve_id")
         if not cve or cve in seen:
             continue
         seen.add(cve)
-        cwes = {entry["cwe_id"] for entry in advisory.get("cwes") or []} & set(QUOTA)
+        cwes = {entry["cwe_id"] for entry in advisory.get("cwes") or []} & set(counted)
+        checks = {counted[cwe] for cwe in cwes}
         reason = None
         if advisory.get("withdrawn_at"):
             reason = "withdrawn"
         elif cve in bench:
             reason = "in CWE-Bench-Java"
-        elif cve in RECENT or (advisory.get("nvd_published_at") or "") >= RECENT_FROM:
+        elif not recent and (
+            cve in RECENT or (advisory.get("nvd_published_at") or "") >= RECENT_FROM
+        ):
             reason = "a recent CVE"
-        elif len(cwes) != 1:
+        elif len(checks) != 1:
             reason = f"CWEs of the check: {sorted(cwes)}"
         if reason:
             log(cve, "skip", reason)
             continue
-        cwe = cwes.pop()
-        by_cwe[cwe].append(Candidate(cve, cwe, advisory))
+        # CWE-22 with the related CWE-23 is one weakness of the check, under its own CWE.
+        (check,) = checks
+        cwe = check if check in cwes else min(cwes, key=lambda c: int(c[4:]))
+        by_cwe[check].append(Candidate(cve, cwe, advisory))
     for found in by_cwe.values():
         found.sort(key=lambda c: hashlib.sha256((SALT + c.cve_id).encode()).hexdigest())
     return by_cwe
@@ -223,6 +261,17 @@ class Changed:
 
     parent: str
     methods: list[tuple[str, int, int, str]]
+
+
+def first_fix(github: GitHub, advisory: dict) -> str:
+    """The day of the earliest commit among the advisory's GitHub commit references, or an empty
+    string when GitHub has none of them."""
+    days = []
+    for owner, repo, sha in commits(advisory):
+        info = github.api(f"repos/{owner}/{repo}/commits/{sha}")
+        if info:
+            days.append(info["commit"]["committer"]["date"][:10])
+    return min(days, default="")
 
 
 def changed_methods(github: GitHub, owner: str, repo: str, sha: str) -> Changed | str:
@@ -295,18 +344,29 @@ def select(
     lookup: Callable[[str], dict | None],
     bench: set[str],
     checked_on: Callable[[str], str] = lambda cve: date.today().isoformat(),
+    recent: bool = False,
 ) -> Selection:
-    """The CVEs the rule takes. lookup gives a CVE's NVD record, or None when the NVD has none,
-    and checked_on the day it was read."""
+    """The CVEs the rule takes, or with recent, the recent CVEs. lookup gives a CVE's NVD
+    record, or None when the NVD has none, and checked_on the day it was read."""
     log: list[tuple[str, str, str]] = []
-    advisories = [advisory for cwe in QUOTA for advisory in github.advisories(cwe)]
+    if recent:
+        advisories = [
+            advisory
+            for cwe in QUOTA
+            for related in RELATED[cwe]
+            for advisory in github.advisories(related, RECENT_SEARCH_FROM)
+        ]
+    else:
+        advisories = [advisory for cwe in QUOTA for advisory in github.advisories(cwe)]
+    dataset = RECENT_DATASET if recent else DATASET
     chosen_cves, locations = [], []
-    for cwe, found in candidates(advisories, bench, lambda *line: log.append(line)).items():
+    found_by_cwe = candidates(advisories, bench, lambda *line: log.append(line), recent)
+    for main, found in found_by_cwe.items():
         taken = 0
         for candidate in found:
-            if taken == QUOTA[cwe]:
+            if not recent and taken == QUOTA[main]:
                 break
-            cve = candidate.cve_id
+            cve, cwe = candidate.cve_id, candidate.cwe
             chosen, reasons = None, []
             for owner, repo, sha in commits(candidate.advisory):
                 meta = github.api(f"repos/{owner}/{repo}")
@@ -330,7 +390,10 @@ def select(
                 log.append((cve, "skip", "not in the NVD"))
                 continue
             published = record.get("published", "")
-            if published >= RECENT_FROM:
+            if recent and published < RECENT_FROM:
+                log.append((cve, "skip", f"not recent, published in the NVD on {published}"))
+                continue
+            if not recent and published >= RECENT_FROM:
                 log.append((cve, "skip", f"a recent CVE, published in the NVD on {published}"))
                 continue
             cvss = nvd.pick_cvss(record)
@@ -353,11 +416,15 @@ def select(
                 )
             )
             locations += [
-                Expected(DATASET, cve, cwe, file, start, end, method, changed.parent, True)
+                Expected(dataset, cve, cwe, file, start, end, method, changed.parent, True)
                 for file, start, end, method in changed.methods
             ]
             taken += 1
-            log.append((cve, "take", f"{cwe} {owner}/{repo}@{changed.parent[:10]}"))
+            where = f"{cwe} {owner}/{repo}@{changed.parent[:10]}"
+            if recent:
+                fixed = first_fix(github, candidate.advisory)
+                where += f", first fix commit {fixed}, in the NVD {published[:10]}"
+            log.append((cve, "take", where))
     return Selection(chosen_cves, locations, log)
 
 
