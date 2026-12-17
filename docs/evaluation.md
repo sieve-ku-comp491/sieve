@@ -926,7 +926,20 @@ T6.4 (#102) measures whether a person decides on a finding faster on the review 
     python -m app.eval usability draw --volunteers 5
     python -m app.eval usability score
 
-`draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. The sessions haven't been run yet.
+`draw` takes 20 findings of the labeled Juice Shop sample in two sets of 10, each with 5 true and 5 false positives, leaving out unclear labels and the library copies in `frontend/src/assets/private/` and `.min.js` files, with the seed 20261218, and writes the task sheet, the answer key, the schedule in which the set and the order alternate between volunteers, and the empty result and SUS sheets to `eval-data/usability/`. `score` gives the minutes per finding and the wrong decisions in each condition, the SUS scores, and whether N7, test 2 holds. Four volunteers took part on Thu 17 Dec 2026, between 09:00 and 15:00, on the demo laptop, with a team member as the facilitator.
+
+### SUS of the review screen (N7, test 2)
+
+Each volunteer filled in the SUS form of docs/usability-test.md about Sieve's review screen at the end of their session. Only the answers are kept, under V1 to V4, without names.
+
+| Volunteer | Answers, q1 to q10 | SUS |
+|---|---|---|
+| V1 | 4, 2, 5, 2, 4, 1, 4, 3, 4, 2 | 77.5 |
+| V2 | 3, 3, 4, 2, 3, 3, 4, 3, 4, 3 | 60.0 |
+| V3 | 4, 2, 4, 3, 4, 2, 5, 2, 3, 2 | 72.5 |
+| V4 | 5, 2, 4, 1, 4, 2, 4, 2, 5, 1 | 85.0 |
+
+The mean is 73.75, above the 68 of N7, test 2. Three of the four volunteers are above 68, and V2 is below it. The time per finding and the wrong decisions in each condition, the other half of N7, test 2, come from the sessions' result sheet, which isn't in this section yet, so N7, test 2 is not met until they are added.
 
 ### API cost per finding so far (N1, test 3)
 
@@ -944,7 +957,8 @@ Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on 
 
 ### Still to measure
 
-- The time a person takes per finding on the review screen against the raw output (N2, and N7, test 2), from the sessions of docs/usability-test.md, with the wrong decisions and the SUS score.
+- The time per finding and the wrong decisions of the four volunteers on the review screen and in the raw output (N7, test 2), from the result sheet of the 17 Dec sessions.
+- A team member's minutes per finding on PyGoat, WebGoat and Juice Shop, on the review screen against the raw output (N2).
 - The cost and time per finding of the final runs with `metrics cost`.
 
 ## Report experiments
