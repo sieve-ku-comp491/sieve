@@ -1224,10 +1224,12 @@ On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak
 |---|---|---|---|
 | Analyzers | Semgrep, Bandit, Gitleaks | Semgrep, SpotBugs, Gitleaks | Semgrep, ESLint, Gitleaks, Bandit |
 | Findings | 293 | 702 | 1,681 |
+| Items to triage, after grouping | 257 | 596 | 1,405 |
 | Scan | 1 min 26 s | 6 min 52 s | 2 min 56 s |
 | Triage | 3 min 15 s | 5 min 37 s | 13 min 22 s |
 | Scan and triage | 4 min 41 s | 12 min 29 s | 16 min 18 s |
 | Items with a verdict | 254 | 579 | 1,374 |
+| Items left without one | 3 | 17 | 31 |
 | True positive | 166 | 108 | 25 |
 | False positive | 88 | 471 | 1,348 |
 | Unsure | 0 | 0 | 1 |
@@ -1235,9 +1237,9 @@ On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak
 | Cost | US$0.65 | US$1.45 | US$3.56 |
 | Cost per finding | US$0.0022 | US$0.0021 | US$0.0021 |
 
-The three runs cost US$5.66, and each stayed within the US$0.02 per finding of N1. The finding counts are those of the scans of the duplicate labels (The scans, above). As there, ESLint was left unticked on PyGoat and WebGoat. Bandit ran on Juice Shop and found nothing.
+All three triage runs ended as finished. Their findings stay for the reviewer. We haven't looked at why each of those items has no verdict: 9 of the 6,064 calls ended at the token limit. The three runs cost US$5.66, and each stayed within the US$0.02 per finding of N1. The finding counts are those of the scans of the duplicate labels (The scans, above). As there, ESLint was left unticked on PyGoat and WebGoat. Bandit ran on Juice Shop and found nothing.
 
-4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the arm64 variant of the pinned `ghcr.io/gitleaks/gitleaks:v8.30.1` base image doesn't run on this Mac. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above.
+4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the plug-in image on this Mac didn't start. The pinned base image `ghcr.io/gitleaks/gitleaks:v8.30.1` is a multi-architecture index, and its arm64 variant ran on another Mac, under Colima. On this one, with Docker Desktop, the arm64 variant failed the same way when run directly and after a rebuild with `--pull --no-cache`, and the linux/amd64 variant ran. We haven't found why. The cause is this machine's Docker setup, not the pinned digest. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above, so its share of the scan times is slower than it would be natively.
 
 The times are `finished_at - started_at` of `scans` and `finished_at - created_at` of `triage_runs`, the costs are `triage_runs.cost_usd`, and the verdicts are counted from `verdicts` by `triage_run_id`.
 
