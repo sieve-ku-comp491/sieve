@@ -54,11 +54,25 @@ Transport = Callable[[Request], Response]
 
 
 def urllib_transport(request: Request) -> Response:
+    """Sends the request as the environment says, through http_proxy or https_proxy when
+    they are set, as a researcher's network may need for api.hackerone.com."""
+    return _send(urllib.request.build_opener(_NoRedirects), request)
+
+
+def direct_transport(request: Request) -> Response:
+    """Sends the request straight to its host, never through a proxy from the environment. The
+    mock platform server is on the local network, so a proxy would only get a copy of the
+    report (requirement S4)."""
+    no_proxy = urllib.request.ProxyHandler({})
+    return _send(urllib.request.build_opener(_NoRedirects, no_proxy), request)
+
+
+def _send(opener: urllib.request.OpenerDirector, request: Request) -> Response:
     sent = urllib.request.Request(
         request.url, data=request.body, headers=dict(request.headers), method=request.method
     )
     try:
-        with _OPENER.open(sent, timeout=TIMEOUT_SECONDS) as answer:
+        with opener.open(sent, timeout=TIMEOUT_SECONDS) as answer:
             return Response(answer.status, answer.read())
     except urllib.error.HTTPError as error:
         return Response(error.code, error.read())
@@ -72,9 +86,6 @@ class _NoRedirects(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
-
-
-_OPENER = urllib.request.build_opener(_NoRedirects)
 
 
 @dataclass(frozen=True)
@@ -114,6 +125,11 @@ class Credentials:
     def header(self) -> str:
         pair = f"{self.username}:{self.token}".encode()
         return "Basic " + base64.b64encode(pair).decode("ascii")
+
+
+# The mock platform server's own Basic authentication (requirement S4, app.platform.mock_server).
+# Not a secret: it keeps the researcher's HackerOne token from ever being sent to the mock.
+MOCK_CREDENTIALS = Credentials("sieve", "mock-platform")
 
 
 def check_handle(handle: str) -> str:
