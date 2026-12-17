@@ -4,6 +4,7 @@ import csv
 import json
 from collections import Counter
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -246,3 +247,18 @@ def test_the_command_reports_a_half_filled_sheet(tmp_path, capsys):
     capsys.readouterr()
     assert main(["usability", "score", "--dir", str(tmp_path)]) == 1
     assert "results.csv: line 2" in capsys.readouterr().err
+
+
+def test_the_command_scores_the_simulated_fixture(capsys):
+    """The fixture's sheets are simulated, with the same time and wrong decisions in both
+    conditions, so the score shows no difference and N7, test 2 doesn't hold."""
+    folder = Path(__file__).parent / "usability_fixture"
+    assert main(["usability", "score", "--dir", str(folder)]) == 0
+    summary = json.loads(capsys.readouterr().out)
+    assert summary["volunteers"] == 5
+    for condition in ("sieve", "raw"):
+        assert summary[condition]["findings"] == 50
+        assert summary[condition]["mean_minutes_per_finding"] == 1.5
+        assert summary[condition]["wrong_decisions"] == 5
+    assert summary["sus"]["mean"] == 50.0
+    assert summary["n7_test_2"] == {"less_time_on_sieve": False, "sus_at_least_68": False}

@@ -1,0 +1,3 @@
+# Usability fixture
+
+Simulated sheets for the test of `python -m app.eval usability score` (tests/test_eval_usability.py), not results: no volunteer took part. `tasks.csv`, `answers.csv` and `schedule.csv` are what `usability draw --volunteers 5` writes with the default seed. In `results.csv` every finding takes 90 seconds and each volunteer gets the first finding of each set wrong, in both conditions, and in `sus.csv` every answer is 3, so no difference between the review screen and the raw output can be read into them. The real sheets of docs/usability-test.md are written to `eval-data/usability/`, which Git ignores.
