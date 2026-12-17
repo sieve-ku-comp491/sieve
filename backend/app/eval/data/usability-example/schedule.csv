@@ -1,0 +1,6 @@
+volunteer,first_set,first_condition,second_set,second_condition
+1,A,sieve,B,raw
+2,A,raw,B,sieve
+3,B,sieve,A,raw
+4,B,raw,A,sieve
+5,A,sieve,B,raw
