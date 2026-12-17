@@ -944,7 +944,11 @@ Every finding passed over is recorded with the reason. A group counts as one fin
 
 ### The three versions
 
-Each finding gets three reports: a draft by deepseek-flash, a draft by gpt-6-luna and one written by hand. The models' drafts are first drafts from the same approved finding, with no edits.
+Each finding gets three reports: a draft by deepseek-flash, a draft by gpt-6-luna and one written by hand. The models' drafts are first drafts of the approved finding, with no edits.
+
+A draft is written with the model of the scan's latest triage run (`LATEST_RUN` in backend/app/reports/jobs.py), and a second draft of the same finding is a redraft, which the prompt tells to write a fresh version of the first one. So the two models can't draft in one database. After the end-to-end runs, the stack is stopped and the database is copied with `CREATE DATABASE <copy> TEMPLATE <db>`. In the copy, `python -m app.triage <scan> --model gpt-6-luna` makes gpt-6-luna the model of the latest run. It asks only about the items that no run decided, which are few, so it costs a few cents. The nine findings are then approved and drafted in each database, and each draft is a first draft. Both drafts get deepseek-flash's verdict reasoning and severity, which are part of the draft's data, so the rating compares how the two models write from the same reasoning, not how each one judges the finding.
+
+deepseek-flash is a name that DeepSeek moves to its newest snapshot, and `llm_calls.model_version` records only the name. It has meant DeepSeek-V4.1-Flash-1214 since 14 Dec 2026 (api-docs.deepseek.com/updates), so the triage and the drafts of this experiment, run on 16 Dec and after, use that snapshot. Runs before 14 Dec used DeepSeek-V4.1-Flash-1017.
 
 The hand-written report is by Daniyal, who doesn't rate. It is written before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
 
@@ -971,13 +975,13 @@ The rating sheet has one row per report: `code`, `rater`, `title_summary`, `impa
 
 ### Numbers reported
 
-For each of the three sources: the mean of each criterion, the mean total out of 10, the share of reports with a made-up statement and the share rated `as_is` or `small_edits`. The share of scores on which the two raters agree exactly is reported with them. With nine findings and two raters these show large differences only. A rater may still guess which reports a model wrote from their style.
+For each of the three sources: the mean of each criterion, the mean total out of 10, the share of reports with a made-up statement and the share rated `as_is` or `small_edits`. The share of scores on which the two raters agree exactly is reported with them, and so is each rater's mean total, to show whether one of them scores harder. With nine findings and two raters these show large differences only. A rater may still guess which reports a model wrote from their style.
 
 ### End-to-end runs and the baseline
 
-Each application gets one complete run: a scan started from the scan page, its triage with deepseek-flash, and a draft, approval and export of its three picked findings. Reported for each: the time of the scan, the triage and the report steps, the cost, and every step that failed with the reason. The share of runs that fail counts every run started, repeats included.
+Each application gets one complete run: a scan started from the scan page, its triage with deepseek-flash, and a draft, approval and export of its three picked findings. Reported for each: the time of the scan, the triage and the draft jobs, the cost, and every step that failed with the reason. A draft job is timed from its start to its saved text. A person still reads and approves each draft, which isn't timed, so Sieve's time here leaves that part out. The share of runs that fail counts every run started, repeats included.
 
-The baseline is the time to do the same work by hand: run the same analyzers from the command line, then write the report of each of the nine findings. The writer times each report from opening the analyzer output to the finished text. The hand-written reports of the rating are the ones timed.
+The baseline is the time to do the same work by hand: run the same analyzers from the command line, then write the report of each of the nine findings. The writer times each report from opening the analyzer output to the finished text. The hand-written reports of the rating are the ones timed. The writer checks each finding in the code while picking it, before writing, so that check isn't in the baseline either.
 
 ## Triage of a PyGoat scan
 
