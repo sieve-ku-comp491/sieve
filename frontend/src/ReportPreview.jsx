@@ -45,6 +45,8 @@ const COVERED = [
   /^no approved finding in the report$/,
   /^report is already exported( as \w+)?$/,
 ]
+// The formats the export endpoint takes (docs/interfaces.md, Report schema).
+const FORMATS = { markdown: 'Markdown', hackerone: 'HackerOne', bugcrowd: 'Bugcrowd' }
 
 function isActive(job) {
   return Boolean(job) && ['queued', 'running'].includes(job.status)
@@ -68,15 +70,14 @@ function lines(location) {
     : `lines ${location.start_line} to ${location.end_line}`
 }
 
-// Where an exported report went, and who sent it.
+// Where each file of an exported report went, and who sent it.
 function ExportedTo({ report }) {
-  return (
-    <>
-      The Markdown file was written to <code>{report.export_path}</code>
-      {report.exported_by && ` by ${report.exported_by}`}
-      {report.exported_at && `, ${when(report.exported_at)}`}.
-    </>
-  )
+  return report.exports.map((done) => (
+    <Fragment key={done.format}>
+      The {FORMATS[done.format] ?? done.format} file was written to <code>{done.path}</code> by{' '}
+      {done.exported_by}, {when(done.exported_at)}.{' '}
+    </Fragment>
+  ))
 }
 
 // The final cases get a banner. In every other case the export check and the
@@ -109,7 +110,8 @@ function closed(finding, covered, report) {
       title: 'Exported.',
       text: (
         <>
-          <ExportedTo report={report} /> The report has left Sieve, so its findings are final.
+          <ExportedTo report={report} />
+          The report has left Sieve, so its findings are final.
         </>
       ),
     }
@@ -143,8 +145,9 @@ function groupCounts(covered) {
 }
 
 // Why Export is not offered, printed above the button.
-function exportReason(finding, covered, report, drafting) {
-  if (report?.status === 'exported' || (!report && covered.reported)) return 'Already exported.'
+function exportReason(finding, covered, report, drafting, done) {
+  if (done) return 'Already exported in this format.'
+  if (!report && covered.reported) return 'Already exported.'
   if (drafting) return 'Wait for the draft.'
   if (!report) {
     if (finding.state === 'rejected') return 'A rejected finding gets no report.'
@@ -579,7 +582,7 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
   const [editing, setEditing] = useState(null)
   const [view, setView] = useState('report')
   const [problem, setProblem] = useState(null)
-  const [exported, setExported] = useState(null)
+  const [format, setFormat] = useState('markdown')
   const focusFrom = useRef(null)
 
   const scanId = finding.data?.scan_id
@@ -660,10 +663,8 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
       }),
     )
   const exportReport = () =>
-    act(
-      'export',
-      () => postJson(`/reports/${report.id}/export`, { exported_by: reviewer }),
-      (result) => setExported(result),
+    act('export', () =>
+      postJson(`/reports/${report.id}/export`, { exported_by: reviewer, format }),
     )
   const saveEdit = (changes) =>
     act(
@@ -680,7 +681,14 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
   const text = report?.text
   const final = report?.status === 'exported'
   const textApproved = Boolean(text?.approved_by)
-  const exportable = Boolean(report) && !final && report.refusals.length === 0
+  // The API lists its refusals for Markdown. They hold for the other formats
+  // too, apart from a file that was already written, and the export endpoint
+  // checks the chosen format again.
+  const done = Boolean(report?.exports.some((file) => file.format === format))
+  const exportable =
+    Boolean(report) &&
+    !done &&
+    report.refusals.every((reason) => reason.startsWith('report is already exported'))
   const locked = Boolean(busy) || drafting || final || Boolean(editing)
   const shut = closed(f, covered, report)
   // The message about the name goes away once there is one.
@@ -690,9 +698,9 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
   // The API's own list of what blocks the export. The first two lines are what
   // a reviewer looks for first; anything else it refuses for, such as a text
   // that no longer fits its findings, is listed under them as it says it.
-  const others = final
-    ? []
-    : (report?.refusals ?? []).filter((reason) => !COVERED.some((pattern) => pattern.test(reason)))
+  const others = (report?.refusals ?? []).filter(
+    (reason) => !COVERED.some((pattern) => pattern.test(reason)),
+  )
   const textNote = text
     ? textApproved
       ? `version ${text.version}, approved by ${text.approved_by}${
@@ -782,7 +790,7 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
               </div>
               {view === 'markdown' ? (
                 <section className="r-sheet" aria-label="Markdown file">
-                  <pre className="r-md">{exported?.markdown ?? report.markdown}</pre>
+                  <pre className="r-md">{report.markdown}</pre>
                 </section>
               ) : (
                 <ReportText text={text} finding={f} />
@@ -836,20 +844,32 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
             </ul>
             <div className="r-export">
               <Field label="Format">
-                <select className="select" value="markdown" disabled>
-                  <option value="markdown">Markdown</option>
+                <select
+                  className="select"
+                  value={format}
+                  disabled={Boolean(busy)}
+                  onChange={(event) => {
+                    setFormat(event.target.value)
+                    setProblem(null)
+                  }}
+                >
+                  {Object.entries(FORMATS).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <div className="r-go">
                 {!exportable && (
                   <p className="r-reason" id="r-reason">
-                    {exportReason(f, covered, report, drafting)}
+                    {exportReason(f, covered, report, drafting, done)}
                   </p>
                 )}
                 <Button
                   variant="primary"
                   size="xl"
-                  disabled={!exportable || locked}
+                  disabled={!exportable || Boolean(busy) || drafting || Boolean(editing)}
                   busy={busy === 'export'}
                   aria-describedby={exportable ? undefined : 'r-reason'}
                   onClick={exportReport}
@@ -858,13 +878,15 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
                 </Button>
               </div>
               <p className="r-hint">
-                {exportable
-                  ? `Exporting writes one Markdown file to ./exports and marks the ${
-                      covered.approved === 1
-                        ? 'approved finding'
-                        : `${covered.approved} approved findings`
-                    } reported.`
-                  : 'The report service checks all of this again when it exports, so no client can skip it.'}
+                {!exportable
+                  ? 'The report service checks all of this again when it exports, so no client can skip it.'
+                  : final
+                    ? `Exporting writes one more file, in the ${FORMATS[format]} format, to ./exports.`
+                    : `Exporting writes one ${FORMATS[format]} file to ./exports and marks the ${
+                        covered.approved === 1
+                          ? 'approved finding'
+                          : `${covered.approved} approved findings`
+                      } reported.`}
               </p>
             </div>
           </Panel>
