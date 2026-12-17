@@ -421,7 +421,7 @@ Location: dockerized_labs/sql_injection_lab/app.py, lines 46 to 57
 
 Each place in `locations` has its own Location line, as the report preview shows it (docs/ui-mockups.md), so a program's triager knows where the code is.
 
-A report whose PoC guide a person approved (docs/poc.md, requirement S1) has one more section, "Proof of concept", after "Steps to reproduce": the guide's steps, how its latest sandbox check ended, and the PoC as JSON in a code block. A report without an approved guide has no such section, so its file is as above.
+A report whose PoC guide a person approved (docs/poc.md, requirement S1) has one more section, "Proof of concept", after "Steps to reproduce": the guide's steps, how its latest sandbox check ended, and the PoC as JSON in a code block. A report without an approved guide has no such section, so its file is as above. The HackerOne and Bugcrowd files below have the same section as `#### Proof of concept` at the end of their steps to reproduce.
 
 The HackerOne and Bugcrowd formats (T4.2) use the same fields. Each file has a heading for every field of the platform's report form, so a researcher can paste each part into the field of the same name. A report is exported once per format, and every format needs the same approvals as the Markdown file (requirement F5).
 
