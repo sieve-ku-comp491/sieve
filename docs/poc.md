@@ -35,7 +35,7 @@ The PoC is data, not code:
 
 The model drafts a guide with the template `app/llm/prompts/poc_guide.md`, from the report's title, summary and steps and from the finding's rules, CWEs, verdict and code, which the report store reads and masks as for a report draft, so a secret Gitleaks found stays hidden. The local copy's name and address go with it. An answer that isn't a guide the sandbox can run is asked for once more, with what was wrong, and nothing is saved when the second answer fails too. A reviewer can also write a guide by hand, through `PATCH /reports/{id}/poc`.
 
-Every draft and edit is a new version, like a report's text. A person approves a version before its PoC runs in the sandbox and before it goes into the exported report. The Markdown export puts an approved guide under "Proof of concept", after the steps to reproduce: its steps, how its latest check ended, and the PoC in a code block. A guide that is not approved is left out.
+Every draft and edit is a new version, like a report's text. A person approves a version before its PoC runs in the sandbox and before it goes into the exported report. Every export format puts an approved guide under "Proof of concept", after the steps to reproduce: its steps, how its latest check ended, and the PoC in a code block. In the HackerOne and Bugcrowd files it is a subsection of the steps to reproduce, so it goes into the form's description field with them. A guide that is not approved is left out.
 
 ## The local copies
 

@@ -50,7 +50,7 @@ class MarkdownFormat:
                 for number, step in enumerate(report.steps_to_reproduce, 1)
             ),
             "",
-            *_proof(report),
+            *_proof(report, "## Proof of concept"),
             "## Fix",
             "",
             report.fix.strip(),
@@ -113,6 +113,7 @@ class HackerOneFormat:
                 for number, step in enumerate(report.steps_to_reproduce, 1)
             ),
             "",
+            *_proof(report, "#### Proof of concept"),
             "### Suggested fix",
             "",
             report.fix.strip(),
@@ -190,6 +191,7 @@ class BugcrowdFormat:
                 for number, step in enumerate(report.steps_to_reproduce, 1)
             ),
             "",
+            *_proof(report, "#### Proof of concept"),
             "### Suggested fix",
             "",
             report.fix.strip(),
@@ -260,15 +262,16 @@ def _where(location: Location) -> str:
     return f"{_line(location.file)}, lines {location.start_line} to {location.end_line}"
 
 
-def _proof(report: Report) -> list[str]:
+def _proof(report: Report, heading: str) -> list[str]:
     """The approved PoC guide, when the report has one (docs/poc.md): its steps, how its latest
-    check ended, and the PoC in a fence longer than any run of backticks in it."""
+    check ended, and the PoC in a fence longer than any run of backticks in it. The platform
+    formats put it under their steps to reproduce, which go into one field of the form."""
     proof = report.proof
     if proof is None:
         return []
     fence = "`" * max(3, max((len(run) for run in re.findall(r"`+", proof.poc)), default=0) + 1)
     return [
-        "## Proof of concept",
+        heading,
         "",
         f"These steps reproduce the issue on a local copy of {_line(proof.target)}.",
         "",

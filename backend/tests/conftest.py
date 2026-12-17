@@ -1,4 +1,5 @@
 import os
+import threading
 import uuid
 from pathlib import Path
 
@@ -9,6 +10,7 @@ from psycopg.conninfo import make_conninfo
 from app.adapters import SemgrepAdapter
 from app.checkout import CheckoutReader
 from app.dedup import ScanFinding
+from app.platform.mock_server import Submissions, serve
 from app.runner import SarifValidator
 from app.runner.runner import PluginRun
 from app.store import migrate
@@ -79,3 +81,16 @@ def database(test_schema):
         pytest.skip("set SIEVE_TEST_DATABASE_URL to a throwaway PostgreSQL database")
     migrate(DATABASE_URL)
     return DATABASE_URL
+
+
+@pytest.fixture
+def mock_platform():
+    """A mock server on a free port of 127.0.0.1, its base URL and what it received."""
+    submissions = Submissions()
+    server = serve("127.0.0.1", 0, submissions, log=lambda line: None)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    host, port = server.server_address[:2]
+    yield f"http://{host}:{port}", submissions
+    server.shutdown()
+    server.server_close()

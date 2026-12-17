@@ -1,0 +1,77 @@
+{
+  "data": [
+    {
+      "id": "1001",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "https://github.com/example-org/shop",
+        "eligible_for_bounty": true,
+        "eligible_for_submission": true,
+        "instruction": "The web shop's back end. Test against your own local copy only.",
+        "max_severity": "critical",
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1002",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "github.com/example-org/payments",
+        "eligible_for_bounty": true,
+        "eligible_for_submission": true,
+        "instruction": null,
+        "max_severity": "critical",
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1003",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "URL",
+        "asset_identifier": "https://shop.example.com",
+        "eligible_for_bounty": true,
+        "eligible_for_submission": true,
+        "instruction": "Use an account named after your HackerOne user name.",
+        "max_severity": "high",
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1004",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "https://github.com/example-org/*",
+        "eligible_for_bounty": false,
+        "eligible_for_submission": true,
+        "instruction": "Other public repositories of the organization, without bounty.",
+        "max_severity": "medium",
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.hackerone.com/v1/hackers/programs/example-org/structured_scopes?page%5Bnumber%5D=1&page%5Bsize%5D=100",
+    "next": "https://api.hackerone.com/v1/hackers/programs/example-org/structured_scopes?page%5Bnumber%5D=2&page%5Bsize%5D=100",
+    "last": "https://api.hackerone.com/v1/hackers/programs/example-org/structured_scopes?page%5Bnumber%5D=2&page%5Bsize%5D=100"
+  }
+}

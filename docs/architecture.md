@@ -158,7 +158,7 @@ The evaluation harness, `python -m app.store load-sarif` and `python -m app.tria
 | `worker` | the same image as `backend`, started with a different command. It takes jobs from the queue and runs scans, triage runs, report drafts, PoC guides and PoC checks. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the `./scope` and `./plugins` folders read-only, and the whole `.env`, with the LLM API keys |
 | `maven-proxy` | Squid, a forward proxy that allows only tunnels to `repo.maven.apache.org`, Maven Central's host name, for the Java build step (docs/interfaces.md). Built from `maven-proxy/`. | none | `sieve-build`, `egress` | none |
 | `db` | PostgreSQL 17 (`postgres:17`). | none | `backend` | `db-data` |
-| `mock-platform` (stretch) | the mock submission server (T5.4, #133), to be started only with the `stretch` Compose profile. Not in the Compose file yet. | none | `backend` | none |
+| `mock-platform` (stretch) | the mock platform server (T5.4, #133, docs/platform.md), from the back end's image with `python -m app.platform.mock_server`. It answers the report endpoints of the HackerOne Hacker API and keeps what it receives in memory. Started only with the `stretch` Compose profile, read-only and without capabilities. | none | `backend` | none |
 
 Ports are bound to 127.0.0.1, so Sieve can't be reached from other machines on the network.
 

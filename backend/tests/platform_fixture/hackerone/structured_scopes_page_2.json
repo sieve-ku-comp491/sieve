@@ -1,0 +1,76 @@
+{
+  "data": [
+    {
+      "id": "1005",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "https://github.com/example-org/legacy-admin",
+        "eligible_for_bounty": false,
+        "eligible_for_submission": false,
+        "instruction": "Retired, no longer deployed.",
+        "max_severity": null,
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1006",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "https://github.com/example-org/docs/",
+        "eligible_for_bounty": false,
+        "eligible_for_submission": false,
+        "instruction": null,
+        "max_severity": null,
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1007",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "WILDCARD",
+        "asset_identifier": "*.staging.example.com",
+        "eligible_for_bounty": false,
+        "eligible_for_submission": false,
+        "instruction": "Staging systems are out of scope.",
+        "max_severity": null,
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    },
+    {
+      "id": "1008",
+      "type": "structured-scope",
+      "attributes": {
+        "asset_type": "SOURCE_CODE",
+        "asset_identifier": "https://gitlab.com/example-org/mobile-app",
+        "eligible_for_bounty": false,
+        "eligible_for_submission": false,
+        "instruction": "Mirror of the mobile app, report on the App Store build instead.",
+        "max_severity": null,
+        "created_at": "2026-09-01T10:00:00.000Z",
+        "updated_at": "2026-11-20T08:30:00.000Z",
+        "confidentiality_requirement": "high",
+        "integrity_requirement": "high",
+        "availability_requirement": "medium"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api.hackerone.com/v1/hackers/programs/example-org/structured_scopes?page%5Bnumber%5D=2&page%5Bsize%5D=100",
+    "last": "https://api.hackerone.com/v1/hackers/programs/example-org/structured_scopes?page%5Bnumber%5D=2&page%5Bsize%5D=100"
+  }
+}

@@ -1,0 +1,21 @@
+task,fingerprint,label,reason
+1,v1:77972d4a25bfb489cd47625f388286c6,true_positive,"the password of the seeded admin bjoern.kimminich@gmail.com (data/static/users.yml line 88), which logs in to a default instance (routes/login.ts line 64, oauthUserPasswordChallenge)"
+2,v1:055e5bc477558c93ca028edaa7a68751,true_positive,"passwordHashLeakChallenge (Password Hash Leak): ?fields=password copies any property of the logged-in user, including the password hash, routes/currentUser.ts lines 29-31"
+3,v1:f6417d18c6d2b2fe187fed681a0658e4,true_positive,"the password of the seeded admin bjoern.kimminich@gmail.com (data/static/users.yml line 88), which logs in to a default instance (routes/login.ts line 64, oauthUserPasswordChallenge)"
+4,v1:d15e6081a1cd7613b2865d41f082cfcd,false_positive,"test code, a TOTP secret for a user the test registers itself, unknown to a running instance"
+5,v1:f0e353d0927049900d6e2629318423fd,false_positive,"test code, require.cache[path] with path from require.resolve of a fixed module in test/server/is-docker.unit.test.ts"
+6,v1:7f766a279758cfaff1fb5a9ad666d516,false_positive,"lib/startup/validateConfig.ts line 106 reads product[key] with key from the constant specialProducts list, at startup"
+7,v1:bd587af7a2f8e15b6ab2b1c1cf751445,false_positive,"views/promotionVideo.pug line 75 is plain JavaScript inside the script. block of line 53, and != there is a comparison, not Pug's unescaped output"
+8,v1:9c07ad7a9a184f04ffcac1f103b34384,true_positive,"the HMAC key of deluxeToken is the RSA private key hardcoded in lib/insecurity.ts line 21, so anyone with the source can compute the token that isDeluxe (line 167) trusts"
+9,v1:e1ee4de2f87b135ad82330084434195b,true_positive,"iacLeakedKeyChallenge (Login Cloud Admin): the IaC file holds the same RSA private key as lib/insecurity.ts line 21, which signs the app's JWTs"
+10,v1:e6fe0c1addbca19f64536e4f43bcf199,false_positive,"test code, the wallet's public key, not a private key, which /rest/web3/submitKey refuses with 401 (routes/checkKeys.ts line 24)"
+11,v1:3b55b59082f5bba0c961cb9a3975eea4,false_positive,routes/resetPassword.ts line 79 indexes the memories list from the config with the loop counter i
+12,v1:a2aa79b88c5c78341db918c8bbe49091,false_positive,routes/captcha.ts line 22 evaluates an expression built from Math.random numbers and the constant operators list of line 12
+13,v1:fcd0401faf8ff4ad5f5ee74fc8d3456e,true_positive,"redirectChallenge (Allowlist Bypass): isRedirectAllowed in lib/insecurity.ts line 136 only checks url.includes(), so ?to= can point anywhere that contains an allowed URL"
+14,v1:af4de4fc520ab33f3e01c60c8746373f,true_positive,"an RS256 token without exp for the seeded admin cloud-admin (data/static/users.yml line 276), signed with the key of lib/insecurity.ts line 21, so a default instance accepts it (iacLeakedKeyChallenge)"
+15,v1:b50634cd08d284e507705ae26a178d88,false_positive,"test code, a TOTP secret for a user the test registers itself, unknown to a running instance"
+16,v1:e2765785066f94a01a7eb7a43e8ede0b,true_positive,"persistedXssFeedbackChallenge (Server-side XSS Protection): feedback comments, sanitized only by sanitize-html 1.4.2 (models/feedback.ts line 44), go through bypassSecurityTrustHtml in line 120"
+17,v1:fc2fc40ab0c579a5c6c1812eeeb0042d,true_positive,"the password of the seeded admin bjoern.kimminich@gmail.com (data/static/users.yml line 88), which logs in to a default instance (routes/login.ts line 64, oauthUserPasswordChallenge)"
+18,v1:5e56c97c737659a000b8bff1f7d2ef9d,false_positive,"test code, a TOTP secret in a token the test signs for user id 998, who doesn't exist, unknown to a running instance"
+19,v1:83c373beb52bde4f4d4769bf1476a35e,true_positive,"sstiChallenge (SSTi): a username like #{...} goes to eval in routes/userProfile.ts line 65, disabled only in Docker and Heroku"
+20,v1:7bd72627dedc00f9ff8b6d2041ccf84d,false_positive,"data file for the coding challenge of dbSchemaChallenge, read as text by routes/vulnCodeFixes.ts and never executed"

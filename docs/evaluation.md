@@ -983,6 +983,25 @@ Each application gets one complete run: a scan started from the scan page, its t
 
 The baseline is the time to do the same work by hand: run the same analyzers from the command line, then write the report of each of the nine findings. The writer times each report from opening the analyzer output to the finished text. The hand-written reports of the rating are the ones timed. The writer checks each finding in the code while picking it, before writing, so that check isn't in the baseline either.
 
+### API cost per finding so far (N1, test 3)
+
+The first numbers for the cost side of #102, from the triage runs recorded in this document, before the final runs. Each cost is the whole triage of a finding: grouping, the false-positive check and the score step. A run that stopped at a rate limit or an empty balance counts with the runs that finished it, as its section says.
+
+| Scan | Language | Findings | deepseek-flash | Per finding | gpt-6-luna | Per finding |
+|---|---|---|---|---|---|---|
+| PyGoat at `2aa4cc1`, four runs (Triage of a PyGoat scan) | Python | 293 | US$1.32 | US$0.0045 | | |
+| PyGoat at `2aa4cc1`, the M5.3 run of 10 Dec from the scan page (#95) | Python | 283 | US$0.60 | US$0.0021 | | |
+| Python Benchmark (Triage of the Python Benchmark, Triage of both Benchmarks with gpt-6-luna) | Python | 2,009 | US$6.12 | US$0.0030 | US$2.14 | US$0.0011 |
+| Java Benchmark, the findings that flag a case (Triage of the Java Benchmark, and with gpt-6-luna) | Java | 4,766 | US$6.03 | US$0.0013 | US$3.05 | US$0.0006 |
+| Labeled Juice Shop sample, mean of three runs (Triage of the labeled Juice Shop sample) | JavaScript, TypeScript | 175 | US$0.38 | US$0.0022 | US$0.19 | US$0.0011 |
+
+Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on PyGoat with deepseek-flash, is under a quarter of it, and it includes the rescoring of run 4. gpt-6-luna costs a third to a half of deepseek-flash on the same findings. The final number is `python -m app.eval metrics cost` on the per-finding costs of the final runs, which also gives Sieve's time per finding for N2.
+
+### Still to measure
+
+- The time a person takes per finding on the review screen against the raw output (N2, and N7, test 2), from the sessions of docs/usability-test.md, with the wrong decisions and the SUS score.
+- The cost and time per finding of the final runs with `metrics cost`.
+
 ## Triage of a PyGoat scan
 
 On 30 Nov 2026 PyGoat at `2aa4cc1` was scanned with the Semgrep, Bandit and Gitleaks plug-ins, with the flags the runner gives them, and loaded with `load-sarif`: 153, 130 and 10 results, 293 findings. `python -m app.triage` triaged it with deepseek-flash alone, in four runs, and each of its 257 items has a saved verdict and severity. PyGoat has no answers, so the runs measure cost, time and what the steps do on real output, not accuracy. The duplicate labels of T6.3 match these findings by fingerprint.
@@ -1270,6 +1289,33 @@ The 19 findings are five secrets, so the share kept mostly measures what a model
 Weighted to the whole scan, where each ESLint finding counts for about 45 and each of the others for about 2, deepseek-flash removes 0.996 to 1.0 of the false positives and keeps 0.37 to 0.40 of the true positives, and gpt-6-luna removes 0.84 to 0.92 and keeps 0.75 to 0.83. With 28 true positives, one verdict moves the share kept by about 4 points.
 
 Between the three runs, deepseek-flash gave 90 of the 100 labeled findings the same verdict each time, and gpt-6-luna 67, most of its changes being to or from unsure. The three runs cost US$1.14 and US$0.56, US$0.0022 and US$0.0011 per finding.
+
+## End-to-end runs, first numbers
+
+On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings (#101) is not measured yet.
+
+| | PyGoat | WebGoat | Juice Shop |
+|---|---|---|---|
+| Analyzers | Semgrep, Bandit, Gitleaks | Semgrep, SpotBugs, Gitleaks | Semgrep, ESLint, Gitleaks, Bandit |
+| Findings | 293 | 702 | 1,681 |
+| Items to triage, after grouping | 257 | 596 | 1,405 |
+| Scan | 1 min 26 s | 6 min 52 s | 2 min 56 s |
+| Triage | 3 min 15 s | 5 min 37 s | 13 min 22 s |
+| Scan and triage | 4 min 41 s | 12 min 29 s | 16 min 18 s |
+| Items with a verdict | 254 | 579 | 1,374 |
+| Items left without one | 3 | 17 | 31 |
+| True positive | 166 | 108 | 25 |
+| False positive | 88 | 471 | 1,348 |
+| Unsure | 0 | 0 | 1 |
+| API calls | 778 | 1,666 | 3,620 |
+| Cost | US$0.65 | US$1.45 | US$3.56 |
+| Cost per finding | US$0.0022 | US$0.0021 | US$0.0021 |
+
+All three triage runs ended as finished. Their findings stay for the reviewer. We haven't looked at why each of those items has no verdict: 9 of the 6,064 calls ended at the token limit. The three runs cost US$5.66, and each stayed within the US$0.02 per finding of N1. The finding counts are those of the scans of the duplicate labels (The scans, above). As there, ESLint was left unticked on PyGoat and WebGoat. Bandit ran on Juice Shop and found nothing.
+
+4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the plug-in image on this Mac didn't start. The pinned base image `ghcr.io/gitleaks/gitleaks:v8.30.1` is a multi-architecture index, and its arm64 variant ran on another Mac, under Colima. On this one, with Docker Desktop, the arm64 variant failed the same way when run directly and after a rebuild with `--pull --no-cache`, and the linux/amd64 variant ran. We haven't found why. The cause is this machine's Docker setup, not the pinned digest. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above, so its share of the scan times is slower than it would be natively.
+
+The times are `finished_at - started_at` of `scans` and `finished_at - created_at` of `triage_runs`, the costs are `triage_runs.cost_usd`, and the verdicts are counted from `verdicts` by `triage_run_id`.
 
 ## Planted comments (requirement N4, test 3)
 
