@@ -1,71 +1,93 @@
 # UI mockups
 
-Mockups of the three screens of the review web app: the review queue, the finding detail and the report preview. T5.1 builds the React app from them, and requirement N7, test 1 checks the finding detail against them.
+The screens of the review web app as the MVP builds them: the scan page and a scan's progress page, the review queue, the finding detail and the report preview. Requirement N7, test 1 checks the finding detail against the design review's mockups in docs/ui/ (D1.1), not against these screenshots, which show what was built.
 
 Figma file: https://www.figma.com/design/dgtGG5MUcoDXTBwoS258YN/Sieve-UI-mockups?node-id=0-1
 
-The PNG exports are in docs/ui/, and the HTML they were made from is in docs/ui/html/. The findings, rules, files, line numbers and code in them come from a real scan: the Semgrep plug-in's command (docs/interfaces.md) with Semgrep 1.183.0 and semgrep-rules at commit `16b9e6d`, on PyGoat at commit `2aa4cc1`, which gave 153 findings. Verdicts, reasoning, CVSS vectors, costs and counts are illustrative, because triage isn't built yet. Every score shown is computed from its vector with FIRST's CVSS v4.0 algorithm.
+The images are screenshots of the app in frontend/ at 1440 by 900, taken against a mock API. The review screens show PyGoat's findings at commit `2aa4cc1` as #120 built them. The scan page and the progress page show a scan of the same commit with Bandit, Gitleaks and Semgrep, whose plug-in runs give the 130, 10 and 153 results of docs/evaluation.md, Triage of a PyGoat scan. The triage run's progress, cost and state counts on the progress page are illustrative. frontend/README.md describes each screen and its keys in full.
 
-The statuses on every screen are the states of docs/finding-states.md, and the fields are the columns of docs/database.md.
+The statuses on every screen are the states of docs/finding-states.md, and the fields come from the endpoints in docs/interfaces.md.
+
+The mockups of the design review (D1.1), which T5.1 built the first version of the app from, are in docs/ui/ with the HTML they were made from in docs/ui/html/. Their layout changed in #120, and the scan and progress pages were added in #124 and #126, but the fields and the rules below are the same.
+
+## Scan page
+
+![Scan page](../frontend/screenshots/scan-page.png)
+
+New scan in the header opens it (`#/scan`).
+
+- The repositories of the scope file from `GET /scope`, each with the reason it may be scanned (requirement F2). Sieve offers no other repository.
+- A checkbox for each analyzer from `GET /plugins`, with its version and the languages it reads, all ticked at first. The worker runs the ticked analyzers that read the repository's languages.
+- A field for a branch, tag or commit. Empty scans the default branch.
+- Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until a repository is picked and an analyzer ticked.
+- The latest scans are listed under the analyzers, each a link to its progress page.
+
+## Scan progress
+
+![Scan progress](../frontend/screenshots/scan-progress.png)
+
+- One row per step, like the export check of the report preview: the queue, the checkout, the analyzers, triage and the review. Each says done, running, waiting or failed.
+- The analyzers row has a table with each plug-in run's status, files, results and time, and the reason of a run that failed or timed out.
+- The triage row shows the share of findings triaged and the run's spend against its budget of US$0.02 per finding (requirement N1). A run stopped at its budget or failed says so here, with its error.
+- The page reads the scan again every 2 seconds until the triage run ends.
+- Open the review queue is offered as soon as the scan has findings, so the review can start while triage is still going.
+- The panel on the right gives the repository, the ref asked for, the commit, the languages, the analyzers, the models and the budget.
 
 ## Review queue
 
-![Review queue](ui/review-screen.png)
+![Review queue](../frontend/screenshots/queue.png)
 
-- One row per triage item: a finding, or a duplicate group shown as one row that opens to list its members (use case 4). Each row shows the tool, rule, file, severity, verdict and status.
-- Severity is the CVSS v4.0 level and score from triage. A member row also shows the analyzer's own severity, `tool_severity`.
-- Filters for status, tool, severity and verdict, and a search on file path or rule. Active filters are shown as chips that remove the filter.
-- The counts at the top are the findings in each state. Clicking one filters the list to that state.
-- The bar above shows the scan, its plug-in runs and the triage run with its cost and budget (requirement N1).
-- A warning sign next to the file means a comment in the code looks like an instruction to an AI.
-- In a repeated scan, findings hidden because an earlier review applies to them are not in the queue. A finding shown again shows the earlier decision as a suggestion (docs/finding-states.md).
+- One row per triage item: a finding, or a duplicate group shown as one row that opens to list its members (use case 4). Each row shows the severity, verdict, tool, rule, file, CWE and status.
+
+![Review queue with a group opened](../frontend/screenshots/queue-group.png)
+
+- A group's row says how many members are decided ("3 of 5 decided"), and stays undecided until every member has a decision. A member row shows the analyzer's own severity when triage gave the group one score.
+- Severity is the CVSS v4.0 score from triage, sorted from critical down, with the level as four bars.
+- The rail on the left has the scan picker, the status of the latest triage run and the error of a run that failed or stopped at its budget, and Scan details with the plug-in runs and the triage run's models, cost and budget (requirement N1).
+- The findings in each state, as filters. Under them, the findings hidden because an earlier review applies to them (docs/finding-states.md, "When a repeated scan finds it again"). Tool, severity and verdict filters open below, and the search takes a path or a rule. The filters are kept in the address.
+- A pink mark after the file means a comment or string in the code reads like an instruction to an AI.
+- While the scan or its triage run is going, the queue reads the scan and its findings again every 5 seconds.
 
 ## Finding detail
 
 Everything a reviewer needs to decide is on one screen (requirement N7):
 
-![Finding detail](ui/finding-detail.png)
+![Finding detail](../frontend/screenshots/finding-detail.png)
 
-- The code of the enclosing function, with the lines the AI cited highlighted in yellow and the lines the analyzers flagged in red.
-- The AI's verdict (true positive, false positive or unsure), its reasoning, the cited lines, and the model, number of calls and cost behind it (requirement N3).
-- The CVSS v4.0 score, level and vector, with the one-line justification of each of the 11 base metrics. The score is computed, not chosen by the AI.
-- For a group: every member with its rule, the analyzer's message, its lines, CWE, tool severity and status, and the reason the group was formed. Each member is reviewed. Approve all approves the members that aren't rejected, and a member can be rejected on its own when it doesn't belong in the group.
-- Approve, Reject and Edit. Reject asks for an optional comment.
-- The history of the finding's states.
+- The code around the finding. The analyzer's lines are on a band with a bar in the accent color, the lines the AI cited have a seam at their left edge, and lines that read like an instruction to an AI are on a band of their own, with a banner above the code that links to them (`injection_lines`). Marks lists what each mark means. Show 20 lines above and below widen the window.
+- The AI's verdict (true positive, false positive or unsure), the CVSS v4.0 score and level, the reasoning, and the cited lines as links.
+- Score details: the CVSS v4.0 vector with the one-line reason for each of the 11 base metrics. The score is computed from the vector, not chosen by the AI.
+- The analyzer's message, the group's members with the reason the group was formed, other findings on the same lines and the history of the finding's states are sections that open and close.
+- Approve, Reject and Edit at the bottom, each with its key. They stay disabled until the finding has a verdict, and after it is reported. Previous and Next go through the queue page.
+- Before triage, one tile reading "Not triaged yet" stands in for the verdict, the score and the reasoning.
 
 ### Edit
 
-![Finding detail while editing](ui/finding-detail-edit.png)
+![Finding detail while editing](../frontend/screenshots/finding-edit.png)
 
-Edit lets the reviewer change the verdict, the reasoning and the CVSS vector before deciding. The score is computed again from the new vector. The AI's values are shown next to the fields, because they stay as they are: the edit is saved next to them (`finding_edits`). After saving, the finding is `edited` until the reviewer approves or rejects it.
-
-### Warning for instructions to an AI
-
-![Finding detail with the warning](ui/finding-detail-injection.png)
-
-When the context collector finds comments or strings that look like instructions to an AI (`injection_suspected`), the detail shows a warning above the code, and marks those lines in orange (`injection_lines`). The example plants such a comment in PyGoat's command injection lab, the way requirement N4, test 3 does. The verdict stays true positive, the same as without the comment.
+Edit lets the reviewer change the verdict, the reasoning and the CVSS vector before deciding, with a note. The score is computed again from the new vector. The AI's values are shown next to the fields, because they stay as they are: the edit is saved next to them (`finding_edits`). After saving, the finding is `edited` until the reviewer approves or rejects it.
 
 ## Report preview
 
-Export is disabled until the finding is approved, and until a person approves the report's current text (requirement F5).
+![Report preview](../frontend/screenshots/report-preview.png)
 
-| Finding not approved | Text not approved | Ready to export |
-|---|---|---|
-| ![Report preview before approval](ui/report-preview-not-approved.png) | ![Report preview with a draft](ui/report-preview-draft.png) | ![Report preview ready to export](ui/report-preview-ready.png) |
+The Report button of the finding detail opens it (`#/findings/<finding ID>/report`).
 
-- Before the finding is approved, there is no report. Sieve drafts it after approval, from the finding as the reviewer left it.
-- The preview shows every field of the report schema in docs/interfaces.md as the Markdown export lays it out: title, severity with score and vector, location, summary, impact, steps to reproduce, fix and references.
-- Edit text, Draft again and Approve text. Each edit or new draft is a new version, and the AI's draft stays as an earlier version. A new version undoes the approval of the text.
-- The export check lists what is missing. The report service checks the same things again when it exports.
-- A group's report covers the members that are approved. A rejected member is left out.
+- Before the finding is approved, there is no report, and Export says why it is disabled. For an approved finding, Draft the report queues a draft that the worker writes, and the page updates when it's done.
+- The report on a sheet, in the fields of the report schema in docs/interfaces.md as the Markdown export lays them out: title, severity with score and vector, locations, summary, impact, steps to reproduce, fix and references. The Markdown file tab shows the file itself.
+- Edit text and Draft again make a new version, and the AI's draft stays as an earlier one. A new version undoes the approval of the text. Text versions lists who drafted, edited and approved each one.
+- The export check beside the sheet lists what is missing, with the API's own `refusals`, and Approve text approves the version on the sheet. Export is disabled until the finding and the current text are both approved (requirement F5). The report service checks the same things again when it exports.
+- A group's report waits until every member has a decision, and covers the approved members. A rejected member is left out, and the export check says so.
 
-## Making the Figma file
+## Updating the Figma file
 
-1. In Figma, create a design file named "Sieve UI mockups" in the team's space, with one page per screen.
-2. Import the screens. Either drag the PNGs from docs/ui/ onto the pages, or, for editable layers, install the html.to.design plug-in, open each HTML file in docs/ui/html/ in a browser, and import it with the plug-in. The report preview takes `?state=none` and `?state=ready` for its other two states, and the finding detail takes `?edit`.
-3. Share the file so that anyone with the link can view it, and put the link at the top of this document.
+The file has one page with a frame for each screen. The design review's frames stay on it, as docs/ui/ keeps them here.
+
+1. Open the Figma file above and add a section named "MVP" under the design review's frames.
+2. Drag the seven PNGs from frontend/screenshots/ into it, in the order of this document: the scan page, the scan progress, the review queue, the queue with a group opened, the finding detail, the edit form and the report preview.
+3. Check that the link above still opens the file for anyone with the link.
 
 ## Reviewers
 
 - Riad: how the verdict, the reasoning and the cited code are shown on the finding detail.
-- Daniyal: the report preview.
+- Daniyal: the report preview, and the scan and progress pages.
