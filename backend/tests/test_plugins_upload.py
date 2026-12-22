@@ -510,6 +510,17 @@ def test_a_plugin_that_comes_with_sieve_cant_be_removed_and_an_unknown_one_is_no
     assert sieve.api.patch("/plugins/nosuch", json={"enabled": False}).status_code == 404
 
 
+def test_a_removal_that_was_interrupted_runs_again_after_the_worker_starts_again(sieve):
+    sieve.add_zip()
+    sieve.work()
+    sieve.api.post("/plugins/fixture/remove", json={})
+    sieve.worker.queue.claim(["plugin_remove"])
+    sieve.worker.queue.recover_interrupted()
+    sieve.work()
+    assert IMAGE not in sieve.engine.images
+    assert sieve.latest()["status"] == "removed"
+
+
 def test_an_add_that_was_interrupted_says_so_after_the_worker_starts_again(sieve):
     sieve.add_zip()
     sieve.worker.queue.claim(["plugin_add"])

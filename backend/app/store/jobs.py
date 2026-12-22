@@ -36,6 +36,13 @@ UPDATE jobs SET status = %(status)s, error = %(error)s, finished_at = now()
 WHERE id = %(id)s AND status = 'running'
 """
 
+# The plug-in is already gone from the lists, so nobody can ask for the removal again, and
+# removing an image a second time does no harm.
+INTERRUPTED_REMOVALS = """
+UPDATE jobs SET status = 'queued', started_at = NULL
+WHERE status = 'running' AND kind = 'plugin_remove'
+"""
+
 INTERRUPTED_JOBS = """
 UPDATE jobs SET status = 'failed', error = 'interrupted', finished_at = now()
 WHERE status = 'running'
@@ -114,9 +121,10 @@ class PostgresJobQueue:
         """For a worker that is starting: every job still running was interrupted. Marks it
         failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
         drops the zip file of an upload, and returns the IDs of those scans so their leftover
-        containers can be removed."""
+        containers can be removed. Only the removal of a plug-in's image is queued again."""
         scan_ids = []
         with psycopg.connect(self._conninfo) as conn:
+            conn.execute(INTERRUPTED_REMOVALS)
             for kind, payload in conn.execute(INTERRUPTED_JOBS).fetchall():
                 if kind == "scan" and payload.get("scan_id"):
                     scan_ids.append(payload["scan_id"])
