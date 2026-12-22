@@ -8,6 +8,9 @@ Ali wrote the scan side and Furkan the review side.
 
 ```mermaid
 erDiagram
+  accounts ||--o{ scans : "owns"
+  accounts ||--o{ repositories : "added"
+  accounts ||--o{ api_keys : "connected"
   scans ||--o{ analyzer_runs : "runs"
   scans ||--o{ findings : "contains"
   analyzer_runs ||--o{ findings : "produced"
@@ -323,6 +326,25 @@ erDiagram
     text max_severity
     text instruction
   }
+  accounts {
+    uuid id PK
+    text subject UK
+    text email
+    timestamptz created_at
+  }
+  repositories {
+    text url
+    timestamptz added_at
+  }
+  api_keys {
+    text provider
+    bytea sealed
+    text ending
+    timestamptz saved_at
+  }
+  worker_key {
+    bytea public_key
+  }
   submissions {
     uuid id PK
     uuid report_id FK
@@ -380,6 +402,57 @@ A change to a table is a new migration file with the next number. Never edit a m
 The unique keys `analyzer_runs (scan_id, plugin)` and `locations (finding_id, kind, position)` also serve the `(scan_id)` and `(finding_id)` lookups in the index table below, so those two have no index of their own.
 
 The store's tests in `backend/tests` run against PostgreSQL when `SIEVE_TEST_DATABASE_URL` is set, as described in docs/llm-provider.md, "Tests". Each test run migrates a schema of its own and drops it at the end. CI runs them on PostgreSQL 17.
+
+## Accounts
+
+Several people can share one Sieve, such as the team's on AWS (docs/deployment.md). Each has an account with scans, findings, reviews, reports, plug-ins, repositories and API keys of their own, and nobody sees anyone else's. PostgreSQL keeps them apart, not the queries:
+
+- Every table except `accounts` and `worker_key` has a column `account_id`, which the diagram and the tables below leave out. It is `NOT NULL`, references `accounts`, and fills itself in with the account that the connection works for.
+- A connection for one account is made with `for_account()` (`backend/app/store/accounts.py`). It takes the role `sieve_account` and sets `sieve.account` to the account's ID. For that role, a row-level security policy on each table hides the rows of every other account and refuses to write any, whatever a query asks for. So a query that forgets the account finds nothing of someone else's.
+- The API makes such a connection for every request, for the person whom the login proxy names in it. The worker claims jobs of every account, in the order they were queued, and then does each one with connections for its account.
+- The `finding_states` and `poc_status` views have `security_invoker` set. Otherwise a view reads its tables with the rights of its owner, which no policy holds back.
+- The user in `DATABASE_URL` owns the tables, so the policies don't hold it back. The migrations, the worker's queue and the commands such as `python -m app.triage` use it. What they write without an account belongs to the account with the ID `00000000-0000-0000-0000-000000000000`.
+
+Without a login (`SIEVE_ACCOUNTS` isn't `on`), that one is the only account, and everything works as before there were accounts. A Sieve that gets a login later can give everything it has to one person: `python -m app.store adopt <ID at the login> --email <address>`.
+
+`tests/test_accounts.py` checks that every table and view follows these rules, also one that a later migration adds, and asks every endpoint for what belongs to someone else.
+
+### accounts
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key |
+| `subject` | text | yes | the person's ID at the login, the `sub` of their token, unique. Empty only for the account without a login. |
+| `email` | text | yes | their address at the login, as of their last visit |
+| `created_at` | timestamptz | no | when they came for the first time |
+
+### repositories
+
+The repositories that an account added by their link on GitHub, which it may scan as well as those of the scope file (requirement F2). The primary key is `(account_id, url)`.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `url` | text | no | the repository's URL, normalized as in the scope check |
+| `added_at` | timestamptz | no | when it was added last |
+
+### api_keys
+
+The LLM API keys that an account connected (docs/llm-provider.md, Keys of an account), one per provider. The primary key is `(account_id, provider)`.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `provider` | text | no | the provider's name in models.json |
+| `sealed` | bytea | no | the key, encrypted for the worker |
+| `ending` | text | no | the last four characters of the key, which is all that Sieve shows of it |
+| `saved_at` | timestamptz | no | |
+
+### worker_key
+
+One row, which the worker writes when it starts.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `public_key` | bytea | no | what the API encrypts API keys with. Only the worker has the secret that opens them, `SIEVE_KEYS_SECRET`. |
 
 ## Scan side
 
@@ -573,7 +646,7 @@ One row per plug-in added through Sieve, from GitHub, GitLab or a zip file (docs
 | `added_at` | timestamptz | yes | when the image was built. From then on, scans can run the plug-in. |
 | `removed_at` | timestamptz | yes | when it was removed |
 
-`name` is unique among the plug-ins that are added and not removed. Check constraints require the manifest and the image for an added plug-in, and `added_at` for a removed one.
+`name` is unique among an account's plug-ins that are added and not removed. Check constraints require the manifest and the image for an added plug-in, and `added_at` for a removed one.
 
 ### plugins_off
 
@@ -581,7 +654,7 @@ The plug-ins turned off, whether they were uploaded or are in the plugins folder
 
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
-| `name` | text | no | primary key, the plug-in's name |
+| `name` | text | no | the plug-in's name. The primary key is `(account_id, name)`. |
 | `turned_off_at` | timestamptz | no | |
 
 Migration `0011_plugins.sql` creates both tables, adds `plugin_add` and `plugin_remove` to the kinds of `jobs`, and adds `adapter` to `analyzer_runs`.
@@ -857,7 +930,7 @@ One row per imported program.
 |---|---|---|---|
 | `id` | uuid | no | primary key |
 | `platform` | text | no | `hackerone` |
-| `handle` | text | no | the program's handle on the platform, lowercase letters, digits, `_` and `-`. `(platform, handle)` is unique. |
+| `handle` | text | no | the program's handle on the platform, lowercase letters, digits, `_` and `-`. `(account_id, platform, handle)` is unique. |
 | `imported_at` | timestamptz | no | when its assets were last imported |
 
 ### program_assets
@@ -914,6 +987,7 @@ Besides the primary keys and the unique constraints above:
 | `locations` | `(finding_id)` | a finding's locations and data-flow steps |
 | `duplicate_groups` | `(scan_id)` | a scan's groups |
 | `scans` | `(repo_url, created_at)` | the earlier scans of a repository |
+| `scans` | `(account_id, created_at)` | an account's latest scans |
 | `jobs` | `(created_at)` where `status = 'queued'` | the worker taking the oldest waiting job |
 | `triage_runs` | `(scan_id, created_at)` | the runs of a scan, and whether its group step has finished |
 | `llm_calls` | `(triage_run_id)` | the calls and the cost of a run (requirement N1) |

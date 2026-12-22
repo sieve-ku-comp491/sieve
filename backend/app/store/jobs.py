@@ -12,6 +12,8 @@ from typing import Any
 import psycopg
 from psycopg.types.json import Jsonb
 
+from app.store.accounts import LOCAL
+
 INSERT_QUEUED_SCAN = """
 INSERT INTO scans (repo_url, commit_sha, requested_ref, plugins) VALUES (%s, %s, %s, %s)
 RETURNING id
@@ -28,7 +30,7 @@ WHERE id = (
     LIMIT 1
     FOR UPDATE SKIP LOCKED
 )
-RETURNING id, kind, payload
+RETURNING id, kind, payload, account_id
 """
 
 FINISH = """
@@ -75,6 +77,8 @@ class Job:
     id: str
     kind: str
     payload: dict[str, Any]
+    # Whose job it is, so that the worker does it with their data and API keys.
+    account_id: str = LOCAL
 
 
 class PostgresJobQueue:
@@ -99,12 +103,13 @@ class PostgresJobQueue:
         return str(scan_id), str(job[0])
 
     def claim(self, kinds: list[str]) -> Job | None:
-        """Sets the oldest queued job of these kinds to running and returns it, or None."""
+        """Sets the oldest queued job of these kinds to running, whoever it belongs to, and returns
+        it, or None."""
         with psycopg.connect(self._conninfo) as conn:
             row = conn.execute(CLAIM, {"kinds": kinds}).fetchone()
         if row is None:
             return None
-        return Job(id=str(row[0]), kind=row[1], payload=row[2])
+        return Job(id=str(row[0]), kind=row[1], payload=row[2], account_id=str(row[3]))
 
     def finish(self, job_id: str, error: str | None = None) -> None:
         """Marks the job succeeded, or failed with error."""

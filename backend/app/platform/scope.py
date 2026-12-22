@@ -145,7 +145,7 @@ def _excludes(asset: Asset, repository: str) -> bool:
 
 SAVE_PROGRAM = """
 INSERT INTO program_scopes (platform, handle) VALUES (%(platform)s, %(handle)s)
-ON CONFLICT (platform, handle) DO UPDATE SET imported_at = now()
+ON CONFLICT (account_id, platform, handle) DO UPDATE SET imported_at = now()
 RETURNING id
 """
 
