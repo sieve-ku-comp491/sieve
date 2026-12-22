@@ -62,7 +62,20 @@ Steps 1 and 2 can run at the same time. The instance builds the images of the pl
     aws ec2 stop-instances --instance-ids <InstanceId>
     aws ec2 start-instances --instance-ids <InstanceId>
 
-Sieve is up about two minutes after a start, at the same address and with its data.
+Sieve is up within a minute of a start, at the same address and with its data.
+
+## Compared with a laptop
+
+On 22 Dec 2026 the instance scanned the three apps at the commits and with the analyzers of the laptop runs of 16 Dec (docs/evaluation.md, End-to-end runs, first numbers), without triage:
+
+| | PyGoat | WebGoat | Juice Shop |
+|---|---|---|---|
+| Scan on the laptop, an M1 MacBook | 1 min 26 s | 6 min 52 s | 2 min 56 s |
+| Scan on the instance | 1 min 0 s | 2 min 6 s | 1 min 54 s |
+| Findings on the laptop | 293 | 702 | 1,681 |
+| Findings on the instance | 293 | 700 | 1,662 |
+
+All the missing findings are Semgrep's. It gives a rule 5 seconds for a file, and leaves the file when three rules took longer. On the instance that happened with two large libraries, `ace.js` in WebGoat and `three.js` in Juice Shop. With 30 seconds, no rule ran out of time there, and Semgrep found 153, 498 and 72. The laptop had 153, 459 and 72, so it had left files of WebGoat early too.
 
 ## Looking inside
 
