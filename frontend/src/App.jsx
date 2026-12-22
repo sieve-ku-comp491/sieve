@@ -1,5 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import './shell.css'
+import Account from './Account.jsx'
 import { useApi } from './api.js'
 import FindingDetail from './FindingDetail.jsx'
 import NewScan from './NewScan.jsx'
@@ -17,6 +18,7 @@ import { Dot, Eyebrow } from './ui.jsx'
 //   #/scans/<id>/progress      the progress of one scan, from the queue to triage
 //   #/scan                     the scan page, which starts a scan
 //   #/plugins                  the analyzers: adding, turning off and removing
+//   #/account                  who is signed in, and their AI keys
 //   #/findings/<id>            one finding
 //   #/findings/<id>/report     the report preview of a finding
 
@@ -45,7 +47,11 @@ function readReviewer() {
 export default function App() {
   const route = useRoute()
   const health = useApi('/health')
-  const [reviewer, setReviewer] = useState(readReviewer)
+  const account = useApi('/account')
+  const [typedName, setReviewer] = useState(readReviewer)
+  // With accounts, the login says who reviews. Otherwise people type their name.
+  const signedIn = account.data?.accounts ? account.data.email : null
+  const reviewer = signedIn ?? typedName
   // The scan of the finding on screen, which the finding's page reports.
   const [seenScan, setSeenScan] = useState(null)
 
@@ -63,18 +69,21 @@ export default function App() {
   const onFinding = page === 'findings' && Boolean(id)
   const onNewScan = page === 'scan'
   const onPlugins = page === 'plugins'
+  const onAccount = page === 'account'
   const onProgress = page === 'scans' && Boolean(id) && sub === 'progress'
   const view = onNewScan
     ? 'Start a scan'
     : onPlugins
       ? 'Analyzers'
-      : onProgress
-        ? 'Scan progress'
-        : !onFinding
-          ? 'Review queue'
-          : sub === 'report'
-            ? 'Report preview'
-            : 'Finding'
+      : onAccount
+        ? 'Your account'
+        : onProgress
+          ? 'Scan progress'
+          : !onFinding
+            ? 'Review queue'
+            : sub === 'report'
+              ? 'Report preview'
+              : 'Finding'
 
   useEffect(() => {
     document.title = `${view} · Sieve`
@@ -104,18 +113,29 @@ export default function App() {
         <a className="top-new" href="#/scan" aria-current={onNewScan ? 'page' : undefined}>
           New scan
         </a>
-        <label className={`who ${reviewer.trim() ? '' : 'is-empty'}`}>
-          <Eyebrow>Researcher</Eyebrow>
-          <input
-            id="reviewer"
-            value={reviewer}
-            onChange={(event) => changeReviewer(event.target.value)}
-            placeholder="your name"
-            maxLength={200}
-            autoComplete="off"
-            spellCheck={false}
-          />
-        </label>
+        {signedIn ? (
+          <a
+            className="top-new top-me"
+            href="#/account"
+            aria-current={onAccount ? 'page' : undefined}
+            title="Your account and AI keys"
+          >
+            <span>{signedIn}</span>
+          </a>
+        ) : (
+          <label className={`who ${reviewer.trim() ? '' : 'is-empty'}`}>
+            <Eyebrow>Researcher</Eyebrow>
+            <input
+              id="reviewer"
+              value={reviewer}
+              onChange={(event) => changeReviewer(event.target.value)}
+              placeholder="your name"
+              maxLength={200}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+        )}
         <div className={`api ${api}`}>
           <i />
           <span>
@@ -126,9 +146,11 @@ export default function App() {
 
       <main className="page">
         {onNewScan ? (
-          <NewScan />
+          <NewScan account={account.data} />
         ) : onPlugins ? (
           <Plugins />
+        ) : onAccount ? (
+          <Account account={account} />
         ) : onProgress ? (
           <ScanProgress key={id} scan={scan} scanId={id} />
         ) : onFinding && sub === 'report' ? (

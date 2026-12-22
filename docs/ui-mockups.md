@@ -34,6 +34,16 @@ Add or remove on the scan page opens it (`#/plugins`). The screenshot shows njss
 - Add an analyzer takes the page of its folder at a commit on GitHub or GitLab, or a zip file. A line under the forms says that its Dockerfile runs on this machine with internet access.
 - The latest uploads from `GET /plugins/uploads`, read again every 2 seconds while one is waiting or being built. One that wasn't added says why, with the end of the build's output when its image couldn't be built.
 
+## Account
+
+![Account](../frontend/screenshots/account.png)
+
+On a Sieve with accounts, the header shows the person's email address in place of the field for a name, and it opens this page (`#/account`).
+
+- The LLM providers from `GET /account`, each with the model that triages with its key and whether our evaluation measured it. Connect takes a key, and from then on only its last four characters are shown. Replace and Remove do what they say.
+- Which models triage the person's scans now, what triage sends to the provider, and what a run may cost.
+- Sign out, which ends the login of the browser.
+
 ## Scan progress
 
 ![Scan progress](../frontend/screenshots/scan-progress.png)

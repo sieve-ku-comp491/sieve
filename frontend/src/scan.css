@@ -627,7 +627,7 @@ li.s-bad .s-state {
   font-variant-numeric: tabular-nums;
 }
 
-/* ---------- repositories ---------- */
+/* ---------- repositories and AI keys ---------- */
 
 /* A repository that was added by its link can be removed at the end of its
    row. */
@@ -646,8 +646,29 @@ li.s-bad .s-state {
   border-top: 0;
 }
 
+/* A provider and its key, with the form for a new key under both. */
+.s-key {
+  display: grid;
+  gap: var(--sp-1);
+  padding: var(--sp-4) var(--pad);
+}
+
+.s-keyform {
+  grid-column: 1 / -1;
+  padding-top: 0;
+}
+
+.s-row {
+  display: flex;
+  gap: var(--sp-3);
+}
+
 @media (max-width: 719px) {
   .s-repo {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .s-key + .s-ends {
+    padding-left: var(--pad);
   }
 }

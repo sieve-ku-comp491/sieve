@@ -29,7 +29,7 @@ function openProgress(scanId) {
   window.location.hash = `#/scans/${scanId}/progress`
 }
 
-export default function NewScan() {
+export default function NewScan({ account }) {
   const scope = useApi('/scope')
   const plugins = useApi('/plugins')
   const recent = useApi(`/scans?limit=${RECENT}`)
@@ -237,6 +237,12 @@ export default function NewScan() {
                 The worker clones the repository, runs the ticked analyzers that read its languages,
                 and then triages the findings. The progress page follows each step.
               </p>
+              {account?.accounts && account.triage_models.length === 0 && (
+                <p className="s-hint">
+                  You have no AI key connected, so the findings will get no AI verdicts.{' '}
+                  <a href="#/account">Connect a key</a>
+                </p>
+              )}
             </div>
           </Panel>
         </div>
