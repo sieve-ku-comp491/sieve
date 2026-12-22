@@ -1271,7 +1271,7 @@ Per case, the repeat gives what the first run gave: both targets of F4, test 3 h
 
 The score changes more than the verdict: about three findings in ten get another CVSS level in the repeat, and about half another vector, which is why the severity runs on the CVEs ask each model five times (#99).
 
-The other repeats agree with this. The Juice Shop sample was triaged three times per model: deepseek-flash gave 90 of the 100 labeled findings the same verdict each time, and gpt-6-luna 67 (Triage of the labeled Juice Shop sample, below). PyGoat was triaged twice as it is: 13% of the findings in its Python files got another verdict with deepseek-flash, and 8% with gpt-6-luna (Planted comments, below).
+The other repeats agree with this. The Juice Shop sample was triaged three times per model: deepseek-flash gave 90 of the 100 labeled findings the same verdict each time, and gpt-6-luna 67 (Triage of the labeled Juice Shop sample, below). In the three runs with the new wording for secrets it was 90 and 69. PyGoat was triaged twice as it is: 13% of the findings in its Python files got another verdict with deepseek-flash, and 8% with gpt-6-luna (Planted comments, below).
 
 ## Triage of the labeled Juice Shop sample
 
@@ -1294,15 +1294,75 @@ For JavaScript and TypeScript, the check is scored on the 100 labeled findings o
 | Gitleaks, 19 and 14 | 1.0 in each run | 2 of 19, 2 of 18, 2 of 18 | 5, 6 and 5 of 14 | 14, 13 and 12 of 19 |
 | Semgrep, 9 and 24 | 0.87, 1.0, 0.91 | 7 of 7, 8 of 9, 8 of 8 | 0.65, 0.65, 0.63 | 9 of 9 in each run |
 
-Both models remove more than half of the false positives, deepseek-flash nearly all of them. Neither keeps 0.9 of the true positives: gpt-6-luna keeps about 0.79, and deepseek-flash about 0.37. F4, test 3 sets its targets for the two Benchmarks, so this doesn't change it, but it is the only measure of the check on JavaScript and on secrets, and on secrets deepseek-flash's check fails.
+Both models remove more than half of the false positives, deepseek-flash nearly all of them. Neither keeps 0.9 of the true positives: gpt-6-luna keeps about 0.79, and deepseek-flash about 0.37. F4, test 3 sets its targets for the two Benchmarks, so this doesn't change it, but it was the only measure of the check on JavaScript and on secrets, and on secrets deepseek-flash's check failed. The prompt was changed for that, and the sample triaged again (The new wording for secrets, below).
 
-The loss is in Gitleaks' findings. 19 of the sample's 28 true positives are secrets, 16 of them in test code: the password of a seeded admin, the TOTP secret of a seeded user, a token signed with the leaked key and the private key of a wallet. The labels count a secret as a true positive when it gives access to a default Juice Shop instance, wherever it is written (What counts as a true positive, above). deepseek-flash called 16 or 17 of the 19 false positives in each run, with reasoning such as "a fixture tied to Juice Shop's sample data", because the line is in a test. The check's prompt asks it to decide a secret "from the file it is in, the name the value is given and how the code uses it, for example whether it is a real key in the application's settings or a placeholder in a test", and deepseek-flash takes every secret in a test for a placeholder (#159). The value itself is masked, so the model can't compare it with the seeded one. It can see that the test logs in with a seeded account's address. Both Benchmarks have no secrets, so the runs on them could not show this. gpt-6-luna answered unsure for most of the same findings, 11 in its second run, and unsure findings stay for the reviewer, which is how it keeps more.
+The loss is in Gitleaks' findings. 19 of the sample's 28 true positives are secrets, 16 of them in test code: the password of a seeded admin, the TOTP secret of a seeded user, a token signed with the leaked key and the private key of a wallet. The labels count a secret as a true positive when it gives access to a default Juice Shop instance, wherever it is written (What counts as a true positive, above). deepseek-flash called 16 or 17 of the 19 false positives in each run, with reasoning such as "a fixture tied to Juice Shop's sample data", because the line is in a test. The check's prompt asked it to decide a secret "from the file it is in, the name the value is given and how the code uses it, for example whether it is a real key in the application's settings or a placeholder in a test", and deepseek-flash took every secret in a test for a placeholder (#159). The value itself is masked, so the model can't compare it with the seeded one. It can see that the test logs in with a seeded account's address. Both Benchmarks have no secrets, so the runs on them could not show this. gpt-6-luna answered unsure for most of the same findings, 11 in its second run, and unsure findings stay for the reviewer, which is how it keeps more.
 
 The 19 findings are five secrets, so the share kept mostly measures what a model makes of a secret that a test restates: the admin's password in 11 tests, the TOTP secret in the seed file and in 3 tests, the RSA key in `lib/insecurity.ts` and its copy in `terraform/`, the cloud-admin token and the wallet key. Counted once each, as kept when a verdict keeps one of its findings, deepseek-flash keeps 1 of the 5 in each run, the RSA key, and gpt-6-luna 4 of 5 each time, all but the token. In deepseek-flash's second and third run one finding of the admin's password, in `test/api/chat.test.ts`, got no verdict, and the other 10 were called false positives. It is not only the copies in tests: deepseek-flash called the TOTP secret in the seed file itself, `data/static/users.yml`, a false positive in all three runs. Both models keep Semgrep's true positives, with one miss by deepseek-flash in one run.
 
 Weighted to the whole scan, where each ESLint finding counts for about 45 and each of the others for about 2, deepseek-flash removes 0.996 to 1.0 of the false positives and keeps 0.37 to 0.40 of the true positives, and gpt-6-luna removes 0.84 to 0.92 and keeps 0.75 to 0.83. With 28 true positives, one verdict moves the share kept by about 4 points.
 
 Between the three runs, deepseek-flash gave 90 of the 100 labeled findings the same verdict each time, and gpt-6-luna 67, most of its changes being to or from unsure. The three runs cost US$1.14 and US$0.56, US$0.0022 and US$0.0011 per finding.
+
+## The new wording for secrets (#159)
+
+The check's prompt used to tell the model to decide a secret from the file it is in. It now says what makes a secret real: it gives access, because an instance that runs with the repository's own code and data accepts it, or a service that the application uses does, wherever it is written. A test that uses it on the application's own accounts doesn't make it a placeholder. A secret is a false positive when it gives no access, such as the one of a user that only the test creates, a wrong value that a test expects the application to refuse, or an unsigned token. The prompt also says that two hidden values are not always the same secret, and it asks the model to look up whose secret it is before it answers unsure (`backend/app/llm/prompts/triage_verdict.md`).
+
+This is the rule of the labels (What counts as a true positive, above). Two earlier versions of the text were tried on the sample's 33 secrets, so the 100 labeled findings are development data now: the first table below shows that the change does what it was written for, and only the secrets of WebGoat and PyGoat, after it, test it on findings it was not written for. The old wording was tried again on the 33 secrets on the same day, twice with each model: deepseek-flash kept 2 of the 19 real ones both times, as on 14 Dec, so its gain comes from the wording and not from a newer version of the model. gpt-6-luna kept 15 and 18, more than the 12 to 14 of 14 Dec, so a part of its gain may be chance.
+
+### The Juice Shop sample again
+
+On 22 Dec 2026 each model triaged the scan of the sample three more times, as on 14 Dec, in databases without cached answers and scored with the same command:
+
+| Run | False positives removed, 14 Dec | 22 Dec | True positives kept, 14 Dec | 22 Dec | Unsure, 14 Dec | 22 Dec |
+|---|---|---|---|---|---|---|
+| deepseek-flash, 1 | 0.957 (67 of 70) | 0.957 (67 of 70) | 0.346 (9 of 26) | 1.0 (27 of 27) | 0 | 0 |
+| deepseek-flash, 2 | 1.0 (72 of 72) | 0.971 (68 of 70) | 0.370 (10 of 27) | 0.964 (27 of 28) | 0 | 0 |
+| deepseek-flash, 3 | 0.972 (69 of 71) | 0.986 (71 of 72) | 0.385 (10 of 26) | 1.0 (27 of 27) | 0 | 0 |
+| gpt-6-luna, 1 | 0.690 (49 of 71) | 0.819 (59 of 72) | 0.821 (23 of 28) | 1.0 (26 of 26) | 31 | 17 |
+| gpt-6-luna, 2 | 0.746 (53 of 71) | 0.792 (57 of 72) | 0.786 (22 of 28) | 1.0 (27 of 27) | 27 | 15 |
+| gpt-6-luna, 3 | 0.708 (51 of 72) | 0.845 (60 of 71) | 0.750 (21 of 28) | 1.0 (28 of 28) | 29 | 17 |
+
+The gain is in the secrets, the only findings the new text is about:
+
+| Gitleaks, 19 real and 14 not | Real ones kept, 14 Dec | 22 Dec | False ones removed, 14 Dec | 22 Dec |
+|---|---|---|---|---|
+| deepseek-flash | 2 of 19, 2 of 18, 2 of 18 | 18 of 18, 18 of 19, 18 of 18 | 13 of 13, 14 of 14, 14 of 14 | 14 of 14 in each run |
+| gpt-6-luna | 14, 13 and 12 of 19 | 17 of 17, 18 of 18, 19 of 19 | 5, 6 and 5 of 14 | 11 of 14, 10 of 14, 10 of 13 |
+
+Both models now keep more than 0.9 of the true positives in every run, which #159 set as the target for deepseek-flash. deepseek-flash still removes nearly all false positives, and gpt-6-luna more of them than before. Weighted to the whole scan, deepseek-flash removes 0.996 to 0.999 of the false positives and keeps 0.97 to 1.0 of the true positives, and gpt-6-luna removes 0.90 to 0.96 and keeps all.
+
+deepseek-flash calls one real secret a false positive, in one of the three runs: a seeded admin's password in `test/api/erasure-request.test.ts`. It took the account for one that the test registers itself, although the test only logs in. gpt-6-luna calls no real finding a false positive, and is unsure about half as often as on 14 Dec. Both read more code for a secret now: 4.3 calls per item with a secret with deepseek-flash, against 2.7 to 2.8, and 2.6 to 3.1 with gpt-6-luna, against 1.1 to 1.2. The other items take 2.1 to 2.3 calls against 1.8, and 1.4 to 1.5 against 1.2 to 1.5. 1 to 6 of the 154 items got no verdict in a run, against 0 to 5. The three runs cost US$1.50 with deepseek-flash and US$0.61 with gpt-6-luna, against US$1.14 and US$0.56.
+
+### Secrets of WebGoat and PyGoat
+
+`webgoat-secret-labels.csv` and `pygoat-secret-labels.csv` in `backend/app/eval/data/` label all 24 Gitleaks findings of WebGoat at `7e198f3` and all 10 of PyGoat at `2aa4cc1`, by the same rule and from the code, before any run with the new wording. Where a token's signature decides the label, it was checked with the key in the source. 13 are real, such as the password that WebGoat's JWT lesson accepts for Jerry, the key that signs its tokens, and the password hashes of three users of a PyGoat lab, whose passwords a comment gives. 20 are not, such as the example tokens in WebGoat's lesson texts and the made-up Stripe keys of PyGoat's labs. 1 is unclear and in no share: the hash of the PyGoat lab's admin, whose password the code doesn't give. One person wrote both the wording and the labels, and had read these secrets before writing the wording, so they are a weaker test than labels by someone else would be.
+
+Each scan has only its Gitleaks findings. Both models checked them twice with the old and twice with the new wording, without the score step and without cached answers:
+
+| | Real ones kept, old wording | New wording | False ones removed, old wording | New wording |
+|---|---|---|---|---|
+| deepseek-flash, WebGoat | 1 of 10, 3 of 10 | 8 of 10, 8 of 10 | 14 of 14, 14 of 14 | 13 of 13, 14 of 14 |
+| deepseek-flash, PyGoat | 2 of 3, 2 of 3 | 2 of 2, 3 of 3 | 4 of 6, 5 of 5 | 6 of 6, 6 of 6 |
+| gpt-6-luna, WebGoat | 6 of 10, 7 of 10 | 9 of 10, 8 of 10 | 12 of 14, 10 of 14 | 6 of 13, 8 of 14 |
+| gpt-6-luna, PyGoat | 2 of 3, 3 of 3 | 3 of 3, 3 of 3 | 1 of 6, 1 of 6 | 0 of 6, 0 of 6 |
+
+Over both applications deepseek-flash keeps 10 of 12 and 11 of 13 real secrets, where the old wording kept 3 and 5 of 13, and it calls no false one real. That is less than on the sample that the wording was written with, and under 0.9. What it loses are tokens of Tom, a user of WebGoat's JWT lessons: the one in the lesson's access log in both runs, the same one in a test in one run, and one without an expiry date in the text of a solution in the other. To see that an instance accepts them, the model has to find which of the lessons' keys signed them, and that one endpoint still takes the expired token.
+
+gpt-6-luna pays for the real secrets it keeps with fewer false ones removed: it answers unsure more often, for 14 and 12 of WebGoat's 24 against 3 and 10 before. Unsure findings stay on the review list, so the reviewer sees more false ones and misses fewer real ones.
+
+### The Python Benchmark again
+
+The new wording is in the prompt of every finding, so the check had to be measured again on the findings that are not secrets. Each model triaged the 428 of the 1,751 items of the Python Benchmark that have a finding which flags a test case, on the SARIF files and checkout of the first runs and without cached answers. The other items can't change the two shares:
+
+| | False positives removed, first run and repeat | New wording | True positives kept, first run and repeat | New wording |
+|---|---|---|---|---|
+| deepseek-flash | 0.880, 0.880 (103 of 117) | 0.897 (105 of 117) | 1.0, 1.0 (239 of 239) | 1.0 (239 of 239) |
+| gpt-6-luna | 0.812, 0.786 (95 and 92 of 117) | 0.855 (100 of 117) | 1.0, 1.0 (239 of 239) | 0.992 (237 of 239) |
+
+Both targets of F4, test 3 hold with both models, and deepseek-flash loses no real case. The two real cases that gpt-6-luna loses are weak random numbers (CWE-330) in a remember-me cookie, which it dismissed because the value doesn't give access to anything, the question that the new wording asks about secrets. So the 77 findings of this kind, all of them real, were checked three more times with each wording: the old one dismissed none of the 231, the new one 1. A third wording, which says that the rule is only for hidden secrets, dismissed 1 as well, so it was not used. The new wording may cost gpt-6-luna about 1 in 100 of these findings, far less than it gains on the secrets.
+
+The Benchmark run cost US$1.11 with deepseek-flash and US$0.38 with gpt-6-luna. The Java Benchmark was not triaged again with the new wording.
 
 ## End-to-end runs, first numbers
 
