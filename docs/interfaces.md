@@ -242,7 +242,8 @@ An upload is refused with the reason, and nothing is built, when:
 - `plugin.toml` or `Dockerfile` isn't at the top of the zip file or of its only folder
 - the manifest breaks the contract above, `adapter` isn't `sarif`, or it has a build step
 - `image` isn't `sieve-plugin-<name>:<version>`, or the name belongs to a plug-in in `plugins/`. The build gives the image this name, and with any other an upload could take the place of an image such as `postgres:17`.
-- a `FROM` or `COPY --from` in the Dockerfile names an image without a version or digest, or through a variable
+- a `FROM`, a `COPY --from` or a `RUN --mount` with `from=` in the Dockerfile names an image without a version or digest, or through a variable
+- the Dockerfile has a parser directive (`# syntax=`, `# escape=` or `# check=`) at its top, a here-document (`<<`) or text that isn't UTF-8. Each can have Docker read a line in another way than the check and the person who read the file. `# syntax=` even has Docker fetch and run another parser.
 - an uploaded plug-in of the same name is there already
 
 The plug-in can run as soon as its image is built, because the API and the worker read the plug-ins again for every request and every scan. It runs like the others: the scan container's flags, the statuses and the limits above are the same. The adapter `sarif` reads its results, so no uploaded code runs in the API or the worker. Each run records its adapter, which also says how the code around a finding is masked, and `sarif` masks nothing.

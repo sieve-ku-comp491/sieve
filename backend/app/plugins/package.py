@@ -122,7 +122,10 @@ def check(files: Mapping[str, bytes], built_in: Iterable[PluginManifest]) -> Plu
             raise PluginRefused(
                 f"{MANIFEST}: the name {manifest.name} belongs to a plug-in that comes with Sieve"
             )
-    problem = unpinned_image(files[DOCKERFILE].decode("utf-8", errors="replace"))
+    try:
+        problem = unpinned_image(files[DOCKERFILE].decode("utf-8"))
+    except UnicodeDecodeError:
+        problem = "it isn't UTF-8 text"
     if problem:
         raise PluginRefused(f"{DOCKERFILE}: {problem}")
     return manifest

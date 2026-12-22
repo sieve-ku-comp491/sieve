@@ -30,12 +30,13 @@ The plug-ins in this folder come with Sieve. Another one can be added without ch
 - the page of its folder at a commit on GitHub or GitLab, such as `https://github.com/<owner>/<repository>/tree/<full commit hash>/<folder>`. On GitHub, the `y` key turns the page of a branch into it. A short hash is refused, because Git takes it for a branch or tag of that name if there is one. The repository has to be public, and the commit on one of its branches or tags.
 - a zip file of the folder, at most 5 MB, with at most 1,000 files and 20 MB unpacked
 
-The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copies, by the same contract as the folders here, with four more rules:
+The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copies, by the same contract as the folders here, with five more rules:
 
 - `adapter` is `sarif`. An upload can't bring an adapter, so its results are read with the mapping that all adapters share (docs/finding-format.md).
 - `image` is `sieve-plugin-<name>:<version>`, and `name` isn't one of the plug-ins here.
 - There is no `[build]` step.
-- Every `FROM` and `COPY --from` in the Dockerfile writes out an image with its version or digest.
+- Every `FROM`, `COPY --from` and `RUN --mount` with `from=` in the Dockerfile writes out an image with its version or digest.
+- The Dockerfile has no parser directive at its top, such as `# syntax=`, and no here-document (`<<`). Both change how Docker reads the lines after them.
 
 An upload that breaks a rule is refused with the reason. Otherwise the worker builds the image, for at most 20 minutes, and the next scan can run the plug-in. The page also turns every plug-in off and on, those in this folder too, and removes an uploaded one with its image. No scan runs a plug-in that is off or removed, and earlier scans keep its runs and findings.
 

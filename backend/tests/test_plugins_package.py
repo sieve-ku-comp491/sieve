@@ -203,9 +203,11 @@ DIGEST = "sha256:" + "a" * 64
         "ARG X=1\nFROM --platform=$BUILDPLATFORM python:3.14 AS build\nFROM build\nFROM scratch\n",
         "FROM python:3.14 AS Build\nFROM scratch\nCOPY --chmod=755 --from=build /a /a\n",
         "FROM python:3.14\nFROM scratch\nCOPY --from=0 /a /a\nCOPY --from=nginx:1.28 /b /b\n",
-        # No FROM lines: a comment, the end of a RUN and a Python import.
+        "FROM a:1 AS b\nFROM a:1\nRUN --mount=type=bind,from=b,target=/b --mount=from=c:1 pip a\n",
+        # No FROM lines: a comment and the end of a RUN.
         "FROM python:3.14\n# FROM python\nRUN echo \\\n  FROM python\n",
-        "FROM python:3.14\nRUN python - <<EOF\nfrom pathlib import Path\nEOF\n",
+        # No flag and no parser directive: an address, an option of pip and a later comment.
+        "FROM python:3.14\nRUN curl 'https://a.test/?b=1,from=c'\nRUN pip --from=c\n# syntax=c\n",
     ],
 )
 def test_images_with_a_version_or_digest_pass(dockerfile):
@@ -227,12 +229,52 @@ def test_images_with_a_version_or_digest_pass(dockerfile):
         ('FROM "python:latest"\n', "write the image and its version in the line itself"),
         ("FROM python:3.14\nCOPY --chmod=755 --from=nginx /a /a\n", "COPY --from nginx: "),
         ("FROM a:1\nCOPY --from=nginx /a /a\nFROM b:1 AS nginx\n", "COPY --from nginx: "),
+        ('FROM a:1\nCOPY --chown="1:1" --"from"=nginx /a /a\n', "COPY --from nginx: "),
+        ("FROM a:1 AS b\nONBUILD COPY --from=nginx /a /a\nFROM b\n", "COPY --from nginx: "),
+        ("FROM a:1\nRUN --mount=type=bind,from=node,target=/b ls\n", "RUN --mount from node: "),
+        ("FROM a:1\nRUN --mount='target=/a b,FROM=node' ls\n", "RUN --mount from node: "),
+        # COPY takes the number of a stage, and RUN an image of that name.
+        ("FROM a:1\nRUN --mount=from=0,target=/b ls\n", "RUN --mount from 0: "),
+        ("FROM \\\n\nnode\n", "FROM node: "),
+        ("FR\\\r\r\nOM node\n", "FROM node: "),
+        ('{"syntax": "node:1"}\n', "it has no FROM line"),
     ],
 )
 def test_an_image_without_a_version_is_refused_naming_it(dockerfile, reason):
     assert reason in unpinned_image(dockerfile)
     with pytest.raises(PluginRefused, match="^Dockerfile: "):
         check(FILES | {"Dockerfile": dockerfile.encode()}, [])
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "# syntax=docker/dockerfile:latest",
+        "# syntax=docker/dockerfile:1",
+        "# escape=`",
+        "# check=skip=all",
+        "//SYNTAX = node",
+    ],
+)
+@pytest.mark.parametrize("above", ["", "\ufeff", "#!/bin/sh\n", "# our plug-in\n"])
+def test_a_parser_directive_is_refused(above, line):
+    """After `# escape=`, for example, Docker takes the second FROM for a line of its own."""
+    dockerfile = f"{above}{line}\nFROM a:1\nRUN true \\\nFROM node\n"
+    assert unpinned_image(dockerfile).startswith(f"{line}: remove this line")
+
+
+@pytest.mark.parametrize("name", ["RUN", "COPY", "ADD", "ONBUILD RUN"])
+def test_a_here_document_is_refused(name):
+    """Its last line can hide the FROM after it from the check, but not from Docker."""
+    reason = unpinned_image(f"FROM a:1\n{name} <<'E\\' /b\ntrue\nE\\\nFROM node\n")
+    assert reason.startswith(f"{name.split()[-1]} <<: put the lines of the here-document in a file")
+
+
+def test_a_dockerfile_that_isnt_utf8_is_refused():
+    """Docker takes the byte 0x85 for a space, so what follows it here is a flag."""
+    dockerfile = b"FROM a:1\nRUN \x85--mount=from=node,target=/b ls\n"
+    with pytest.raises(PluginRefused, match="Dockerfile: it isn't UTF-8 text"):
+        check(FILES | {"Dockerfile": dockerfile}, [])
 
 
 @pytest.mark.parametrize("name", [path.name for path in PLUGINS.iterdir() if path.is_dir()])
