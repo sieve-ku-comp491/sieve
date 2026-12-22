@@ -266,6 +266,13 @@ function Detail({ f, reviewer, reload, onSaved }) {
   const injected = injections.find((entry) => sameFile(entry, file)) ?? injections[0]
   const injectedLine = injected ? (injected.start_line ?? injected.line) : null
   const injectedFile = injected?.file ?? file
+  const moreFiles = new Set(injections.map((entry) => entry.file ?? file)).size - 1
+  const alsoIn =
+    moreFiles > 1
+      ? `, and so do some in ${moreFiles} other files that the model read`
+      : moreFiles === 1
+        ? ', and so does one in another file that the model read'
+        : ''
   const cited = (f.verdict?.cited_lines ?? []).find((entry) => sameFile(entry, file))
 
   function say() {
@@ -367,8 +374,8 @@ function Detail({ f, reviewer, reload, onSaved }) {
           }
         >
           {injectedFile === file
-            ? 'A comment or string in this code reads like an instruction to an AI. Read the code before you trust the verdict.'
-            : `A comment or string in ${shortPath(injectedFile)}, which the model read for this finding, reads like an instruction to an AI. Read it before you trust the verdict.`}
+            ? `A comment or string in this code reads like an instruction to an AI${alsoIn}. Read the code before you trust the verdict.`
+            : `A comment or string in ${shortPath(injectedFile)}, which the model read for this finding, reads like an instruction to an AI${alsoIn}. Read it before you trust the verdict.`}
         </Banner>
       )}
       {f.carried_review && !f.hidden && (
