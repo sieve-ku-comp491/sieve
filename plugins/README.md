@@ -12,7 +12,7 @@ Each folder here is one analyzer, run by the plug-in runner in `backend/app/runn
 
 ## Building the images
 
-The runner never builds or pulls images. It runs the image named in each `plugin.toml`, and a run whose image is missing fails with the reason `runner_error`. Build each image once, with the tag from its manifest:
+The images of the plug-ins in this folder are built by hand. A scan never builds or pulls an image. It runs the one named in each `plugin.toml`, and a run whose image is missing fails with the reason `runner_error`. Build each image once, with the tag from its manifest:
 
     docker build -t sieve-plugin-semgrep:1.183.0-16b9e6d plugins/semgrep
     docker build -t sieve-plugin-bandit:1.9.4 plugins/bandit
@@ -22,6 +22,30 @@ The runner never builds or pulls images. It runs the image named in each `plugin
     docker build --target scan -t sieve-plugin-spotbugs:4.10.5-fsb1.14.0 plugins/spotbugs
 
 Building needs network, to fetch the tool and its rules. Scans don't. The Bandit image installs the exact versions in `plugins/bandit/requirements.txt`, Bandit and every package it needs. The ESLint image installs its npm packages from the committed `package-lock.json` with `npm ci`, and lints with its own `eslint.config.mjs`: it never loads a configuration file, parser or plug-in from the scanned repository, because those are code.
+
+## Adding a plug-in while Sieve runs
+
+The plug-ins in this folder come with Sieve. Another one can be added without changing the repository or restarting anything, on the Analyzers page of the web app (Add or remove, on the scan page), from one of these:
+
+- the page of its folder at a commit on GitHub or GitLab, such as `https://github.com/<owner>/<repository>/tree/<commit hash>/<folder>`. On GitHub, the `y` key turns the page of a branch into it. The repository has to be public, and the commit on one of its branches or tags.
+- a zip file of the folder, at most 5 MB, with at most 1,000 files and 20 MB unpacked
+
+The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copies, by the same contract as the folders here, with four more rules:
+
+- `adapter` is `sarif`. An upload can't bring an adapter, so its results are read with the mapping that all adapters share (docs/finding-format.md).
+- `image` is `sieve-plugin-<name>:<version>`, and `name` isn't one of the plug-ins here.
+- There is no `[build]` step.
+- Every `FROM` and `COPY --from` in the Dockerfile writes out an image with its version or digest.
+
+An upload that breaks a rule is refused with the reason. Otherwise the worker builds the image, for at most 20 minutes, and the next scan can run the plug-in. The page also turns every plug-in off and on, those in this folder too, and removes an uploaded one with its image. No scan runs a plug-in that is off or removed, and earlier scans keep its runs and findings.
+
+Read the Dockerfile before you add a plug-in. The analyzer itself runs with the runner's limits and without network, but `docker build` runs the `RUN` steps with internet access, and on Docker Desktop they also reach the ports published on your machine, Sieve's among them. `SIEVE_PLUGIN_UPLOADS=off` in `.env` refuses uploads.
+
+The API does the same as the page (docs/interfaces.md, REST API). With the token from `.env`:
+
+    curl -H "Authorization: Bearer <your SIEVE_API_TOKEN>" -H "Content-Type: application/zip" \
+      --data-binary @njsscan.zip http://localhost:8000/plugins/zip
+    curl -H "Authorization: Bearer <your SIEVE_API_TOKEN>" http://localhost:8000/plugins/uploads
 
 ## Runner settings
 
@@ -36,6 +60,8 @@ The worker reads these from its environment. The defaults fit the Compose setup 
 | `SIEVE_PLUGINS_DIR` | `/plugins` | the folder with one subfolder and `plugin.toml` per plug-in. Compose mounts this folder there. |
 | `SIEVE_SCOPE_FILE` | `/etc/sieve/scope.toml` | the scope file (README.md, "Scope file"), read by the API and the worker |
 
+The API reads `SIEVE_PLUGIN_UPLOADS`. Any value but `on` or an empty one refuses to add plug-ins.
+
 ## Tests
 
-`backend/tests/test_runner.py` checks the runner with a fake engine and needs no Docker. `test_runner_docker.py` runs the small test plug-in in `backend/tests/plugin_fixture/` on the real Docker Engine, and is skipped when Docker isn't running. It also builds `maven-proxy` and checks that a build step can open a tunnel to Maven Central through it and to no other host name. `test_semgrep_plugin.py` scans a small vulnerable file with the Semgrep image, and `test_bandit_plugin.py` and `test_eslint_plugin.py` do the same with the Bandit and ESLint images. `test_gitleaks_plugin.py` does the same with the Gitleaks image and a fake key made for the test. All of them are skipped when the image isn't built, which includes CI.
+`backend/tests/test_runner.py` checks the runner with a fake engine and needs no Docker. `test_runner_docker.py` runs the small test plug-in in `backend/tests/plugin_fixture/` on the real Docker Engine, and is skipped when Docker isn't running. It also builds `maven-proxy` and checks that a build step can open a tunnel to Maven Central through it and to no other host name. `test_semgrep_plugin.py` scans a small vulnerable file with the Semgrep image, and `test_bandit_plugin.py` and `test_eslint_plugin.py` do the same with the Bandit and ESLint images. `test_gitleaks_plugin.py` does the same with the Gitleaks image and a fake key made for the test. All of them are skipped when the image isn't built, which includes CI. `test_plugins_upload.py` adds, turns off and removes the small test plug-in with a fake engine, with each way in and each refusal, and `test_plugins_docker.py` builds and runs it on the real Docker Engine.

@@ -10,7 +10,7 @@ This document fixes the interfaces between Sieve's components, so each of us can
 
 ## Plug-in contract
 
-A plug-in is one analyzer packed as a Docker image, plus a manifest that tells the scan service how to run it. The plug-in reads the code from /src and writes SARIF 2.1.0 to /out. That is all the core knows about it, so adding an analyzer means adding a plug-in and its adapter, and nothing in the core changes (requirements F1 and N5). The plug-in runner (T2.1) is the host side of this contract.
+A plug-in is one analyzer packed as a Docker image, plus a manifest that tells the scan service how to run it. The plug-in reads the code from /src and writes SARIF 2.1.0 to /out. That is all the core knows about it, so adding an analyzer means adding a plug-in and its adapter, and nothing in the core changes (requirements F1 and N5). A plug-in can also be added while Sieve runs, without an adapter of its own (Adding and removing a plug-in, below). The plug-in runner (T2.1) is the host side of this contract.
 
 ### Plug-in directory
 
@@ -41,10 +41,10 @@ rules = "semgrep-rules@16b9e6d45f10649f6a531ec4838ed9924372c3bc"
 
 | Field | Required | Meaning |
 |---|---|---|
-| `name` | yes | the plug-in's ID, lowercase. Findings store it in their `tool` field. |
+| `name` | yes | the plug-in's ID: at most 64 lowercase letters, digits and hyphens. Findings store it in their `tool` field. |
 | `image` | yes | the image to run. Its tag includes the tool and rules versions, so updating either means building a new image on purpose. |
 | `languages` | yes | the languages it scans, or `["*"]` for a plug-in that scans every file, such as Gitleaks. The scan service skips a plug-in when the repository has no files in these languages. |
-| `adapter` | yes | the adapter that reads its SARIF (docs/finding-format.md) |
+| `adapter` | yes | the adapter that reads its SARIF (docs/finding-format.md). `sarif` is the mapping that all adapters share, for a plug-in without an adapter of its own. |
 | `timeout_seconds` | no | the time limit for the whole run, build step included. Default 600, at most 3600. |
 | `versions.tool`, `versions.rules` | yes | recorded with every run. `versions.rules` is the rules repository and commit, or the plug-in that brings the rules. |
 | `build.image` | no | an image for a build step that runs before the scan, for the Java plug-in |
@@ -224,6 +224,34 @@ Each run records the plug-in, the image name and digest, the tool and rules vers
 The tool version that counts is the one in the manifest. The runner logs the version written in the SARIF file next to it, but doesn't compare them, because tools fill that field unreliably: Gitleaks 8.30.1 always writes `v8.0.0`, and SpotBugs and the ESLint formatter fill only `version`, not `semanticVersion`.
 
 Rule versions stay fixed from the baseline run in week 4 to the final evaluation in week 9, so results can be compared. Updating rules means building a new image. The plug-in's command counts as part of its version too: Semgrep builds rule IDs from the paths it loads rules from, so changing how `run.sh` passes `--config` changes every rule ID, and with it every fingerprint.
+
+### Adding and removing a plug-in
+
+The plug-ins in `plugins/` come with Sieve. Another one can be added while Sieve runs, without changing the repository or restarting anything (requirement N5): from the page of its folder at a commit on GitHub or GitLab (`POST /plugins`), or from a zip file (`POST /plugins/zip`). The web app's Analyzers page uses these endpoints. plugins/README.md says how to do it.
+
+| Step | Where | What |
+|---|---|---|
+| upload | API | checks the URL, or all of a zip file, and queues a `plugin_add` job. A zip file reaches the worker through the database, because the API can't write to `sieve-data`. |
+| fetch | worker | for a URL: gets the folder with the scan's own Git code, so without credentials or redirects, and only at a commit on a branch or tag of the repository. Only the folder's files are downloaded, however large the repository is. `git archive` makes a zip file of it, so a folder and a zip file pass the same checks. |
+| check | API and worker | the rules below. The files go from memory to Docker as a tar file, and none is unpacked on the worker's disk or run there. |
+| build | worker | `docker build` with the image name of `plugin.toml`, stopped after 20 minutes. The `docker` command gets no variable of the worker's environment but the ones it needs to find its programs and the Docker Engine, so no API key. |
+
+An upload is refused with the reason, and nothing is built, when:
+
+- the zip file has a path outside its folder, a link or special file, the same path twice, a file compressed with something other than deflate, more than 1,000 files, or more than 5 MB, or 20 MB unpacked
+- `plugin.toml` or `Dockerfile` isn't at the top of the zip file or of its only folder
+- the manifest breaks the contract above, `adapter` isn't `sarif`, or it has a build step
+- `image` isn't `sieve-plugin-<name>:<version>`, or the name belongs to a plug-in in `plugins/`. The build gives the image this name, and with any other an upload could take the place of an image such as `postgres:17`.
+- a `FROM` or `COPY --from` in the Dockerfile names an image without a version or digest, or through a variable
+- an uploaded plug-in of the same name is there already
+
+The plug-in can run as soon as its image is built, because the API and the worker read the plug-ins again for every request and every scan. It runs like the others: the scan container's flags, the statuses and the limits above are the same. The adapter `sarif` reads its results, so no uploaded code runs in the API or the worker. Each run records its adapter, which also says how the code around a finding is masked, and `sarif` masks nothing.
+
+`PATCH /plugins/{name}` turns a plug-in off or on, also one in `plugins/`, and no scan runs one that is off. `POST /plugins/{name}/remove` removes an uploaded one: it is gone from the lists at once, and a `plugin_remove` job deletes its image. A scan that is waiting and had chosen the plug-in then fails and names it. Earlier scans keep the plug-in's runs and findings, because nothing in them refers to the upload.
+
+Who may add one: whoever has the API token, the same person who can start scans and approve findings. The page and the API listen only on 127.0.0.1, and a request from another web page is refused like every other one that changes data. `SIEVE_PLUGIN_UPLOADS=off` refuses every upload, for a Sieve that others can reach.
+
+The trade-off: `docker build` runs the Dockerfile's `RUN` steps as root in containers with internet access, because installing a tool needs it, and without the runner's limits. On Docker Desktop, such a container also reaches the ports published on the host. We tested this with Engine 29.5 under Colima: a `RUN` step read a page published on 127.0.0.1. The web app adds the API token to every request it forwards, so a malicious Dockerfile could use Sieve's API through it. That is the same trust as in running `docker build` on the folder by hand, so the page says to add a plug-in only when you trust its Dockerfile.
 
 ### Example: the Semgrep plug-in
 
@@ -494,13 +522,18 @@ The asset of HackerOne and the target of Bugcrowd are chosen from the program's 
 
 ## REST API
 
-The back end's endpoints, as `backend/app/main.py` includes them. Their fields are in docs/openapi.json, generated from the code. Every request needs the API token as `Authorization: Bearer <token>` and a `Host` of `localhost` or `127.0.0.1` (docs/architecture.md). The endpoints that change data also need a JSON body, and refuse a request whose `Origin` isn't the review web app's with 403 (`json_from_the_ui` in `backend/app/api/security.py`). The CLI sends no `Origin`, so it passes.
+The back end's endpoints, as `backend/app/main.py` includes them. Their fields are in docs/openapi.json, generated from the code. Every request needs the API token as `Authorization: Bearer <token>` and a `Host` of `localhost` or `127.0.0.1` (docs/architecture.md). The endpoints that change data also need a JSON body, or a zip file for `POST /plugins/zip`, and refuse a request whose `Origin` isn't the review web app's with 403 (`json_from_the_ui` in `backend/app/api/security.py`). The CLI sends no `Origin`, so it passes.
 
 | Endpoint | Module | Does |
 |---|---|---|
 | `GET /health` | `main.py` | `{"status": "ok"}` |
 | `GET /scope` | `api/scope.py` | the repositories of the scope file, each with its normalized URL and its reason |
-| `GET /plugins` | `api/plugins.py` | the plug-ins in the plugins directory, each with its name, `tool_version` and languages |
+| `GET /plugins` | `api/plugins.py` | every plug-in, those in the plugins directory and the uploaded ones, each with its name, `tool_version` and languages, whether it is `enabled` and `uploaded`, and the `url` it came from |
+| `POST /plugins` with `url` | `api/plugins.py` | adds the plug-in in a folder at a commit on GitHub or GitLab. Answers 202 with the upload, which the worker fetches, checks and builds. 422 for any other URL. |
+| `POST /plugins/zip` | `api/plugins.py` | adds the plug-in in a zip file, sent as the body with `Content-Type: application/zip`. Answers 202 with the upload, 413 for one over 5 MB, 422 with the rule it breaks, and 409 when a plug-in of its name was uploaded already. Both answer 403 when `SIEVE_PLUGIN_UPLOADS` is off. |
+| `GET /plugins/uploads` | `api/plugins.py` | the latest 20 uploads, newest first, each with its `status` (`queued`, `running`, `added`, `failed` or `removed`), the `error` that says why it was refused, and the end of the build's output in `log` |
+| `PATCH /plugins/{name}` with `enabled` | `api/plugins.py` | turns a plug-in off or on |
+| `POST /plugins/{name}/remove` with `{}` | `api/plugins.py` | removes an uploaded plug-in. 409 for one in the plugins directory, which can only be turned off. |
 | `POST /scans` | `api/scans.py` | starts a scan: `repo_url`, an optional `commit` and an optional list of `plugins`. Answers 202 with `scan_id`, `job_id`, the normalized `repo_url` and `status` `queued`. 403 for a repository that isn't in the scope file, 422 for a URL, commit or plug-in list that breaks the rules, 500 for a scope file or manifest that can't be loaded, and 503 without a database. Nothing is stored when it refuses. |
 | `GET /scans` | `api/scans.py` | the scans, newest first, with `limit` and `offset` |
 | `GET /scans/{id}` | `api/scans.py` | one scan with its plug-in runs, its latest triage run in `triage_run`, its findings per state in `state_counts` and its hidden findings in `hidden_count` |
@@ -554,4 +587,4 @@ A row of the review queue, `GET /scans/{id}/findings`, that belongs to a duplica
 
 The web app's scan page lists the repositories of the scope file from `GET /scope`, each with its URL normalized as the scope check compares it, which `POST /scans` takes as `repo_url`, and the reason it may be scanned. The file is read again on every request, as `POST /scans` reads it, so the list is what a scan request is checked against, and a file that can't be loaded answers 500 with the problem, as `POST /scans` does. The scan's progress page reads `GET /scans/{id}` every 2 seconds while the scan is queued or running or its triage run is running. A finding counts as triaged once it has left `new` and `grouped` (docs/finding-states.md), so the share triaged comes from `state_counts`. The worker records the triage run as the scan job ends, so the page also reads a scan that ended with findings and no run for 30 seconds more before it says that no run was queued.
 
-The scan page also lists the analyzers from `GET /plugins`: each plug-in in the plugins directory with its name, the version of its analyzer and the languages it reads (`*` for every file). Every analyzer starts ticked, and a scan with every one ticked sends no `plugins`, so it runs every plug-in for the languages of the checkout, as a scan from the CLI does. Otherwise `POST /scans` takes the ticked names in `plugins`. The API refuses an empty list or a name that no manifest has with 422 before anything is stored, and stores each name once, in the order given, in `scans.plugins`. The worker runs the chosen plug-ins that read a language of the checkout. When none does, as with only SpotBugs on PyGoat, the scan fails with an error naming the plug-ins and the languages, and no container starts. A manifest that can't be loaded makes both endpoints answer 500, as a scope file that can't be loaded does.
+The scan page also lists the analyzers from `GET /plugins` that are turned on, each with its name, the version of its analyzer and the languages it reads (`*` for every file). Every analyzer starts ticked, and a scan with every one ticked sends no `plugins`, so it runs every plug-in for the languages of the checkout, as a scan from the CLI does. Otherwise `POST /scans` takes the ticked names in `plugins`. The API refuses an empty list, or a name that no plug-in has or whose plug-in is turned off, with 422 before anything is stored, and stores each name once, in the order given, in `scans.plugins`. The worker runs the chosen plug-ins that read a language of the checkout. When none does, as with only SpotBugs on PyGoat, the scan fails with an error naming the plug-ins and the languages, and no container starts. A manifest that can't be loaded makes both endpoints answer 500, as a scope file that can't be loaded does.
