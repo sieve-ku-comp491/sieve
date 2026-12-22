@@ -101,6 +101,9 @@ class PostgresJobQueue:
 
     def finish(self, job_id: str, error: str | None = None) -> None:
         """Marks the job succeeded, or failed with error."""
+        if error:
+            # An error can quote a file, and PostgreSQL can't store a NUL character.
+            error = error.replace("\x00", "")
         with psycopg.connect(self._conninfo) as conn:
             conn.execute(
                 FINISH,
