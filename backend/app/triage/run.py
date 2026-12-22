@@ -545,7 +545,7 @@ def _check_setup(
     for model in models:
         provider = catalog.get(model).provider
         if provider not in providers:
-            raise ValueError(f"{model} needs the {provider} provider, check its API key in .env")
+            raise ValueError(f"{model} needs the {provider} provider, check its API key")
     checkout = Path(data_dir) / "scans" / scan_id / "src"
     if not checkout.is_dir():
         raise FileNotFoundError(f"the checkout of scan {scan_id} is gone, no {checkout}")

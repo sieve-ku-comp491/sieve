@@ -280,7 +280,8 @@ def test_a_triage_job_runs_with_the_workers_of_the_setting(database, queue, monk
     job = queue.claim(["triage"])
 
     assert triage_job(database, job, data_dir=tmp_path, workers=7) == "finished"
-    assert calls == [(run_id, {"data_dir": tmp_path, "job_id": job_id, "workers": 7})]
+    options = {"data_dir": tmp_path, "job_id": job_id, "workers": 7, "providers": None}
+    assert calls == [(run_id, options)]
 
 
 @pytest.mark.skipif(not hasattr(signal, "SIGTERM") or os.name == "nt", reason="needs POSIX signals")

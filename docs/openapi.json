@@ -26,6 +26,119 @@
         }
       }
     },
+    "/account": {
+      "get": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Read Account",
+        "description": "Who the request comes from, which providers' API keys they connected, and the models that\ntriage their scans.",
+        "operationId": "read_account_account_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account/keys": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Save Key",
+        "description": "Saves an API key, in place of an earlier one of the same provider. From then on, the\naccount's scans are triaged with it.",
+        "operationId": "save_key_account_keys_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiKeyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the request comes from a web page other than the review web app"
+          },
+          "409": {
+            "description": "this Sieve has no accounts, so its API keys are in .env"
+          },
+          "415": {
+            "description": "the body is not application/json"
+          },
+          "422": {
+            "description": "not a provider in GET /account, or not an API key"
+          },
+          "503": {
+            "description": "the worker hasn't started yet"
+          }
+        }
+      }
+    },
+    "/account/keys/remove": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Remove Key",
+        "description": "Deletes the account's API key of this provider.",
+        "operationId": "remove_key_account_keys_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountOut"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the request comes from a web page other than the review web app"
+          },
+          "409": {
+            "description": "this Sieve has no accounts, so its API keys are in .env"
+          },
+          "415": {
+            "description": "the body is not application/json"
+          },
+          "422": {
+            "description": "not a provider in GET /account, or not an API key"
+          }
+        }
+      }
+    },
     "/scans": {
       "post": {
         "tags": [
@@ -180,7 +293,7 @@
           "scans"
         ],
         "summary": "Start Triage",
-        "description": "Queues a triage run of the scan, as the worker does by itself after a scan: for one that\nended while triage was off, or whose last run failed or stopped at its budget. Findings\nthat have a verdict keep it.",
+        "description": "Queues a triage run of the scan, as the worker does by itself after a scan: for one that\nended before its account connected an API key, or whose last run failed or stopped at its\nbudget. Findings that have a verdict keep it.",
         "operationId": "start_triage_scans__scan_id__triage_post",
         "parameters": [
           {
@@ -209,7 +322,7 @@
             "description": "no such scan"
           },
           "409": {
-            "description": "triage is off, or the scan hasn't ended as completed or partial, has no findings, or is being triaged already"
+            "description": "no API key is connected, triage is off, the scan hasn't ended as completed or partial, has no findings, or is being triaged already"
           },
           "422": {
             "description": "Validation Error",
@@ -1659,6 +1772,63 @@
   },
   "components": {
     "schemas": {
+      "AccountOut": {
+        "properties": {
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email",
+            "description": "the person's address at the login, or null without one"
+          },
+          "accounts": {
+            "type": "boolean",
+            "title": "Accounts",
+            "description": "whether everyone who signs in has an account of their own. Otherwise there is one, whose API keys are in .env"
+          },
+          "sign_out_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sign Out Url"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/ApiProvider"
+            },
+            "type": "array",
+            "title": "Providers",
+            "description": "the LLM providers whose API key the account can connect. Empty without accounts"
+          },
+          "triage_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Triage Models",
+            "description": "the models that triage the account's scans now. Empty while none can"
+          }
+        },
+        "type": "object",
+        "required": [
+          "email",
+          "accounts",
+          "sign_out_url",
+          "providers",
+          "triage_models"
+        ],
+        "title": "AccountOut"
+      },
       "AddPlugin": {
         "properties": {
           "url": {
@@ -1833,6 +2003,76 @@
           "finished_at"
         ],
         "title": "AnalyzerRun"
+      },
+      "ApiKeyIn": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Provider"
+          },
+          "key": {
+            "type": "string",
+            "maxLength": 500,
+            "minLength": 16,
+            "pattern": "^[!-~]+$",
+            "title": "Key",
+            "description": "the API key, which no endpoint gives back"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "key"
+        ],
+        "title": "ApiKeyIn"
+      },
+      "ApiProvider": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "description": "the provider's name, which POST /account/keys takes"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "what people call it",
+            "examples": [
+              "OpenAI"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "the model that triages with a key of this provider"
+          },
+          "evaluated": {
+            "type": "boolean",
+            "title": "Evaluated",
+            "description": "whether our evaluation measured the model"
+          },
+          "key": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SavedApiKey"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "the account's key, or null without one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "label",
+          "model",
+          "evaluated",
+          "key"
+        ],
+        "title": "ApiProvider"
       },
       "ChangePlugin": {
         "properties": {
@@ -4012,6 +4252,20 @@
         "title": "PocTargetOut",
         "description": "The local copy of the target that the report's PoC runs against (docs/poc.md)."
       },
+      "ProviderName": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "maxLength": 50,
+            "title": "Provider"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider"
+        ],
+        "title": "ProviderName"
+      },
       "ReportEditIn": {
         "properties": {
           "editor": {
@@ -4638,6 +4892,26 @@
           "state"
         ],
         "title": "ReviewSaved"
+      },
+      "SavedApiKey": {
+        "properties": {
+          "ending": {
+            "type": "string",
+            "title": "Ending",
+            "description": "the last characters of the key, all that Sieve shows of it"
+          },
+          "saved_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Saved At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "ending",
+          "saved_at"
+        ],
+        "title": "SavedApiKey"
       },
       "Scan": {
         "properties": {

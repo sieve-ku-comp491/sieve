@@ -528,6 +528,9 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | Endpoint | Module | Does |
 |---|---|---|
 | `GET /health` | `main.py` | `{"status": "ok"}` |
+| `GET /account` | `api/account.py` | who the request comes from, the LLM providers whose API key the account can connect, each with the last characters of a connected key, the models that triage its scans, and where Sign out goes. Without accounts, only the models of `SIEVE_TRIAGE_MODELS`. |
+| `POST /account/keys` with `provider` and `key` | `api/account.py` | saves an API key in place of an earlier one of that provider and answers like `GET /account`. No endpoint gives a key back. 409 without accounts, 422 for an unknown provider or something that isn't a key, and 503 until the worker has started once. |
+| `POST /account/keys/remove` with `provider` | `api/account.py` | deletes the account's key of that provider |
 | `GET /scope` | `api/scope.py` | the repositories that may be scanned, each with its normalized URL and its reason: first those the account added by their link, with `added` true, then those of the scope file |
 | `POST /scope` with `link` | `api/scope.py` | adds a public repository by the link of any of its pages on GitHub. Answers with its `url` and, for the page of a branch, tag or commit, its `ref`. 422 for anything else. |
 | `POST /scope/remove` with `url` | `api/scope.py` | takes a repository that the account added off its list. Its scans stay. |
@@ -539,7 +542,7 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | `POST /plugins/{name}/remove` with `{}` | `api/plugins.py` | removes an uploaded plug-in. 409 for one in the plugins directory, which can only be turned off. |
 | `POST /scans` | `api/scans.py` | starts a scan: `repo_url`, an optional `commit` and an optional list of `plugins`. Answers 202 with `scan_id`, `job_id`, the normalized `repo_url` and `status` `queued`. 403 for a repository that isn't in `GET /scope`, 422 for a URL, commit or plug-in list that breaks the rules, 500 for a scope file or manifest that can't be loaded, and 503 without a database. Nothing is stored when it refuses. |
 | `GET /scans` | `api/scans.py` | the scans, newest first, with `limit` and `offset` |
-| `POST /scans/{id}/triage` with `{}` | `api/scans.py` | queues a triage run, as the worker does by itself after a scan: for a scan that ended while triage was off, or whose last run failed or stopped at its budget. Findings with a verdict keep it. 409 without a finding to triage, with triage turned off, or while a run is going. |
+| `POST /scans/{id}/triage` with `{}` | `api/scans.py` | queues a triage run, as the worker does by itself after a scan: for a scan that ended before its account had an API key, or whose last run failed or stopped at its budget. Findings with a verdict keep it. 409 without a key or a finding to triage, or while a run is going. |
 | `GET /scans/{id}` | `api/scans.py` | one scan with its plug-in runs, its latest triage run in `triage_run`, its findings per state in `state_counts` and its hidden findings in `hidden_count` |
 | `GET /scans/{id}/findings` | `api/scans.py` | the review queue: the scan's findings, highest severity first, filtered by `status`, `tool`, `severity`, `verdict`, `tool_severity`, `q` and `include_hidden` |
 | `GET /scans/{id}/code` | `api/scans.py` | lines `start` to `end` of one file of the scan's checkout (below) |

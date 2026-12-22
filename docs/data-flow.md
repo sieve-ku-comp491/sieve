@@ -164,14 +164,14 @@ Prompts carry no repository name or URL and no CVE IDs or CVE descriptions, so t
 - The findings store: findings, duplicate groups, verdicts, reviews, reports and the LLM call log. The database is only on the Compose project's internal network and has no published port.
 - The scope file, the links that people add, and review decisions.
 - Exported reports. They are written to the `./exports` folder, from which the web app offers them for download, and the researcher submits them by hand. Sieve has no code that submits to a real bug bounty platform. The stretch submission client (S4) is built and tested only against the mock server, which runs on the machine.
-- API keys and tokens, as content. The LLM API keys and the HackerOne token are read from environment variables that come from an `.env` file that Git ignores, and only the worker container gets them. They leave the machine only as the authentication header of requests to their own service, as the table above shows. They are never written into a prompt, the database, a log or a report, and Gitleaks checks every pull request for keys committed by mistake (N4).
+- API keys and tokens, as content. The LLM API keys and the HackerOne token are read from environment variables that come from an `.env` file that Git ignores, and only the worker container gets them. They leave the machine only as the authentication header of requests to their own service, as the table above shows. With accounts, people connect their own LLM API keys in the web app instead. Those are in the database, encrypted so that only the worker can open them (docs/llm-provider.md, Keys of an account). No key is ever written into a prompt, a log or a report, and Gitleaks checks every pull request for keys committed by mistake (N4).
 
 ## Guarantees and where they are enforced
 
 | Guarantee | Enforced by | Tested in |
 |---|---|---|
 | Only public code reaches the LLM APIs | the scope check before cloning, cloning the listed URL without credentials, and refusing commits that aren't on a branch or tag of the listed repository (F2) | T2.4 |
-| API keys never reach a prompt | the keys exist only in the worker's environment. The export drops symbolic links, so no file in the checkout can point to the worker's environment, and every read of the checkout goes through one reader that refuses paths that leave it (docs/class-diagrams.md). | T2.1, with a planted link to `/proc/self/environ` |
+| API keys never reach a prompt | the keys exist only in the worker, in its environment or opened for one job. The export drops symbolic links, so no file in the checkout can point to the worker's environment, and every read of the checkout goes through one reader that refuses paths that leave it (docs/class-diagrams.md). | T2.1, with a planted link to `/proc/self/environ` |
 | Code is passed as data, never as instructions | the prompt templates, which put code only inside the marked data block (docs/class-diagrams.md) | T3.1 |
 | Every request to an LLM goes through one place | the provider interface is the only code that holds the API keys and calls the APIs | T3.1 |
 | Analyzers can't send anything out | `--network none` on every analyzer container. Only the Java build step has network, and it reaches only the tunnel to Maven Central's host name (docs/interfaces.md). | T2.1 |

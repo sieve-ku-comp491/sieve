@@ -152,6 +152,49 @@ class RepositoryUrl(BaseModel):
     url: str = Field(max_length=2000, description="the repository URL as GET /scope gives it")
 
 
+class SavedApiKey(BaseModel):
+    ending: str = Field(description="the last characters of the key, all that Sieve shows of it")
+    saved_at: datetime
+
+
+class ApiProvider(BaseModel):
+    name: str = Field(description="the provider's name, which POST /account/keys takes")
+    label: str = Field(description="what people call it", examples=["OpenAI"])
+    model: str = Field(description="the model that triages with a key of this provider")
+    evaluated: bool = Field(description="whether our evaluation measured the model")
+    key: SavedApiKey | None = Field(description="the account's key, or null without one")
+
+
+class AccountOut(BaseModel):
+    email: str | None = Field(description="the person's address at the login, or null without one")
+    accounts: bool = Field(
+        description="whether everyone who signs in has an account of their own. Otherwise there "
+        "is one, whose API keys are in .env"
+    )
+    sign_out_url: str | None
+    providers: list[ApiProvider] = Field(
+        description="the LLM providers whose API key the account can connect. Empty without "
+        "accounts"
+    )
+    triage_models: list[str] = Field(
+        description="the models that triage the account's scans now. Empty while none can"
+    )
+
+
+class ApiKeyIn(BaseModel):
+    provider: str = Field(max_length=50)
+    key: str = Field(
+        min_length=16,
+        max_length=500,
+        pattern=r"^[!-~]+$",
+        description="the API key, which no endpoint gives back",
+    )
+
+
+class ProviderName(BaseModel):
+    provider: str = Field(max_length=50)
+
+
 class TriageStarted(BaseModel):
     triage_run_id: UUID
     job_id: UUID

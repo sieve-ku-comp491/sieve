@@ -52,9 +52,9 @@ class ChatCompletionsProvider(LLMProvider):
     # The openai SDK would send these to this provider's API too.
     refused_variables = OPENAI_SDK_VARIABLES
 
-    def __init__(self, client: openai.OpenAI | None = None):
+    def __init__(self, client: openai.OpenAI | None = None, api_key: str | None = None):
         if client is None:
-            api_key = api_key_from_env(self.api_key_variable)
+            api_key = api_key or api_key_from_env(self.api_key_variable)
             refuse_sdk_variables("openai", self.refused_variables)
             client = openai.OpenAI(
                 api_key=api_key, base_url=self.resolved_base_url(), timeout=TIMEOUT_SECONDS
@@ -116,7 +116,7 @@ class ChatCompletionsProvider(LLMProvider):
             response = self._client.chat.completions.create(**params)
         except openai.AuthenticationError as error:
             raise ProviderError(
-                f"the {self.label} API rejected the key in {self.api_key_variable}",
+                f"the {self.label} API rejected the API key",
                 retryable=False,
             ) from error
         except openai.APIStatusError as error:

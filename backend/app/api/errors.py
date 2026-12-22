@@ -1,8 +1,9 @@
 """The 422 answer for a request that fails validation.
 
-FastAPI's own answer repeats the input it refused. When that input holds a lone surrogate,
-which JSON can carry as an escape but UTF-8 can't encode, writing the answer fails and the
-client gets a 500 instead of the 422. Here every string in the answer is made encodable first.
+FastAPI's own answer repeats the input it refused, which can be an API key with a typing mistake.
+Here the answer says only where and what is wrong. What it does repeat, such as the name of an
+unknown field, can hold a lone surrogate, which JSON can carry as an escape but UTF-8 can't
+encode, and writing the answer would fail. So every string in it is made encodable first.
 """
 
 from fastapi import Request
@@ -23,6 +24,8 @@ def encodable(value):
 
 
 async def validation_failed(request: Request, error: RequestValidationError) -> JSONResponse:
-    return JSONResponse(
-        status_code=422, content={"detail": encodable(jsonable_encoder(error.errors()))}
-    )
+    problems = [
+        {name: value for name, value in problem.items() if name != "input"}
+        for problem in error.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": encodable(jsonable_encoder(problems))})

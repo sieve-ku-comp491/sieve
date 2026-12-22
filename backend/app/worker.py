@@ -19,7 +19,9 @@ second model separated by a comma, deepseek-flash,gpt-6-luna by default (docs/ev
 "The two models"). SIEVE_TRIAGE_MODELS=off queues no triage after a scan. SIEVE_TRIAGE_WORKERS
 is how many items a triage job triages at a time, 32 by default and at most 32.
 
-Each job runs with the data of its account only (app.store.accounts).
+With SIEVE_ACCOUNTS=on, each job runs with the data of its account only (app.store.accounts), and
+the LLM API keys and the models are those that the account connected (app.llm.keys), which
+SIEVE_KEYS_SECRET opens. Those of the environment are not used then.
 """
 
 import logging
@@ -27,12 +29,14 @@ import os
 import signal
 import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import suppress
 from pathlib import Path
 
 from app.adapters import AdapterRegistry
 from app.llm.catalog import load_catalog
+from app.llm.keys import KeyStore, keys_secret, models_for, providers_with, publish
+from app.llm.provider import LLMProvider
 from app.plugins.catalog import PluginCatalog
 from app.plugins.jobs import run_plugin_job, uploads_on
 from app.plugins.package import PluginRefused
@@ -45,7 +49,7 @@ from app.scan.exporter import CheckoutExporter
 from app.scan.repositories import RepositoryStore
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
-from app.store.accounts import for_account
+from app.store.accounts import accounts_on, for_account
 from app.store.jobs import Job, PostgresJobQueue
 from app.store.runs import PostgresRunStore
 from app.triage.run import (
@@ -81,10 +85,21 @@ def triage_workers(value: str | None) -> int:
     return workers
 
 
-def triage_job(conninfo: str, job: Job, *, data_dir: Path, workers: int) -> str:
-    """Runs the triage run of a triage job with that many workers and returns its status."""
+def triage_job(
+    conninfo: str,
+    job: Job,
+    *,
+    data_dir: Path,
+    workers: int,
+    providers: Mapping[str, LLMProvider] | None = None,
+) -> str:
+    """Runs the triage run of a triage job with that many workers and returns its status. Without
+    providers, those whose API keys are set in the environment are used."""
     run = load_run(conninfo, str(job.payload["triage_run_id"]))
-    return run_triage(conninfo, run, data_dir=data_dir, job_id=job.id, workers=workers).run.status
+    result = run_triage(
+        conninfo, run, data_dir=data_dir, job_id=job.id, workers=workers, providers=providers
+    )
+    return result.run.status
 
 
 class Worker:
@@ -222,6 +237,7 @@ def main() -> int:
     try:
         models = triage_models(os.environ.get("SIEVE_TRIAGE_MODELS"))
         workers = triage_workers(os.environ.get("SIEVE_TRIAGE_WORKERS"))
+        secret = keys_secret(os.environ.get("SIEVE_KEYS_SECRET")) if accounts_on() else None
     except ValueError as error:
         print(error, file=sys.stderr)
         return 2
@@ -236,7 +252,11 @@ def main() -> int:
     sandbox = DockerSandbox.from_env()
     exporter = CheckoutExporter()
     plugins_dir = Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins"))
-    log.info("triage after each scan: %s, %d at a time", ", ".join(models) or "off", workers)
+    if secret is not None:
+        publish(conninfo, secret)
+        log.info("triage after each scan: with the API keys of its account")
+    else:
+        log.info("triage after each scan: %s, %d at a time", ", ".join(models) or "off", workers)
 
     # Every part of a job gets the database as the job's account sees it.
     def database(job: Job) -> str:
@@ -261,8 +281,20 @@ def main() -> int:
             repositories=RepositoryStore(database(job)).urls,
         )
 
+    def providers(job: Job) -> dict[str, LLMProvider] | None:
+        """Those of the account's API keys, or None for those of the environment."""
+        if secret is None:
+            return None
+        return providers_with(KeyStore(database(job)).open(secret), catalog)
+
     def triage(job: Job) -> str:
-        return triage_job(database(job), job, data_dir=settings.data_dir, workers=workers)
+        return triage_job(
+            database(job),
+            job,
+            data_dir=settings.data_dir,
+            workers=workers,
+            providers=providers(job),
+        )
 
     def draft(job: Job) -> str:
         # The worker writes no export, so the service gets no folder it could write one to.
@@ -272,12 +304,19 @@ def main() -> int:
             job.payload,
             data_dir=settings.data_dir,
             exports_dir=settings.data_dir / "exports",
+            providers=providers(job),
         )
         return f"drafted as {report_id}"
 
     def poc(job: Job) -> str:
         if job.kind == GUIDE:
-            return run_guide_job(database(job), job.id, job.payload, data_dir=settings.data_dir)
+            return run_guide_job(
+                database(job),
+                job.id,
+                job.payload,
+                data_dir=settings.data_dir,
+                providers=providers(job),
+            )
         return run_check_job(database(job), job.id, job.payload, sandbox=sandbox)
 
     def plugin(job: Job) -> str:
@@ -286,8 +325,11 @@ def main() -> int:
         )
 
     def after_scan(job: Job) -> None:
+        chosen = models
+        if secret is not None:
+            chosen = models_for([key.provider for key in KeyStore(database(job)).saved()])
         scan_id = str(job.payload["scan_id"])
-        queued = queue_scan_triage(database(job), scan_id, models)
+        queued = queue_scan_triage(database(job), scan_id, chosen)
         if queued is not None:
             log.info("scan %s: triage run %s queued as job %s", scan_id, *queued)
 

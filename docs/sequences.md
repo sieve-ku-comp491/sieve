@@ -69,7 +69,7 @@ Notes on the steps:
 - Each analyzer runs in its own container with the checkout at `/src` and writes its results to `/out`, at most two at a time. The SpotBugs plug-in first builds the project with Maven in a build container of its own, on a network that reaches only Maven Central, through `maven-proxy`.
 - When an analyzer fails, runs past its time limit or runs out of memory, the worker stops its container, records the reason, and the other analyzers go on. The scan ends `partial` when at least one run succeeded and another failed, and `failed` when every run failed, so the researcher knows which findings are missing (docs/interfaces.md, Run statuses).
 - Every adapter fills in a fingerprint when its tool doesn't provide one, so the same finding in a repeated scan of the same repository can be matched to the first one.
-- The worker queues triage only for a scan with findings that aren't hidden, with the models of `SIEVE_TRIAGE_MODELS`, and not at all when that setting is `off` (docs/architecture.md, Background jobs).
+- The worker queues triage only for a scan with findings that aren't hidden, with the models of `SIEVE_TRIAGE_MODELS` or, with accounts, those of its owner's API keys, and not at all when there are none (docs/architecture.md, Background jobs).
 - The checkout is kept after the scan, because the triage agent's tools and the report drafts read from it.
 
 ## Triage of one finding

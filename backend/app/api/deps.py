@@ -34,7 +34,10 @@ class Settings:
     plugins_dir: Path = Path("/plugins")
     plugin_uploads: bool = True
     accounts: bool = False
-    # The models of a triage run that someone asks for.
+    # Where the web app's Sign out goes. It has none without a login.
+    sign_out_url: str | None = None
+    # The models of a triage run while there are no accounts. With them, those of the person's
+    # own API keys triage.
     models: tuple[str, ...] = ()
 
     @classmethod
@@ -48,6 +51,7 @@ class Settings:
             plugins_dir=Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")),
             plugin_uploads=uploads_on(),
             accounts=accounts_on(),
+            sign_out_url=os.environ.get("SIEVE_SIGN_OUT_URL") or None,
             models=triage_models(os.environ.get("SIEVE_TRIAGE_MODELS")),
         )
 

@@ -214,10 +214,31 @@ def test_nobodys_lists_show_what_someone_else_has(shared, database):
 
 def test_a_request_without_a_person_is_refused(shared):
     nobody = client(shared.settings, None)
-    for path in ("/scans", "/plugins", "/scope", f"/scans/{shared.ids['scan_id']}"):
+    for path in ("/scans", "/account", "/plugins", "/scope", f"/scans/{shared.ids['scan_id']}"):
         answer = nobody.get(path)
         assert (answer.status_code, answer.json()["detail"]) == (401, "sign in first")
     assert nobody.get("/health").status_code == 200
+
+
+def test_a_new_person_gets_an_account_once_and_keeps_it_with_a_new_address(database, shared):
+    name = f"new-{uuid.uuid4().hex[:8]}"
+    for email in ("old@example.test", "new@example.test"):
+        app = client(shared.settings, None)
+        answer = app.get("/account", headers={"X-Forwarded-User": name, "X-Forwarded-Email": email})
+        assert answer.json()["email"] == email
+    sign_in(database, name, None)
+    assert rows(database, "SELECT email FROM accounts WHERE subject = %s", name) == [
+        ("new@example.test",)
+    ]
+
+
+def test_without_accounts_nobody_has_to_sign_in_and_a_made_up_name_changes_nothing(
+    database, tmp_path
+):
+    app = client(Settings(token=TOKEN, database_url=database, data_dir=tmp_path), "mallory")
+    answer = app.get("/account").json()
+    assert (answer["accounts"], answer["email"], answer["providers"]) == (False, None, [])
+    assert rows(database, "SELECT 1 FROM accounts WHERE subject = 'mallory'") == []
 
 
 def test_each_person_turns_analyzers_off_for_themselves(shared):

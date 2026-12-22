@@ -23,6 +23,7 @@ from app.api.models import (
 )
 from app.api.security import json_from_the_ui
 from app.checkout import CheckoutError, CheckoutReader
+from app.llm.keys import KeyStore, models_for
 from app.runner.manifest import ManifestError
 from app.scan import OutOfScope, RefError, ScanService, ScopeError, UrlError
 from app.scan.service import NoQueue, PluginChoiceError
@@ -102,8 +103,8 @@ def get_scan(scan_id: UUID, reader: Reader):
     responses={
         404: {"description": "no such scan"},
         409: {
-            "description": "triage is off, or the scan hasn't ended as completed or partial, has "
-            "no findings, or is being triaged already"
+            "description": "no API key is connected, triage is off, the scan hasn't ended as "
+            "completed or partial, has no findings, or is being triaged already"
         },
     },
 )
@@ -111,14 +112,18 @@ def start_triage(
     scan_id: UUID, reader: Reader, settings: Annotated[Settings, Depends(get_settings)]
 ):
     """Queues a triage run of the scan, as the worker does by itself after a scan: for one that
-    ended while triage was off, or whose last run failed or stopped at its budget. Findings
-    that have a verdict keep it."""
+    ended before its account connected an API key, or whose last run failed or stopped at its
+    budget. Findings that have a verdict keep it."""
     if not reader.scan_exists(str(scan_id)):
         raise HTTPException(404, "no such scan")
-    if not settings.models:
-        raise HTTPException(409, "triage is turned off")
+    models = settings.models
+    if settings.accounts:
+        models = models_for([key.provider for key in KeyStore(settings.database_url).saved()])
+    if not models:
+        missing = "connect an API key first" if settings.accounts else "triage is turned off"
+        raise HTTPException(409, missing)
     try:
-        run_id, job_id = ask_triage(settings.database_url, str(scan_id), settings.models)
+        run_id, job_id = ask_triage(settings.database_url, str(scan_id), models)
     except ValueError as error:
         raise HTTPException(409, str(error)) from None
     return {"triage_run_id": run_id, "job_id": job_id}
