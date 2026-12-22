@@ -1,0 +1,10 @@
+# The manifest of this test plug-in when it is uploaded (test_plugins_docker.py).
+name = "fixture"
+image = "sieve-plugin-fixture:0.0.1"
+languages = ["*"]
+adapter = "sarif"
+timeout_seconds = 60
+
+[versions]
+tool = "0.0.1"
+rules = "none"
