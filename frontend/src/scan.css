@@ -219,6 +219,13 @@
   color: var(--t3);
 }
 
+/* The question whether to remove it has a row of its own, under the name. */
+.s-asks {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  padding: 0 var(--pad) var(--sp-4) calc(var(--pad) + var(--s-well) + var(--sp-4));
+}
+
 @media (max-width: 719px) {
   .s-plugins li {
     grid-template-columns: minmax(0, 1fr);

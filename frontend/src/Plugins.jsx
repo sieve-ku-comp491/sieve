@@ -130,7 +130,7 @@ function Analyzer({ tool, change, reading }) {
         </span>
       </label>
       {tool.uploaded && (
-        <div className="s-ends">
+        <div className={asking ? 's-ends s-asks' : 's-ends'}>
           {asking ? (
             <>
               Remove it? Earlier scans keep its findings.
