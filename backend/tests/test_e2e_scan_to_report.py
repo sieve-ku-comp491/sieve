@@ -99,12 +99,12 @@ class Sieve:
                 catalog=self.catalog,
             )
 
-        def after_scan(scan_id):
-            queue_scan_triage(self.database, scan_id, self.models)
+        def after_scan(job):
+            queue_scan_triage(self.database, job.payload["scan_id"], self.models)
 
         return Worker(
             PostgresJobQueue(self.database),
-            ScanEnded(),
+            lambda job: ScanEnded(),
             None,
             triage,
             after_scan=after_scan,

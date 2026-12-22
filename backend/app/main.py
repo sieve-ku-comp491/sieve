@@ -18,6 +18,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="Sieve", version=VERSION)
     app.state.settings = settings
+    # The accounts of the people seen since the start, so that not every request looks one up.
+    app.state.known_accounts = {}
     app.add_exception_handler(RequestValidationError, validation_failed)
 
     @app.get("/health", response_model=Health, tags=["health"])

@@ -127,7 +127,7 @@ class Sieve:
         )
         self.worker = Worker(
             PostgresJobQueue(database),
-            scans,
+            lambda job: scans,
             runner,
             plugin=partial(
                 run_plugin_job,

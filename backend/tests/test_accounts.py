@@ -1,13 +1,22 @@
 """Two people, one Sieve: each sees and changes only what is theirs (docs/database.md, Accounts)."""
 
+import re
 import uuid
+from dataclasses import replace
 from types import SimpleNamespace
 
 import psycopg
 import pytest
+from fastapi.testclient import TestClient
 
+from app.api.deps import Settings
+from app.main import create_app
 from app.store.__main__ import main as store_command
-from app.store.accounts import LOCAL, for_account, sign_in
+from app.store.accounts import LOCAL, adopt, for_account, sign_in
+from tests.test_api_reviews import UI, decide
+from tests.test_e2e_scan_to_report import TOKEN, Sieve, triaged
+from tests.test_plugins_package import PLUGINS
+from tests.test_reports_postgres import reply
 
 REPO = "https://github.com/example/repo"
 # Tables that belong to no account: the accounts, what the API seals keys with, and the list of
@@ -97,6 +106,129 @@ def test_an_account_cant_change_the_tables_or_the_accounts(people):
 def test_the_id_of_an_account_is_checked_before_it_gets_into_an_address(database):
     with pytest.raises(ValueError):
         for_account(database, "x -c role=postgres")
+
+
+# The API ---------------------------------------------------------------------------------
+
+
+def client(settings: Settings, name: str | None) -> TestClient:
+    who = {} if name is None else {"X-Forwarded-User": name, "X-Forwarded-Email": f"{name}@x.test"}
+    return TestClient(
+        create_app(settings),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {TOKEN}"} | who,
+    )
+
+
+@pytest.fixture
+def shared(database, tmp_path) -> SimpleNamespace:
+    """Ada has a scan that was triaged, reviewed, reported and exported, from before there were
+    accounts. Ben has nothing."""
+    sieve = Sieve(database, tmp_path)
+    triaged(sieve)
+    finding = sieve.single("debug-enabled")
+    assert decide(sieve.client, finding, "approve").status_code == 201
+    assert sieve.post("/reports", {"finding_id": finding}).status_code == 202
+    sieve.work(reply())
+    report = sieve.report_of(finding)["report"]["id"]
+    assert sieve.post(f"/reports/{report}/approve", {"approver": "Ada", "version": 1}).is_success
+    assert sieve.post(f"/reports/{report}/export", {"exported_by": "Ada"}).is_success
+
+    ada, ben = f"ada-{uuid.uuid4().hex[:8]}", f"ben-{uuid.uuid4().hex[:8]}"
+    moved = adopt(database, ada, f"{ada}@x.test")
+    assert moved["scans"] >= 1 and moved["findings"] >= 9 and moved["report_exports"] >= 1
+    settings = Settings(
+        token=TOKEN,
+        database_url=database,
+        data_dir=sieve.data,
+        exports_dir=sieve.exports,
+        accounts=True,
+    )
+    return SimpleNamespace(
+        ada=client(settings, ada),
+        ben=client(settings, ben),
+        settings=settings,
+        ids={"scan_id": sieve.scan_id, "finding_id": finding, "report_id": report},
+        exports=sieve.exports,
+    )
+
+
+CVSS = "CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N"
+SEEN = {"verdict_id": None, "finding_edit_id": None}
+POC = {"requests": [{"method": "GET", "path": "/"}], "success": {"status": 200}}
+# What a request to each endpoint with someone else's ID says.
+BODIES = {
+    "POST /findings/{finding_id}/edits": {"editor": "Ben", "verdict": "unsure"} | SEEN,
+    "POST /findings/{finding_id}/reviews": {"decision": "reject", "reviewer": "Ben"} | SEEN,
+    "PATCH /reports/{report_id}": {"editor": "Ben", "version": 1, "title": "Mine"},
+    "POST /reports/{report_id}/approve": {"approver": "Ben", "version": 1},
+    "POST /reports/{report_id}/export": {"exported_by": "Ben", "format": "hackerone"},
+    "POST /reports/{report_id}/redraft": {},
+    "POST /reports/{report_id}/poc": {},
+    "PATCH /reports/{report_id}/poc": {"editor": "Ben", "version": 1, "steps": ["x"], "poc": POC},
+    "POST /reports/{report_id}/poc/approve": {"approver": "Ben", "version": 1},
+    "POST /reports/{report_id}/poc/check": {},
+    "POST /scans/{scan_id}/triage": {},
+}
+QUERIES = {"/scans/{scan_id}/code": {"file": "app.py", "start": 1, "end": 2}}
+
+
+def with_ids(shared) -> list[tuple[str, str, str]]:
+    """Every endpoint whose path names a scan, finding or report, with Ada's IDs filled in."""
+    found = [
+        (method.upper(), route, route.format(**shared.ids, format="markdown"))
+        for route, methods in shared.ada.app.openapi()["paths"].items()
+        if re.search(r"\{(scan|finding|report)_id\}", route)
+        for method in methods
+    ]
+    assert len(found) >= 18
+    return found
+
+
+def test_what_one_person_has_is_not_found_by_another(shared):
+    for method, route, path in with_ids(shared):
+        body = None if method == "GET" else BODIES[f"{method} {route}"]
+        answer = shared.ben.request(
+            method, path, params=QUERIES.get(route), json=body, headers={} if body is None else UI
+        )
+        assert answer.status_code == 404, f"{method} {route}: {answer.status_code} {answer.text}"
+        assert answer.json()["detail"].startswith("no such"), (route, answer.text)
+
+
+def test_its_owner_still_has_all_of_it(shared):
+    for method, route, path in with_ids(shared):
+        if method == "GET" and "code" not in route:
+            answer = shared.ada.get(path)
+            assert answer.status_code == 200, f"{route}: {answer.text}"
+    scan = shared.ada.get(f"/scans/{shared.ids['scan_id']}").json()
+    assert scan["triage_run"]["status"] == "finished" and scan["state_counts"]["reported"] >= 1
+
+
+def test_nobodys_lists_show_what_someone_else_has(shared, database):
+    assert shared.ids["scan_id"] in {scan["id"] for scan in shared.ada.get("/scans").json()}
+    assert shared.ben.get("/scans").json() == []
+    assert shared.ben.get("/plugins/uploads").json() == []
+    draft = shared.ben.post("/reports", json={"finding_id": shared.ids["finding_id"]}, headers=UI)
+    assert draft.status_code == 404
+
+
+def test_a_request_without_a_person_is_refused(shared):
+    nobody = client(shared.settings, None)
+    for path in ("/scans", "/plugins", "/scope", f"/scans/{shared.ids['scan_id']}"):
+        answer = nobody.get(path)
+        assert (answer.status_code, answer.json()["detail"]) == (401, "sign in first")
+    assert nobody.get("/health").status_code == 200
+
+
+def test_each_person_turns_analyzers_off_for_themselves(shared):
+    settings = replace(shared.settings, plugins_dir=PLUGINS)
+    ada, ben = client(settings, "ada-off"), client(settings, "ben-on")
+    assert ada.patch("/plugins/semgrep", json={"enabled": False}, headers=UI).is_success
+    off = {
+        person: [plugin["name"] for plugin in app.get("/plugins").json() if not plugin["enabled"]]
+        for person, app in (("ada", ada), ("ben", ben))
+    }
+    assert off == {"ada": ["semgrep"], "ben": []}
 
 
 # Before there were accounts ---------------------------------------------------------------
