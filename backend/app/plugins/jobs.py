@@ -7,7 +7,7 @@ import os
 from app.plugins.catalog import PluginCatalog
 from app.plugins.package import PluginRefused, build_context, check, read_zip
 from app.plugins.source import fetch, parse_url
-from app.plugins.store import REMOVE, PluginStore, Upload
+from app.plugins.store import REMOVE, Upload, image_name
 from app.runner.engine import BuildResult, ImageEngine
 from app.scan.exporter import CheckoutExporter
 from app.store.jobs import Job
@@ -35,7 +35,7 @@ def run_plugin_job(
     store = catalog.store
     upload = store.upload(str(job.payload["upload_id"]))
     if job.kind == REMOVE:
-        return _remove(upload, store, engine)
+        return _remove(upload, engine)
     log = ""
     try:
         # The upload can have waited since before Sieve was restarted with the setting.
@@ -49,7 +49,8 @@ def run_plugin_job(
         store.describe(upload.id, manifest)
         if any(other.manifest.name == manifest.name for other in store.added()):
             raise PluginRefused(already_there(manifest.name))
-        result = engine.build_image(build_context(files), manifest.image, BUILD_MINUTES * 60)
+        image = image_name(upload.id, manifest)
+        result = engine.build_image(build_context(files), image, BUILD_MINUTES * 60)
         log = result.log
         if result.image_id is None:
             raise PluginRefused(_build_problem(result))
@@ -59,14 +60,10 @@ def run_plugin_job(
     return f"done, {manifest.name} is added"
 
 
-def _remove(upload: Upload, store: PluginStore, engine: ImageEngine) -> str:
-    """Removes the image of a plug-in that was removed. It stays when the same plug-in was added
-    again before this job ran."""
-    image = upload.manifest.image
-    if any(other.manifest.image == image for other in store.added()):
-        return f"done, {image} is in use again"
-    removed = engine.remove_image(image, upload.image_id)
-    return f"done, {image} is removed" if removed else f"done, {image} was already gone"
+def _remove(upload: Upload, engine: ImageEngine) -> str:
+    """Removes the image of a plug-in that was removed."""
+    removed = engine.remove_image(upload.image, upload.image_id)
+    return f"done, {upload.image} {'is removed' if removed else 'was already gone'}"
 
 
 def already_there(name: str) -> str:

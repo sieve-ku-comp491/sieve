@@ -28,11 +28,12 @@ def client():
         client.ping()
     except Exception:
         pytest.skip("Docker is not running")
+    before = set(images(client))
     yield client
-    try:
-        client.images.remove(IMAGE, force=True)
-    except docker.errors.ImageNotFound:
-        pass
+    # An upload's image has the upload's ID in its name, so also what a failed test left is found.
+    for image in set(images(client)) - before:
+        if image == IMAGE or image.startswith("sieve-upload-"):
+            client.images.remove(image, force=True)
 
 
 def images(client) -> list[str]:
@@ -54,13 +55,13 @@ def test_an_uploaded_plugin_is_built_runs_with_the_runners_limits_and_is_removed
     sieve.work()
     upload = sieve.latest()
     assert upload["status"] == "added", upload
-    assert IMAGE in images(client)
+    assert sieve.image() in images(client)
 
     scan = sieve.scan(["fixture"])
     (run,) = scan["runs"]
     folder = sieve.data / "runs" / run["id"]
     assert run["status"] == "succeeded", (folder / "log").read_text(encoding="utf-8")
-    assert run["image_digest"] == client.images.get(IMAGE).id
+    assert run["image_digest"] == client.images.get(sieve.image()).id
     probe = (folder / "out" / "probe.txt").read_text(encoding="utf-8")
     for line in ("uid=10001 gid=10001", "src=read-only", "root=read-only", "routes=0"):
         assert line in probe
@@ -74,7 +75,7 @@ def test_an_uploaded_plugin_is_built_runs_with_the_runners_limits_and_is_removed
 
     sieve.api.post("/plugins/fixture/remove", json={})
     sieve.work()
-    assert IMAGE not in images(client)
+    assert sieve.image() not in images(client)
     assert sieve.api.get(f"/scans/{scan['id']}").json()["finding_count"] == 1
 
 

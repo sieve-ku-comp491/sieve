@@ -1,6 +1,6 @@
 """Every plug-in Sieve has: those in the plugins folder and the uploaded ones."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from app.plugins.store import PluginStore, Upload
@@ -35,7 +35,8 @@ class PluginCatalog:
         for upload in self.store.added() if self.store else []:
             # A plug-in that came with an update of Sieve later wins over an uploaded one.
             name = upload.manifest.name
-            found.setdefault(name, Plugin(upload.manifest, name not in off, upload))
+            manifest = replace(upload.manifest, image=upload.image)
+            found.setdefault(name, Plugin(manifest, name not in off, upload))
         return [found[name] for name in sorted(found)]
 
     def enabled(self) -> PluginRegistry:

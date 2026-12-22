@@ -241,7 +241,7 @@ An upload is refused with the reason, and nothing is built, when:
 - the zip file has a path outside its folder, a link or special file, the same path twice, a file compressed with something other than deflate, more than 1,000 files, or more than 5 MB, or 20 MB unpacked
 - `plugin.toml` or `Dockerfile` isn't at the top of the zip file or of its only folder
 - the manifest breaks the contract above, `adapter` isn't `sarif`, or it has a build step
-- `image` isn't `sieve-plugin-<name>:<version>`, or the name belongs to a plug-in in `plugins/`. The build gives the image this name, and with any other an upload could take the place of an image such as `postgres:17`.
+- `image` isn't `sieve-plugin-<name>:<version>`, or the name belongs to a plug-in in `plugins/`. A scan's record names the image, so its name has to say which plug-in and version it is. Docker itself gets the image under the name `sieve-upload-<ID of the upload>:<version>`, so no upload can take the place of another image, and the same plug-in can be in several accounts.
 - a `FROM`, a `COPY --from` or a `RUN --mount` with `from=` in the Dockerfile names an image without a version or digest, or through a variable
 - the Dockerfile has a parser directive (`# syntax=`, `# escape=` or `# check=`) at its top, a here-document (`<<`), a control character other than a tab or a line end, or text that isn't UTF-8. Each can have Docker read a line in another way than the check and the person who read the file. `# syntax=` even has Docker fetch and run another parser.
 - an uploaded plug-in of the same name is there already
