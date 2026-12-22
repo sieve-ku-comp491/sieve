@@ -84,43 +84,92 @@ class CheckoutExporter:
         """Writes the files of the commit that ref names to dest, which must not exist yet, and
         returns the full commit hash. Raises ExportError when the clone fails or the commit is
         not reachable from a branch or tag of the repository."""
-        commit_sha, requested = split_ref(ref)
-        ref = commit_sha or requested or DEFAULT_REF
         work = dest.parent / (dest.name + ".git-work")
         _remove(work)
         work.mkdir(parents=True)
         try:
-            refs = work / "refs.git"
-            self._git(
-                work,
-                "clone", "--quiet", "--bare", "--filter=tree:0", "--no-recurse-submodules",
-                "--", entry.url, str(refs),
-                failure=f"cloning {entry.url} failed",
-            )  # fmt: skip
-            sha = self._resolve(work, refs, ref, entry.url)
-
-            content = work / "content.git"
-            self._git(work, "init", "--quiet", "--bare", str(content), failure="git init failed")
-            (content / "info").mkdir(exist_ok=True)
-            (content / "info" / "attributes").write_text(EXPORT_ATTRIBUTES, encoding="utf-8")
-            self._git(
-                work,
-                "-C", str(content), "fetch", "--quiet", "--depth=1", "--no-tags",
-                "--no-recurse-submodules", "--", entry.url, sha,
-                failure=f"fetching commit {sha} from {entry.url} failed",
-            )  # fmt: skip
+            sha, content = self._fetch(work, entry.url, ref)
             archive = work / "commit.tar"
-            with archive.open("wb") as out:
-                self._git(
-                    work,
-                    "-C", str(content), "archive", "--format=tar", sha,
-                    failure=f"git archive of {sha} failed",
-                    stdout=out,
-                )  # fmt: skip
+            self._archive(work, content, "tar", sha, archive, f"git archive of {sha} failed")
             extract(archive, dest)
         finally:
             _remove(work)
         return sha
+
+    def zip_folder(
+        self, url: str, ref: str, folder: str, work: Path, max_files: int
+    ) -> tuple[str, Path]:
+        """Writes one folder of the commit that ref names to a zip file, for a plug-in that is
+        added from a repository (app.plugins.source). Returns the full commit hash and the file,
+        which is in work, an empty folder. An empty folder name is the whole repository. Raises
+        ExportError as export() does, and for a folder the commit doesn't have or with more than
+        max_files files.
+
+        The repository can be of any size, so the commit is fetched without its files, and then
+        only the files of the folder are."""
+        sha, content = self._fetch(work, url, ref, "--filter=blob:none")
+        tree = f"{sha}:{folder}"
+        listed = self._git(
+            work,
+            "-C", str(content), "ls-tree", "-r", "--format=%(objecttype) %(objectname)", tree,
+            failure=f"commit {sha} of {url} has no folder {folder}",
+        )  # fmt: skip
+        files = [line.split()[1] for line in listed.splitlines() if line.startswith("blob ")]
+        if len(files) > max_files:
+            raise ExportError(f"the folder has more than {max_files} files")
+        if files:
+            self._git(
+                work,
+                "-C", str(content), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+                "--no-recurse-submodules", "--filter=blob:none", "--stdin", "origin",
+                failure=f"fetching the folder {folder} from {url} failed",
+                stdin="\n".join(sorted(set(files))),
+            )  # fmt: skip
+        archive = work / "folder.zip"
+        self._archive(work, content, "zip", tree, archive, f"git archive of {tree} failed")
+        return sha, archive
+
+    def _fetch(self, work: Path, url: str, ref: str, *options: str) -> tuple[str, Path]:
+        """The full hash of the commit that ref names, and a repository in work that holds it,
+        fetched with these options of git fetch."""
+        commit_sha, requested = split_ref(ref)
+        ref = commit_sha or requested or DEFAULT_REF
+        refs = work / "refs.git"
+        self._git(
+            work,
+            "clone", "--quiet", "--bare", "--filter=tree:0", "--no-recurse-submodules",
+            "--", url, str(refs),
+            failure=f"cloning {url} failed",
+        )  # fmt: skip
+        sha = self._resolve(work, refs, ref, url)
+
+        content = work / "content.git"
+        self._git(work, "init", "--quiet", "--bare", str(content), failure="git init failed")
+        (content / "info").mkdir(exist_ok=True)
+        (content / "info" / "attributes").write_text(EXPORT_ATTRIBUTES, encoding="utf-8")
+        # With a filter, Git fetches only from a remote that is known to send the rest later.
+        for name, value in (("url", url), ("promisor", "true")):
+            self._git(
+                work, "-C", str(content), "config", f"remote.origin.{name}", value,
+                failure="git config failed",
+            )  # fmt: skip
+        self._git(
+            work,
+            "-C", str(content), "fetch", "--quiet", "--depth=1", "--no-tags",
+            "--no-recurse-submodules", *options, "--", "origin", sha,
+            failure=f"fetching commit {sha} from {url} failed",
+        )  # fmt: skip
+        return sha, content
+
+    def _archive(
+        self, work: Path, content: Path, kind: str, tree: str, archive: Path, failure: str
+    ) -> None:
+        with archive.open("wb") as out:
+            self._git(
+                work,
+                "-C", str(content), "archive", f"--format={kind}", tree,
+                failure=failure, stdout=out,
+            )  # fmt: skip
 
     def _resolve(self, work: Path, refs: Path, ref: str, url: str) -> str:
         """The full hash of ref, if it is reachable from a branch or tag of the clone. The error
@@ -148,7 +197,13 @@ class CheckoutExporter:
         return sha
 
     def _git(
-        self, work: Path, *args: str, failure: str, stdout=None, git_output: bool = True
+        self,
+        work: Path,
+        *args: str,
+        failure: str,
+        stdout=None,
+        stdin: str = "",
+        git_output: bool = True,
     ) -> str:
         home = work / "home"
         home.mkdir(exist_ok=True)
@@ -166,7 +221,7 @@ class CheckoutExporter:
             completed = subprocess.run(
                 ["git", *GIT_OPTIONS, *args],
                 env=env,
-                stdin=subprocess.DEVNULL,
+                input=stdin.encode(),
                 stdout=stdout if stdout is not None else subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=self.timeout_seconds,
