@@ -420,6 +420,17 @@ def test_no_scan_runs_a_plugin_that_is_turned_off(sieve, name):
     assert len(sieve.scan()["runs"]) == 2
 
 
+def test_without_any_plugin_turned_on_no_scan_starts_or_ends_as_completed(sieve):
+    """A completed scan without findings would look like clean code."""
+    waiting = sieve.api.post("/scans", json={"repo_url": PYGOAT}).json()
+    sieve.api.patch("/plugins/semgrep", json={"enabled": False})
+    refused = sieve.api.post("/scans", json={"repo_url": PYGOAT})
+    assert (refused.status_code, refused.json()["detail"]) == (422, "no plug-in is turned on")
+    sieve.work()
+    scan = sieve.api.get(f"/scans/{waiting['scan_id']}").json()
+    assert (scan["status"], scan["error"]) == ("failed", "no plug-in is turned on")
+
+
 def test_a_removed_plugin_is_gone_and_earlier_scans_keep_its_runs_and_findings(sieve):
     sieve.add_zip()
     sieve.work()

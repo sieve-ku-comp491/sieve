@@ -46,7 +46,8 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
         415: {"description": "the body is not application/json"},
         422: {
             "description": "the URL or the commit breaks the rules of requirement F2, or the "
-            "list of plug-ins is empty or names one that doesn't exist or is turned off"
+            "list of plug-ins is empty or names one that doesn't exist or is turned off, or "
+            "every plug-in is turned off"
         },
         500: {"description": "the scope file or a plug-in manifest can't be loaded"},
     },

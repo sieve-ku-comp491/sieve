@@ -44,7 +44,8 @@ class NoQueue(RuntimeError):
 
 
 class PluginChoiceError(ValueError):
-    """A scan whose list of plug-ins is empty, or names one that doesn't exist or is turned off."""
+    """A scan whose list of plug-ins is empty, or names one that doesn't exist or is turned off,
+    or any scan while every plug-in is turned off."""
 
 
 @dataclass(frozen=True)
@@ -235,16 +236,19 @@ class ScanService:
 
 def _chosen(plugins: Sequence[str] | None, registry: PluginRegistry) -> list[str] | None:
     """The plug-ins a scan asks for, each once, or None when it asks for none in particular."""
+    on = [plugin.name for plugin in registry.all()]
+    if not on:
+        # The scan would end as completed without findings, like one of clean code.
+        raise PluginChoiceError("no plug-in is turned on")
     if plugins is None:
         return None
     chosen = list(dict.fromkeys(plugins))
     if not chosen:
         raise PluginChoiceError("choose at least one plug-in, or leave plugins out")
-    on = [plugin.name for plugin in registry.all()]
     missing = [name for name in chosen if name not in on]
     if missing:
         raise PluginChoiceError(
             f"not a plug-in that is turned on: {', '.join(map(repr, missing))}. "
-            f"Turned on are {', '.join(on) or 'none'}."
+            f"Turned on are {', '.join(on)}."
         )
     return chosen

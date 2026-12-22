@@ -41,7 +41,11 @@ def serve(tmp_path):
             f'[[repository]]\nurl = "{PYGOAT}"\nreason = "OWASP PyGoat"\n', encoding="utf-8"
         )
         settings = Settings(
-            token=TOKEN, database_url=database_url, data_dir=tmp_path, scope_file=scope_file
+            token=TOKEN,
+            database_url=database_url,
+            data_dir=tmp_path,
+            scope_file=scope_file,
+            plugins_dir=Path(__file__).resolve().parents[2] / "plugins",
         )
         port = free_port()
         config = uvicorn.Config(
