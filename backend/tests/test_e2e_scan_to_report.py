@@ -212,6 +212,16 @@ def test_a_scan_goes_on_its_own_from_triage_to_an_exported_report(sieve):
     assert "Severity: Critical (CVSS 4.0 score 9.3)" in written
     assert sieve.client.get(f"/findings/{target}").json()["state"] == "reported"
 
+    # Someone on another machine can't reach the exports folder, so the page offers the file.
+    file = sieve.client.get(f"/reports/{report['id']}/exports/markdown")
+    assert (file.status_code, file.text) == (200, written)
+    name = f'filename="sieve-report-{report["id"][:8]}.md"'
+    assert file.headers["content-disposition"] == f"attachment; {name}"
+    assert sieve.client.get(f"/reports/{report['id']}/exports/hackerone").status_code == 404
+    (sieve.exports / f"{report['id']}.md").unlink()
+    gone = sieve.client.get(f"/reports/{report['id']}/exports/markdown")
+    assert (gone.status_code, gone.json()["detail"]) == (404, "the exported file is gone")
+
 
 def test_no_file_is_written_without_an_approval_that_still_holds(sieve):
     """F5, test 1, after a real triage run: exporting the report of an unreviewed finding, of a

@@ -7,10 +7,12 @@ a JSON body and refuses other web pages (json_from_the_ui).
 """
 
 from dataclasses import asdict
+from pathlib import PurePath
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.responses import FileResponse
 
 from app.api.deps import Settings, get_settings
 from app.api.models import (
@@ -233,3 +235,21 @@ def export_report(report_id: UUID, body: ExportIn, reports: Service):
         raise _refusal(error) from error
     done = next(done for done in stored.exports if done.format == body.format)
     return {"report_id": report_id, "format": body.format, "path": done.path, "markdown": content}
+
+
+@router.get("/reports/{report_id}/exports/{format}", response_class=FileResponse, responses=REFUSED)
+def download_report(report_id: UUID, format: str, reports: Service):
+    """The file that an export wrote, to save it: whoever uses Sieve from another machine can't
+    reach the exports folder."""
+    try:
+        stored = reports.store.get_report(str(report_id))
+    except LookupError as error:
+        raise _refusal(error) from error
+    done = next((done for done in stored.exports if done.format == format), None)
+    if done is None:
+        raise HTTPException(404, "the report wasn't exported in this format")
+    path = reports.service.exports_dir / PurePath(done.path).name
+    if not path.is_file():
+        raise HTTPException(404, "the exported file is gone")
+    name = f"sieve-report-{str(report_id)[:8]}{path.suffix}"
+    return FileResponse(path, media_type="application/octet-stream", filename=name)

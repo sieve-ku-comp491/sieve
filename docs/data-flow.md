@@ -163,7 +163,7 @@ Prompts carry no repository name or URL and no CVE IDs or CVE descriptions, so t
 
 - The findings store: findings, duplicate groups, verdicts, reviews, reports and the LLM call log. The database is only on the Compose project's internal network and has no published port.
 - The scope file and review decisions.
-- Exported reports. They are written to the `./exports` folder, and the researcher submits them by hand. Sieve has no code that submits to a real bug bounty platform. The stretch submission client (S4) is built and tested only against the mock server, which runs on the machine.
+- Exported reports. They are written to the `./exports` folder, from which the web app offers them for download, and the researcher submits them by hand. Sieve has no code that submits to a real bug bounty platform. The stretch submission client (S4) is built and tested only against the mock server, which runs on the machine.
 - API keys and tokens, as content. The LLM API keys and the HackerOne token are read from environment variables that come from an `.env` file that Git ignores, and only the worker container gets them. They leave the machine only as the authentication header of requests to their own service, as the table above shows. They are never written into a prompt, the database, a log or a report, and Gitleaks checks every pull request for keys committed by mistake (N4).
 
 ## Guarantees and where they are enforced

@@ -70,12 +70,14 @@ function lines(location) {
     : `lines ${location.start_line} to ${location.end_line}`
 }
 
-// Where each file of an exported report went, and who sent it.
+// Each file of an exported report, to save it, and who exported it.
 function ExportedTo({ report }) {
   return report.exports.map((done) => (
     <Fragment key={done.format}>
-      The {FORMATS[done.format] ?? done.format} file was written to <code>{done.path}</code> by{' '}
-      {done.exported_by}, {when(done.exported_at)}.{' '}
+      <a href={`/api/reports/${report.id}/exports/${done.format}`} download>
+        Download the {FORMATS[done.format] ?? done.format} file
+      </a>
+      , exported by {done.exported_by}, {when(done.exported_at)}.{' '}
     </Fragment>
   ))
 }
@@ -881,8 +883,8 @@ export default function ReportPreview({ findingId, reviewer, onScan }) {
                 {!exportable
                   ? 'The report service checks all of this again when it exports, so no client can skip it.'
                   : final
-                    ? `Exporting writes one more file, in the ${FORMATS[format]} format, to ./exports.`
-                    : `Exporting writes one ${FORMATS[format]} file to ./exports and marks the ${
+                    ? `Exporting makes one more file to download, in the ${FORMATS[format]} format.`
+                    : `Exporting makes one ${FORMATS[format]} file to download and marks the ${
                         covered.approved === 1
                           ? 'approved finding'
                           : `${covered.approved} approved findings`

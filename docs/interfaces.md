@@ -565,6 +565,7 @@ The report endpoints (backend/app/api/reports.py) call the report service. A dra
 | `POST /reports/{id}/redraft` with `{}` | queues a new draft |
 | `POST /reports/{id}/approve` with `approver` and `version` | approves that version, which has to be the latest |
 | `POST /reports/{id}/export` with `exported_by` and an optional `format` | writes the file of that format to `./exports` and returns its text. `format` is `markdown` (the default), `hackerone` or `bugcrowd`, and a report is exported once per format. |
+| `GET /reports/{id}/exports/{format}` | the file that an export wrote, to save it. 404 when the report wasn't exported in that format. |
 
 An unknown finding or report is 404. A missing approval, a format the report was exported in already and a `version` that is no longer the latest are 409, and a text that is not a complete report or a `format` that doesn't exist is 422, each with the reason in `detail`. Asking again while a draft is queued or running returns that job. A draft that fails, for example at the budget, ends its job as `failed` with the reason in `error`, and the approval of the finding stays. The endpoints that change data need a JSON body from the review web app's origin, like reviews and edits (docs/finding-states.md).
 
