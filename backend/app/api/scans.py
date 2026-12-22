@@ -18,6 +18,7 @@ from app.api.models import (
     StartScan,
     State,
     ToolSeverity,
+    TriageStarted,
     Verdict,
 )
 from app.api.security import json_from_the_ui
@@ -26,6 +27,7 @@ from app.runner.manifest import ManifestError
 from app.scan import OutOfScope, RefError, ScanService, ScopeError, UrlError
 from app.scan.service import NoQueue, PluginChoiceError
 from app.store.queries import FindingFilter, FindingsReader
+from app.triage.run import ask_triage
 
 router = APIRouter(prefix="/scans", tags=["scans"])
 
@@ -90,6 +92,36 @@ def get_scan(scan_id: UUID, reader: Reader):
     if scan is None:
         raise HTTPException(404, "no such scan")
     return scan
+
+
+@router.post(
+    "/{scan_id}/triage",
+    status_code=202,
+    response_model=TriageStarted,
+    dependencies=[Depends(json_from_the_ui)],
+    responses={
+        404: {"description": "no such scan"},
+        409: {
+            "description": "triage is off, or the scan hasn't ended as completed or partial, has "
+            "no findings, or is being triaged already"
+        },
+    },
+)
+def start_triage(
+    scan_id: UUID, reader: Reader, settings: Annotated[Settings, Depends(get_settings)]
+):
+    """Queues a triage run of the scan, as the worker does by itself after a scan: for one that
+    ended while triage was off, or whose last run failed or stopped at its budget. Findings
+    that have a verdict keep it."""
+    if not reader.scan_exists(str(scan_id)):
+        raise HTTPException(404, "no such scan")
+    if not settings.models:
+        raise HTTPException(409, "triage is turned off")
+    try:
+        run_id, job_id = ask_triage(settings.database_url, str(scan_id), settings.models)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    return {"triage_run_id": run_id, "job_id": job_id}
 
 
 @router.get("/{scan_id}/findings", response_model=FindingPage)

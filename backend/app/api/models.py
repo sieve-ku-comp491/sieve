@@ -129,6 +129,11 @@ class ScopeRepository(BaseModel):
     reason: str = Field(description="why Sieve may scan it, as the scope file gives it")
 
 
+class TriageStarted(BaseModel):
+    triage_run_id: UUID
+    job_id: UUID
+
+
 class PluginInfo(BaseModel):
     name: str = Field(
         description="the plug-in's name, which POST /scans takes in plugins", examples=["semgrep"]

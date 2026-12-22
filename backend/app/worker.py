@@ -48,10 +48,11 @@ from app.store.runs import PostgresRunStore
 from app.triage.run import (
     DEFAULT_WORKERS,
     MAX_WORKERS,
+    NothingToTriage,
+    ask_triage,
     load_run,
-    queue_triage,
     run_triage,
-    scan_budget,
+    triage_models,
 )
 
 log = logging.getLogger("app.worker")
@@ -61,25 +62,6 @@ POLL_SECONDS = 2.0
 
 # The scan statuses that triage takes (app.dedup.store.GROUPABLE).
 TRIAGED = ("completed", "partial")
-# The order the pilot chose: the first model checks every item, and the second decides the
-# items the first leaves unsure (docs/evaluation.md, "The two models").
-DEFAULT_TRIAGE_MODELS = ("deepseek-flash", "gpt-6-luna")
-
-
-def triage_models(value: str | None) -> tuple[str, ...]:
-    """The models of SIEVE_TRIAGE_MODELS: one, or two separated by a comma. An empty or unset
-    value gives the default ones, and off gives none, so no triage is queued."""
-    if value is None or not value.strip():
-        return DEFAULT_TRIAGE_MODELS
-    if value.strip().lower() == "off":
-        return ()
-    models = tuple(model.strip() for model in value.split(","))
-    if not 1 <= len(models) <= 2 or not all(models) or len(set(models)) != len(models):
-        raise ValueError(
-            f"SIEVE_TRIAGE_MODELS is one model or two different ones separated by a comma, "
-            f"not {value!r}"
-        )
-    return models
 
 
 def triage_workers(value: str | None) -> int:
@@ -216,17 +198,16 @@ def stop_on_sigterm() -> None:
 def queue_scan_triage(
     conninfo: str, scan_id: str, models: tuple[str, ...]
 ) -> tuple[str, str] | None:
-    """Queues the triage run of a scan that ended, with BUDGET_PER_FINDING for each finding
-    that isn't hidden, and returns the run's and the job's IDs. A scan with no such finding has
-    nothing to triage, and nothing is queued without models; both return None."""
+    """Queues the triage run of a scan that ended, as ask_triage() does, and returns the run's and
+    the job's IDs. A scan without findings has nothing to triage, and nothing is queued without
+    models; both return None."""
     if not models:
         return None
-    budget = scan_budget(conninfo, scan_id)
-    if budget <= 0:
-        log.info("scan %s: no findings to triage", scan_id)
+    try:
+        return ask_triage(conninfo, scan_id, models)
+    except NothingToTriage as nothing:
+        log.info("%s", nothing)
         return None
-    run, job_id = queue_triage(conninfo, scan_id, budget, models)
-    return run.id, job_id
 
 
 def main() -> int:

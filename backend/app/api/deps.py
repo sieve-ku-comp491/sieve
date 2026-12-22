@@ -13,6 +13,7 @@ from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import PostgresJobQueue
 from app.store.queries import FindingsReader
+from app.triage.run import triage_models
 
 
 @dataclass(frozen=True)
@@ -24,6 +25,8 @@ class Settings:
     exports_dir: Path = Path("/exports")
     plugins_dir: Path = Path("/plugins")
     plugin_uploads: bool = True
+    # The models of a triage run that someone asks for.
+    models: tuple[str, ...] = ()
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -35,6 +38,7 @@ class Settings:
             exports_dir=Path(os.environ.get("SIEVE_EXPORTS_DIR", "/exports")),
             plugins_dir=Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")),
             plugin_uploads=uploads_on(),
+            models=triage_models(os.environ.get("SIEVE_TRIAGE_MODELS")),
         )
 
 

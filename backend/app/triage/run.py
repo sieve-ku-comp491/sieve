@@ -99,6 +99,8 @@ WHERE t.scan_id = %(scan_id)s AND t.status = 'running' AND t.id <> %(run_id)s
     )
 """
 
+RUNNING = "SELECT 1 FROM triage_runs WHERE scan_id = %(scan_id)s AND status = 'running' LIMIT 1"
+
 RUN_COST = "(SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)"
 
 SELECT_RUN = """
@@ -142,8 +144,33 @@ RETURNING cost_usd
 """
 
 
+# The order the pilot chose: the first model checks every item, and the second decides the
+# items the first leaves unsure (docs/evaluation.md, "The two models").
+DEFAULT_TRIAGE_MODELS = ("deepseek-flash", "gpt-6-luna")
+
+
+def triage_models(value: str | None) -> tuple[str, ...]:
+    """The models of SIEVE_TRIAGE_MODELS: one, or two separated by a comma. An empty or unset
+    value gives the default ones, and off gives none, so no triage is queued."""
+    if value is None or not value.strip():
+        return DEFAULT_TRIAGE_MODELS
+    if value.strip().lower() == "off":
+        return ()
+    models = tuple(model.strip() for model in value.split(","))
+    if not 1 <= len(models) <= 2 or not all(models) or len(set(models)) != len(models):
+        raise ValueError(
+            f"SIEVE_TRIAGE_MODELS is one model or two different ones separated by a comma, "
+            f"not {value!r}"
+        )
+    return models
+
+
 class ScanBusy(ValueError):
     """Another triage run of the scan is running."""
+
+
+class NothingToTriage(ValueError):
+    """The scan has no finding that a triage run could decide."""
 
 
 @dataclass(frozen=True)
@@ -178,7 +205,11 @@ class TriageResult:
 def scan_budget(conninfo: str, scan_id: str) -> Decimal:
     """BUDGET_PER_FINDING for each finding of the scan that isn't hidden."""
     with psycopg.connect(conninfo) as conn:
-        count = conn.execute(COUNT_FINDINGS, {"scan_id": scan_id}).fetchone()[0]
+        return _budget(conn, scan_id)
+
+
+def _budget(conn: psycopg.Connection, scan_id: str) -> Decimal:
+    count = conn.execute(COUNT_FINDINGS, {"scan_id": scan_id}).fetchone()[0]
     return BUDGET_PER_FINDING * count
 
 
@@ -240,6 +271,24 @@ def queue_triage(
         run = insert_run(conn, scan_id, budget_usd, models)
         job = conn.execute(INSERT_JOB, ("triage", Jsonb({"triage_run_id": run.id}))).fetchone()
     return run, str(job[0])
+
+
+def ask_triage(conninfo: str, scan_id: str, models: Sequence[str]) -> tuple[str, str]:
+    """Queues a triage run of the scan with scan_budget(), and returns the run's and the job's
+    IDs. A second request while a run waits or runs raises ScanBusy, and a scan without a finding
+    to triage NothingToTriage. The other errors are those of insert_run()."""
+    with psycopg.connect(conninfo) as conn:
+        # Held until the transaction ends, so two requests at once queue one run.
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"ask_triage:{scan_id}",))
+        check_scan(conn, scan_id)
+        if conn.execute(RUNNING, {"scan_id": scan_id}).fetchone() is not None:
+            raise ScanBusy(f"scan {scan_id} is being triaged already")
+        budget = _budget(conn, scan_id)
+        if budget <= 0:
+            raise NothingToTriage(f"scan {scan_id} has no findings to triage")
+        run = insert_run(conn, scan_id, budget, models)
+        job = conn.execute(INSERT_JOB, ("triage", Jsonb({"triage_run_id": run.id}))).fetchone()
+    return run.id, str(job[0])
 
 
 def triage_scan(

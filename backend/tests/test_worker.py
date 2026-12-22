@@ -13,13 +13,11 @@ import pytest
 import app.worker as worker_module
 from app.store import PostgresRunStore, load_sarif
 from app.store.jobs import PostgresJobQueue
-from app.triage.run import load_run, queue_triage
+from app.triage.run import DEFAULT_TRIAGE_MODELS, load_run, queue_triage, triage_models
 from app.worker import (
-    DEFAULT_TRIAGE_MODELS,
     Worker,
     queue_scan_triage,
     triage_job,
-    triage_models,
     triage_workers,
 )
 

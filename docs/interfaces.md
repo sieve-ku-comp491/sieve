@@ -537,6 +537,7 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | `POST /plugins/{name}/remove` with `{}` | `api/plugins.py` | removes an uploaded plug-in. 409 for one in the plugins directory, which can only be turned off. |
 | `POST /scans` | `api/scans.py` | starts a scan: `repo_url`, an optional `commit` and an optional list of `plugins`. Answers 202 with `scan_id`, `job_id`, the normalized `repo_url` and `status` `queued`. 403 for a repository that isn't in the scope file, 422 for a URL, commit or plug-in list that breaks the rules, 500 for a scope file or manifest that can't be loaded, and 503 without a database. Nothing is stored when it refuses. |
 | `GET /scans` | `api/scans.py` | the scans, newest first, with `limit` and `offset` |
+| `POST /scans/{id}/triage` with `{}` | `api/scans.py` | queues a triage run, as the worker does by itself after a scan: for a scan that ended while triage was off, or whose last run failed or stopped at its budget. Findings with a verdict keep it. 409 without a finding to triage, with triage turned off, or while a run is going. |
 | `GET /scans/{id}` | `api/scans.py` | one scan with its plug-in runs, its latest triage run in `triage_run`, its findings per state in `state_counts` and its hidden findings in `hidden_count` |
 | `GET /scans/{id}/findings` | `api/scans.py` | the review queue: the scan's findings, highest severity first, filtered by `status`, `tool`, `severity`, `verdict`, `tool_severity`, `q` and `include_hidden` |
 | `GET /scans/{id}/code` | `api/scans.py` | lines `start` to `end` of one file of the scan's checkout (below) |
@@ -546,7 +547,7 @@ The back end's endpoints, as `backend/app/main.py` includes them. Their fields a
 | `GET /findings/{id}/report` and the `/reports` endpoints | `api/reports.py` | the report of an approved finding (below) |
 | the `/reports/{id}/poc` endpoints | `api/poc.py` | the PoC guide of a report and its sandbox check (below, stretch goal S1) |
 
-There is no triage endpoint. The worker queues a scan's triage run itself when the scan ends as `completed` or `partial` with findings that aren't hidden (Triage API, Entry point), and the clients follow the run in `triage_run` of `GET /scans/{id}`: its models, budget, cost, status, error and `grouped_at`. `python -m app.triage` starts a run from the command line.
+The worker queues a scan's triage run itself when the scan ends as `completed` or `partial` with findings that aren't hidden (Triage API, Entry point), and the clients follow the run in `triage_run` of `GET /scans/{id}`: its models, budget, cost, status, error and `grouped_at`. `POST /scans/{id}/triage` is for a scan that this left without verdicts, and `python -m app.triage` starts a run from the command line.
 
 ## Review screen API
 

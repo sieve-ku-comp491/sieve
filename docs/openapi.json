@@ -174,6 +174,56 @@
         }
       }
     },
+    "/scans/{scan_id}/triage": {
+      "post": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Start Triage",
+        "description": "Queues a triage run of the scan, as the worker does by itself after a scan: for one that\nended while triage was off, or whose last run failed or stopped at its budget. Findings\nthat have a verdict keep it.",
+        "operationId": "start_triage_scans__scan_id__triage_post",
+        "parameters": [
+          {
+            "name": "scan_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Scan Id"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TriageStarted"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such scan"
+          },
+          "409": {
+            "description": "triage is off, or the scan hasn't ended as completed or partial, has no findings, or is being triaged already"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/scans/{scan_id}/findings": {
       "get": {
         "tags": [
@@ -4961,6 +5011,26 @@
           "finished_at"
         ],
         "title": "TriageRun"
+      },
+      "TriageStarted": {
+        "properties": {
+          "triage_run_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Triage Run Id"
+          },
+          "job_id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Job Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "triage_run_id",
+          "job_id"
+        ],
+        "title": "TriageStarted"
       },
       "ValidationError": {
         "properties": {
