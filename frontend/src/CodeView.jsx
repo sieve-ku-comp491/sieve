@@ -512,8 +512,8 @@ export default function CodeView({
 
   // A link to lines never hides them: when they are open it scrolls to them.
   useImperativeHandle(ref, () => ({
-    jump: (start, end = start) => {
-      const entry = { kind: 'link', file, start, end }
+    jump: (start, end = start, path = file) => {
+      const entry = { kind: 'link', file: path, start, end }
       if (wells[entryKey(entry)]?.code) {
         reopenSection('outside')
         window.requestAnimationFrame(() => scrollToWell(entryKey(entry)))

@@ -235,7 +235,7 @@ function Detail({ f, reviewer, reload, onSaved }) {
     setProblem(null)
   }
 
-  const jump = (from, to) => code.current?.jump(from, to)
+  const jump = (from, to, path) => code.current?.jump(from, to, path)
 
   // The message about the name goes away once there is one.
   const shownProblem = problem?.noName && reviewer ? null : problem
@@ -255,15 +255,17 @@ function Detail({ f, reviewer, reload, onSaved }) {
   })
 
   const verdict = edit?.verdict ?? f.verdict?.verdict
-  const { name } = fileParts(file)
   const position = index >= 0 && (
     <span className="mono d-pos">
       {index + 1} of {ids.length}
       <span className="vh"> on this page</span>
     </span>
   )
-  const injected = (f.verdict?.injection_lines ?? []).find((entry) => sameFile(entry, file))
+  // The model also reads other files, so the lines can be in one of those only.
+  const injections = f.verdict?.injection_lines ?? []
+  const injected = injections.find((entry) => sameFile(entry, file)) ?? injections[0]
   const injectedLine = injected ? (injected.start_line ?? injected.line) : null
+  const injectedFile = injected?.file ?? file
   const cited = (f.verdict?.cited_lines ?? []).find((entry) => sameFile(entry, file))
 
   function say() {
@@ -354,14 +356,19 @@ function Detail({ f, reviewer, reload, onSaved }) {
           title="Possible instruction to the model"
           action={
             injectedLine != null && (
-              <button type="button" className="loc-b" onClick={() => jump(injectedLine)}>
-                {name}:{injectedLine}
+              <button
+                type="button"
+                className="loc-b"
+                onClick={() => jump(injectedLine, injected.end_line, injectedFile)}
+              >
+                {fileParts(injectedFile).name}:{injectedLine}
               </button>
             )
           }
         >
-          A comment or string in this code reads like an instruction to an AI. Read the code
-          before you trust the verdict.
+          {injectedFile === file
+            ? 'A comment or string in this code reads like an instruction to an AI. Read the code before you trust the verdict.'
+            : `A comment or string in ${shortPath(injectedFile)}, which the model read for this finding, reads like an instruction to an AI. Read it before you trust the verdict.`}
         </Banner>
       )}
       {f.carried_review && !f.hidden && (
