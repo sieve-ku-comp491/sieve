@@ -22,9 +22,12 @@ class Settings:
     scope_file: Path = Path(DEFAULT_SCOPE_FILE)
     exports_dir: Path = Path("/exports")
     plugins_dir: Path = Path("/plugins")
+    plugin_uploads: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
+        # Any value but on turns uploads off, so a word such as false or no doesn't leave them on.
+        uploads = os.environ.get("SIEVE_PLUGIN_UPLOADS", "").strip().lower()
         return cls(
             token=os.environ.get("SIEVE_API_TOKEN"),
             database_url=os.environ.get("DATABASE_URL"),
@@ -32,6 +35,7 @@ class Settings:
             scope_file=Path(os.environ.get("SIEVE_SCOPE_FILE", DEFAULT_SCOPE_FILE)),
             exports_dir=Path(os.environ.get("SIEVE_EXPORTS_DIR", "/exports")),
             plugins_dir=Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")),
+            plugin_uploads=uploads in ("", "on"),
         )
 
 

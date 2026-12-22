@@ -35,13 +35,15 @@ def copy_manifests(tmp_path: Path, *names: str) -> Path:
 def test_lists_each_plugin_with_its_analyzer_version_and_languages(tmp_path):
     response = get_plugins(copy_manifests(tmp_path, "semgrep", "gitleaks"))
     assert response.status_code == 200
+    in_the_folder = {"enabled": True, "uploaded": False, "url": None}
     assert response.json() == [
-        {"name": "gitleaks", "tool_version": "8.30.1", "languages": ["*"]},
+        {"name": "gitleaks", "tool_version": "8.30.1", "languages": ["*"]} | in_the_folder,
         {
             "name": "semgrep",
             "tool_version": "1.183.0",
             "languages": ["python", "java", "javascript", "typescript"],
-        },
+        }
+        | in_the_folder,
     ]
 
 

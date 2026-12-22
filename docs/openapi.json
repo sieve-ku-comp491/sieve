@@ -62,7 +62,7 @@
             "description": "the body is not application/json"
           },
           "422": {
-            "description": "the URL or the commit breaks the rules of requirement F2, or the list of plug-ins is empty or names a plug-in that doesn't exist"
+            "description": "the URL or the commit breaks the rules of requirement F2, or the list of plug-ins is empty or names one that doesn't exist or is turned off"
           },
           "500": {
             "description": "the scope file or a plug-in manifest can't be loaded"
@@ -514,10 +514,10 @@
     "/plugins": {
       "get": {
         "tags": [
-          "scans"
+          "plugins"
         ],
         "summary": "List Plugins",
-        "description": "The analyzer plug-ins in the plugins directory, by name, each with the version of its\nanalyzer and the languages it reads. POST /scans takes their names in plugins.",
+        "description": "The analyzer plug-ins by name, those in the plugins folder and the uploaded ones, each with\nthe version of its analyzer and the languages it reads. Read again on every request. POST\n/scans takes the names of those that are turned on in plugins.",
         "operationId": "list_plugins_plugins_get",
         "responses": {
           "200": {
@@ -535,7 +535,226 @@
             }
           },
           "500": {
-            "description": "a plug-in manifest can't be loaded"
+            "description": "a manifest in the plugins folder can't be loaded"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Add From Url",
+        "description": "Adds the plug-in in a folder on GitHub or GitLab. The worker fetches the folder, checks it\nand builds its image: follow it in GET /plugins/uploads, whose error says why a plug-in was\nrefused.",
+        "operationId": "add_from_url_plugins_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPlugin"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginUpload"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SIEVE_PLUGIN_UPLOADS is off, or the request comes from a web page other than the review web app"
+          },
+          "422": {
+            "description": "the URL isn't the page of a folder at a commit on GitHub or GitLab"
+          }
+        }
+      }
+    },
+    "/plugins/zip": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Add From Zip",
+        "description": "Adds the plug-in in a zip file, which is checked at once. The worker then builds its image:\nfollow it in GET /plugins/uploads.",
+        "operationId": "add_from_zip_plugins_zip_post",
+        "requestBody": {
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginUpload"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "SIEVE_PLUGIN_UPLOADS is off, or the request comes from a web page other than the review web app"
+          },
+          "409": {
+            "description": "a plug-in of this name was uploaded already"
+          },
+          "413": {
+            "description": "the zip file is too large"
+          },
+          "415": {
+            "description": "the body is not application/zip"
+          },
+          "422": {
+            "description": "the plug-in breaks a rule, which detail names"
+          }
+        }
+      }
+    },
+    "/plugins/uploads": {
+      "get": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "List Uploads",
+        "description": "The latest 20 plug-ins added through Sieve, newest first, also those that were refused or\nremoved.",
+        "operationId": "list_uploads_plugins_uploads_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/PluginUpload"
+                  },
+                  "type": "array",
+                  "title": "Response List Uploads Plugins Uploads Get"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/{name}": {
+      "patch": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Turn Plugin",
+        "description": "Turns a plug-in off or on again. No scan runs one that is turned off, also none that is\nwaiting, and earlier scans keep its runs and findings.",
+        "operationId": "turn_plugin_plugins__name__patch",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePlugin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginInfo"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such plug-in"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plugins/{name}/remove": {
+      "post": {
+        "tags": [
+          "plugins"
+        ],
+        "summary": "Remove Plugin",
+        "description": "Removes an uploaded plug-in at once, and queues the removal of its image. Earlier scans\nkeep its runs and findings.",
+        "operationId": "remove_plugin_plugins__name__remove_post",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Name"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {
+                    "type": "string"
+                  },
+                  "title": "Response Remove Plugin Plugins  Name  Remove Post"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "no such plug-in"
+          },
+          "409": {
+            "description": "it is in the plugins folder, so it can only be turned off"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -1265,6 +1484,24 @@
   },
   "components": {
     "schemas": {
+      "AddPlugin": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Url",
+            "description": "the page of the plug-in's folder at a commit, on github.com or gitlab.com",
+            "examples": [
+              "https://github.com/owner/repository/tree/2aa4cc1/plugins/njsscan"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "AddPlugin"
+      },
       "AnalyzerRun": {
         "properties": {
           "id": {
@@ -1394,6 +1631,19 @@
           "finished_at"
         ],
         "title": "AnalyzerRun"
+      },
+      "ChangePlugin": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "ChangePlugin"
       },
       "Code": {
         "properties": {
@@ -2971,15 +3221,139 @@
             "type": "array",
             "title": "Languages",
             "description": "the languages it reads, or * for every file"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "false when it is turned off, so no scan runs it"
+          },
+          "uploaded": {
+            "type": "boolean",
+            "title": "Uploaded",
+            "description": "whether it was added through Sieve, so it can be removed. The others are in the plugins folder."
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "the page of the folder it was added from, at its commit on GitHub or GitLab. Null for a zip file and for a plug-in in the plugins folder."
           }
         },
         "type": "object",
         "required": [
           "name",
           "tool_version",
-          "languages"
+          "languages",
+          "enabled",
+          "uploaded",
+          "url"
         ],
         "title": "PluginInfo"
+      },
+      "PluginUpload": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Url",
+            "description": "the page of its folder at a commit on GitHub or GitLab, or null for a zip file"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "its name, once its manifest has passed the checks"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "running",
+              "failed",
+              "added",
+              "removed"
+            ],
+            "title": "Status",
+            "description": "running while the worker fetches the folder, checks it and builds the image"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "why it was refused or its image can't be built"
+          },
+          "log": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Log",
+            "description": "the end of the image build's output"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "name",
+          "status",
+          "error",
+          "log",
+          "created_at",
+          "finished_at"
+        ],
+        "title": "PluginUpload",
+        "description": "A plug-in that is being added, was added, or was refused."
       },
       "PocApprovalIn": {
         "properties": {
