@@ -9,7 +9,7 @@ from app.api.deps import Settings, get_catalog, get_settings
 from app.api.models import AddPlugin, ChangePlugin, PluginInfo, PluginUpload
 from app.api.security import json_from_the_ui, zip_from_the_ui
 from app.plugins.catalog import Plugin, PluginCatalog
-from app.plugins.jobs import already_there
+from app.plugins.jobs import UPLOADS_OFF, already_there
 from app.plugins.package import MAX_ZIP_BYTES, MB, PluginRefused, check, read_zip
 from app.plugins.source import parse_url
 from app.plugins.store import PluginStore
@@ -23,7 +23,7 @@ LATEST_UPLOADS = 20
 
 def uploads_allowed(settings: Annotated[Settings, Depends(get_settings)]) -> None:
     if not settings.plugin_uploads:
-        raise HTTPException(403, "adding plug-ins is turned off with SIEVE_PLUGIN_UPLOADS")
+        raise HTTPException(403, UPLOADS_OFF)
 
 
 def get_store(catalog: Catalog) -> PluginStore:

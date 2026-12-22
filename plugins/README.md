@@ -61,7 +61,7 @@ The worker reads these from its environment. The defaults fit the Compose setup 
 | `SIEVE_PLUGINS_DIR` | `/plugins` | the folder with one subfolder and `plugin.toml` per plug-in. Compose mounts this folder there. |
 | `SIEVE_SCOPE_FILE` | `/etc/sieve/scope.toml` | the scope file (README.md, "Scope file"), read by the API and the worker |
 
-The API reads `SIEVE_PLUGIN_UPLOADS`. Any value but `on` or an empty one refuses to add plug-ins.
+The API and the worker read `SIEVE_PLUGIN_UPLOADS`. Any value but `on` or an empty one refuses to add plug-ins, also those that are still waiting.
 
 ## Tests
 

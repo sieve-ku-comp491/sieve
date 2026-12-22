@@ -2,6 +2,8 @@
 (docs/architecture.md), so the API records a plugin_add or plugin_remove job and the worker runs
 it."""
 
+import os
+
 from app.plugins.catalog import PluginCatalog
 from app.plugins.package import PluginRefused, build_context, check, read_zip
 from app.plugins.source import fetch, parse_url
@@ -11,10 +13,22 @@ from app.scan.exporter import CheckoutExporter
 from app.store.jobs import Job
 
 BUILD_MINUTES = 20
+UPLOADS_OFF = "adding plug-ins is turned off with SIEVE_PLUGIN_UPLOADS"
+
+
+def uploads_on() -> bool:
+    """Any value of the setting but on turns uploads off, so a word such as false or no doesn't
+    leave them on."""
+    return os.environ.get("SIEVE_PLUGIN_UPLOADS", "").strip().lower() in ("", "on")
 
 
 def run_plugin_job(
-    job: Job, *, catalog: PluginCatalog, engine: ImageEngine, exporter: CheckoutExporter
+    job: Job,
+    *,
+    catalog: PluginCatalog,
+    engine: ImageEngine,
+    exporter: CheckoutExporter,
+    uploads: bool,
 ) -> str:
     """Runs a plugin_add or plugin_remove job and says how it ended. PluginRefused says why a
     plug-in wasn't added."""
@@ -24,6 +38,9 @@ def run_plugin_job(
         return _remove(upload, store, engine)
     log = ""
     try:
+        # The upload can have waited since before Sieve was restarted with the setting.
+        if not uploads:
+            raise PluginRefused(UPLOADS_OFF)
         data = upload.archive
         if upload.url is not None:
             data = fetch(parse_url(upload.url), exporter)

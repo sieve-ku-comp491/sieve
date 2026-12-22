@@ -33,7 +33,7 @@ from pathlib import Path
 from app.adapters import AdapterRegistry
 from app.llm.catalog import load_catalog
 from app.plugins.catalog import PluginCatalog
-from app.plugins.jobs import run_plugin_job
+from app.plugins.jobs import run_plugin_job, uploads_on
 from app.plugins.package import PluginRefused
 from app.plugins.store import ADD, REMOVE, PluginStore
 from app.poc.jobs import GUIDE, run_check_job, run_guide_job
@@ -299,7 +299,11 @@ def main() -> int:
             draft=draft,
             poc=poc,
             plugin=partial(
-                run_plugin_job, catalog=plugins, engine=engine, exporter=CheckoutExporter()
+                run_plugin_job,
+                catalog=plugins,
+                engine=engine,
+                exporter=CheckoutExporter(),
+                uploads=uploads_on(),
             ),
             sandbox=sandbox,
         ).forever()

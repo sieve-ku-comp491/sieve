@@ -42,6 +42,7 @@ services:
     environment:
       SIEVE_SCOPE_FILE: /etc/sieve/scope.toml
       SIEVE_PLUGINS_DIR: /plugins
+      SIEVE_PLUGIN_UPLOADS: ${SIEVE_PLUGIN_UPLOADS:-}
     volumes:
       - sieve-data:/data
       - ./scope:/etc/sieve:ro

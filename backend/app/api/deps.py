@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 
 from app.plugins.catalog import PluginCatalog
+from app.plugins.jobs import uploads_on
 from app.plugins.store import PluginStore
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
@@ -26,8 +27,6 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        # Any value but on turns uploads off, so a word such as false or no doesn't leave them on.
-        uploads = os.environ.get("SIEVE_PLUGIN_UPLOADS", "").strip().lower()
         return cls(
             token=os.environ.get("SIEVE_API_TOKEN"),
             database_url=os.environ.get("DATABASE_URL"),
@@ -35,7 +34,7 @@ class Settings:
             scope_file=Path(os.environ.get("SIEVE_SCOPE_FILE", DEFAULT_SCOPE_FILE)),
             exports_dir=Path(os.environ.get("SIEVE_EXPORTS_DIR", "/exports")),
             plugins_dir=Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")),
-            plugin_uploads=uploads in ("", "on"),
+            plugin_uploads=uploads_on(),
         )
 
 

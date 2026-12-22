@@ -130,7 +130,11 @@ class Sieve:
             scans,
             runner,
             plugin=partial(
-                run_plugin_job, catalog=catalog, engine=self.engine, exporter=self.github
+                run_plugin_job,
+                catalog=catalog,
+                engine=self.engine,
+                exporter=self.github,
+                uploads=api.plugin_uploads,
             ),
         )
 
@@ -217,8 +221,10 @@ def test_a_plugin_from_a_zip_file_is_built_and_runs_in_the_next_scan(sieve):
     assert findings["total"] == 9
 
 
-def test_the_worker_as_it_starts_runs_the_job(sieve, tmp_path, monkeypatch):
-    """main() puts the worker together itself, from the settings in the environment."""
+@pytest.fixture
+def run_main(sieve, tmp_path, monkeypatch):
+    """main() of the worker for one job. It puts the worker together itself, from the settings in
+    the environment."""
     settings = {
         "DATABASE_URL": sieve.database,
         "SIEVE_PLUGINS_DIR": str(tmp_path / "plugins"),
@@ -230,14 +236,18 @@ def test_the_worker_as_it_starts_runs_the_job(sieve, tmp_path, monkeypatch):
         monkeypatch.setenv(name, value)
     monkeypatch.setattr(worker_module.DockerEngine, "from_env", lambda: sieve.engine)
     monkeypatch.setattr(worker_module.DockerSandbox, "from_env", lambda: None)
+    monkeypatch.setattr(worker_module, "CheckoutExporter", lambda: sieve.github)
     monkeypatch.setattr(worker_module, "stop_on_sigterm", lambda: None)
     monkeypatch.setattr(Worker, "forever", Worker.run_next)
+    return main
 
+
+def test_the_worker_as_it_starts_runs_the_job(sieve, run_main):
     sieve.add_zip()
-    assert main() == 0
+    assert run_main() == 0
     assert (sieve.latest()["status"], sieve.latest()["error"]) == ("added", None)
     sieve.api.post("/plugins/fixture/remove", json={})
-    assert main() == 0
+    assert run_main() == 0
     assert IMAGE not in sieve.engine.images
 
 
@@ -384,6 +394,18 @@ def test_only_the_review_web_app_adds_plugins_and_only_while_that_is_on(sieve, d
             "adding plug-ins is turned off with SIEVE_PLUGIN_UPLOADS",
         )
     assert sieve.stored() == 0
+
+
+@pytest.mark.parametrize("add", ["add_zip", "add_url"])
+def test_an_upload_that_waits_isnt_built_once_uploads_are_off(sieve, run_main, monkeypatch, add):
+    getattr(sieve, add)()
+    monkeypatch.setenv("SIEVE_PLUGIN_UPLOADS", "off")
+    assert run_main() == 0
+    assert (sieve.latest()["status"], sieve.latest()["error"]) == (
+        "failed",
+        "adding plug-ins is turned off with SIEVE_PLUGIN_UPLOADS",
+    )
+    assert (sieve.github.asked, sieve.engine.contexts) == ([], {})
 
 
 @pytest.mark.parametrize(
