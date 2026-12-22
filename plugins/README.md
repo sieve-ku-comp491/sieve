@@ -36,7 +36,7 @@ The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copie
 - `image` is `sieve-plugin-<name>:<version>`, and `name` isn't one of the plug-ins here.
 - There is no `[build]` step.
 - Every `FROM`, `COPY --from` and `RUN --mount` with `from=` in the Dockerfile writes out an image with its version or digest.
-- The Dockerfile has no parser directive at its top, such as `# syntax=`, and no here-document (`<<`). Both change how Docker reads the lines after them.
+- The Dockerfile has no parser directive at its top, such as `# syntax=`, no here-document (`<<`) and no control characters. They change how Docker reads the lines after them.
 
 An upload that breaks a rule is refused with the reason. Otherwise the worker builds the image, for at most 20 minutes, and the next scan can run the plug-in. The page also turns every plug-in off and on, those in this folder too, and removes an uploaded one with its image. No scan runs a plug-in that is off or removed, and earlier scans keep its runs and findings.
 

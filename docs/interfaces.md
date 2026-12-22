@@ -243,7 +243,7 @@ An upload is refused with the reason, and nothing is built, when:
 - the manifest breaks the contract above, `adapter` isn't `sarif`, or it has a build step
 - `image` isn't `sieve-plugin-<name>:<version>`, or the name belongs to a plug-in in `plugins/`. The build gives the image this name, and with any other an upload could take the place of an image such as `postgres:17`.
 - a `FROM`, a `COPY --from` or a `RUN --mount` with `from=` in the Dockerfile names an image without a version or digest, or through a variable
-- the Dockerfile has a parser directive (`# syntax=`, `# escape=` or `# check=`) at its top, a here-document (`<<`) or text that isn't UTF-8. Each can have Docker read a line in another way than the check and the person who read the file. `# syntax=` even has Docker fetch and run another parser.
+- the Dockerfile has a parser directive (`# syntax=`, `# escape=` or `# check=`) at its top, a here-document (`<<`), a control character other than a tab or a line end, or text that isn't UTF-8. Each can have Docker read a line in another way than the check and the person who read the file. `# syntax=` even has Docker fetch and run another parser.
 - an uploaded plug-in of the same name is there already
 
 The plug-in can run as soon as its image is built, because the API and the worker read the plug-ins again for every request and every scan. It runs like the others: the scan container's flags, the statuses and the limits above are the same. The adapter `sarif` reads its results, so no uploaded code runs in the API or the worker. Each run records its adapter, which also says how the code around a finding is masked, and `sarif` masks nothing.
@@ -252,7 +252,7 @@ The plug-in can run as soon as its image is built, because the API and the worke
 
 Who may add one: whoever has the API token, the same person who can start scans and approve findings. The page and the API listen only on 127.0.0.1, and a request from another web page is refused like every other one that changes data. `SIEVE_PLUGIN_UPLOADS=off` refuses every upload, also one that was still waiting when Sieve was restarted with it, for a Sieve that others can reach.
 
-The trade-off: `docker build` runs the Dockerfile's `RUN` steps as root in containers with internet access, because installing a tool needs it, and without the runner's limits. On Docker Desktop, such a container also reaches the ports published on the host. We tested this with Engine 29.5 under Colima: a `RUN` step read a page published on 127.0.0.1. The web app adds the API token to every request it forwards, so a malicious Dockerfile could use Sieve's API through it. That is the same trust as in running `docker build` on the folder by hand, so the page says to add a plug-in only when you trust its Dockerfile.
+The trade-off: `docker build` runs the Dockerfile's `RUN` steps as root in containers with internet access, because installing a tool needs it, and without the runner's limits. On Docker Desktop, such a container also reaches the ports published on the host. We tested this with Engine 29.5 under Colima: a `RUN` step read a page published on 127.0.0.1. The web app adds the API token to every request it forwards, so a malicious Dockerfile could use Sieve's API through it. A base image can also bring `ONBUILD` instructions of its own, which Docker runs in our build and the check can't see. That is the same trust as in running `docker build` on the folder by hand, so the page says to add a plug-in only when you trust its Dockerfile.
 
 ### Example: the Semgrep plug-in
 

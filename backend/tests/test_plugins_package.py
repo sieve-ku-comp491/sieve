@@ -270,6 +270,14 @@ def test_a_here_document_is_refused(name):
     assert reason.startswith(f"{name.split()[-1]} <<: put the lines of the here-document in a file")
 
 
+@pytest.mark.parametrize("control", ["\x00", "\x0b", "\x1c", "\x1f", "\x7f", "\x85"])
+def test_a_control_character_is_refused(control):
+    """Python takes 0x1c for a blank line, which goes on with the RUN. For Docker it ends it, so
+    the second FROM is a line of its own."""
+    reason = unpinned_image(f"FROM a:1\nRUN echo \\\n{control}\nFROM node\n")
+    assert reason.startswith(f"it has the control character U+{ord(control):04X}")
+
+
 def test_a_dockerfile_that_isnt_utf8_is_refused():
     """Docker takes the byte 0x85 for a space, so what follows it here is a flag."""
     dockerfile = b"FROM a:1\nRUN \x85--mount=from=node,target=/b ls\n"

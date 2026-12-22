@@ -9,6 +9,9 @@ from itertools import takewhile
 
 from app.runner.manifest import ManifestError, check_image
 
+# Every control character but tab and the line ends. Nobody sees them in the file, and Docker
+# doesn't take the same ones for spaces as Python does.
+CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 COMMENT = re.compile(r"\s*(?:#|//)")
 # A parser directive, which is one of the comments at the top of the file. `# syntax=` has Docker
 # fetch and run another parser, and `# escape=` changes the character that continues a line.
@@ -26,6 +29,10 @@ IMAGE = re.compile(r"[\w./:@-]+")
 def unpinned_image(dockerfile: str) -> str | None:
     """Why the Dockerfile is refused, or None when every image it takes has a version or digest. An
     earlier stage of the file and scratch are no images."""
+    if control := CONTROL.search(dockerfile):
+        return (
+            f"it has the control character U+{ord(control[0]):04X}, which nobody sees in the file"
+        )
     lines = [line.rstrip("\r") for line in dockerfile.removeprefix("\ufeff").split("\n")]
     for line in takewhile(COMMENT.match, lines):
         if DIRECTIVE.match(line):
@@ -46,7 +53,7 @@ def unpinned_image(dockerfile: str) -> str | None:
             flags = re.sub(r"[\"'\\]", "", text) if text.startswith("--") else ""
             images = SOURCE[name].findall(flags) if name in SOURCE else []
         for image in images:
-            # Docker knows only the stages above the line. COPY can also name one by its number.
+            # Docker takes only a stage above the line. COPY can also name one by its number.
             if image.lower() in stages | {"scratch"} or (name == "COPY" and image.isdigit()):
                 continue
             where = {"FROM": "FROM", "COPY": "COPY --from", "RUN": "RUN --mount from"}[name]
