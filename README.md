@@ -62,7 +62,7 @@ The back end is at http://localhost:8000. Before it starts, it creates or update
 
     curl -H "Authorization: Bearer <your SIEVE_API_TOKEN>" http://localhost:8000/health
 
-It should answer `{"status":"ok"}`. Without the token, or with a `Host` other than `localhost` or `127.0.0.1`, the API refuses the request (docs/architecture.md). The web app at http://localhost:8080 adds the token itself. The API specification is in docs/openapi.json. The database lives in a Docker volume named `db-data`, so it survives restarts. To stop everything, press Ctrl+C, or run `docker compose down` from another terminal. To delete the database too, run `docker compose down -v`.
+It should answer `{"status":"ok"}`. Without the token, or with a `Host` other than `localhost` or `127.0.0.1`, the API refuses the request (docs/architecture.md). The web app at http://localhost:8080 adds the token itself. The API specification is in docs/openapi.json. The database lives in a Docker volume named `db-data`, so it survives restarts. To stop everything, press Ctrl+C, or run `docker compose down` from another terminal. To delete the database too, run `docker compose down -v`. docs/deployment.md says how the team runs Sieve on AWS.
 
 Reports exported through the API are written to `./exports` in the repo root, which Git ignores.
 
