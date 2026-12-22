@@ -157,8 +157,9 @@ def report_on(database, repo_url: str) -> str:
             (repo_url, "b" * 40),
         ).fetchone()[0]
         run_id = conn.execute(
-            """INSERT INTO analyzer_runs (scan_id, plugin, image, tool_version, rules_version)
-               VALUES (%s, 'semgrep', 'img:1', '1', 'r') RETURNING id""",
+            """INSERT INTO analyzer_runs
+                   (scan_id, plugin, adapter, image, tool_version, rules_version)
+               VALUES (%s, 'semgrep', 'semgrep', 'img:1', '1', 'r') RETURNING id""",
             (scan_id,),
         ).fetchone()[0]
         finding_id = conn.execute(

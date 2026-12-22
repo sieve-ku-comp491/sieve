@@ -49,6 +49,12 @@ class Finding:
     tool_fingerprint: str | None = None
     language: str = "other"
     finding_id: str | None = None
+    adapter: str = ""
+    """The adapter that made it, which also masks its lines: the one named like its tool, or
+    sarif for a tool of an uploaded plug-in."""
+
+    def __post_init__(self) -> None:
+        self.adapter = self.adapter or self.tool
 
 
 @dataclass

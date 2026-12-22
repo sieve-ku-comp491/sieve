@@ -151,7 +151,7 @@ def get_code(
     a longer range stops after 200, and an end past the file stops at its last line, so
     end_line tells where the lines stop. Every finding of the scan in the file is masked as in
     the code window, so a secret Gitleaks found reads REDACTED. A path outside the checkout,
-    a file that can't be read, and a file with a finding of a tool whose adapter is unknown
+    a file that can't be read, and a file with a finding whose adapter doesn't exist any more
     are not found."""
     if end < start:
         raise HTTPException(422, "end is before start")

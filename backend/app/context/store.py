@@ -13,16 +13,20 @@ SCAN = "SELECT commit_sha, status FROM scans WHERE id = %(scan_id)s"
 
 # Every finding of the scan, hidden ones too, for the lines their adapters mask.
 FLAGGED = """
-SELECT tool, file, start_line, end_line FROM findings WHERE scan_id = %(scan_id)s
+SELECT r.adapter, f.file, f.start_line, f.end_line
+FROM findings f JOIN analyzer_runs r ON r.id = f.run_id
+WHERE f.scan_id = %(scan_id)s
 """
 
 FINDINGS = """
-SELECT id::text, scan_id::text, run_id::text, group_id::text, tool, tool_version, rule_id,
-    rule_description, rule_help_uri, cwe, message, tool_severity, tool_score, tool_confidence,
-    file, start_line, end_line, start_column, end_column, snippet, fingerprint,
-    fingerprint_ambiguous, context_hash, suppressed, tool_fingerprint, language, raw
-FROM findings WHERE scan_id = %(scan_id)s AND NOT hidden
-ORDER BY file, start_line, end_line, tool, rule_id, id
+SELECT f.id::text, f.scan_id::text, f.run_id::text, f.group_id::text, f.tool, r.adapter,
+    f.tool_version, f.rule_id, f.rule_description, f.rule_help_uri, f.cwe, f.message,
+    f.tool_severity, f.tool_score, f.tool_confidence, f.file, f.start_line, f.end_line,
+    f.start_column, f.end_column, f.snippet, f.fingerprint, f.fingerprint_ambiguous,
+    f.context_hash, f.suppressed, f.tool_fingerprint, f.language, f.raw
+FROM findings f JOIN analyzer_runs r ON r.id = f.run_id
+WHERE f.scan_id = %(scan_id)s AND NOT f.hidden
+ORDER BY f.file, f.start_line, f.end_line, f.tool, f.rule_id, f.id
 """
 
 LOCATIONS = """
@@ -63,8 +67,8 @@ def scan_items(conninfo: str, scan_id: str, collector: ContextCollector) -> list
             for row in conn.execute(GROUPS, params).fetchall()
         }
         flagged: dict[str, list[Flagged]] = defaultdict(list)
-        for tool, location in _flagged(conn, scan_id):
-            flagged[location.file].append((tool, location))
+        for adapter, location in _flagged(conn, scan_id):
+            flagged[location.file].append((adapter, location))
 
     related: dict[str, list[Location]] = defaultdict(list)
     flows: dict[str, list[FlowStep]] = defaultdict(list)
@@ -92,15 +96,15 @@ def scan_items(conninfo: str, scan_id: str, collector: ContextCollector) -> list
 
 
 def scan_flagged(conninfo: str, scan_id: str) -> list[Flagged]:
-    """Every finding of the scan, hidden ones too, as its tool and lines, so the triage agent's
-    tools mask what their adapters mask (app.triage.tools)."""
+    """Every finding of the scan, hidden ones too, as its adapter and lines, so the triage
+    agent's tools mask what the adapters mask (app.triage.tools)."""
     with psycopg.connect(conninfo, row_factory=dict_row) as conn:
         return _flagged(conn, scan_id)
 
 
 def _flagged(conn: psycopg.Connection, scan_id: str) -> list[Flagged]:
     return [
-        (row["tool"], Location(row["file"], row["start_line"], row["end_line"]))
+        (row["adapter"], Location(row["file"], row["start_line"], row["end_line"]))
         for row in conn.execute(FLAGGED, {"scan_id": scan_id}).fetchall()
     ]
 
@@ -110,6 +114,7 @@ def _finding(row: dict, related: list[Location], data_flow: list[FlowStep]) -> F
         scan_id=row["scan_id"],
         run_id=row["run_id"],
         tool=row["tool"],
+        adapter=row["adapter"],
         tool_version=row["tool_version"],
         rule_id=row["rule_id"],
         message=row["message"],

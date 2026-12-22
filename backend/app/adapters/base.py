@@ -217,7 +217,8 @@ class BaseSarifAdapter:
         return Finding(
             scan_id=run.scan_id,
             run_id=run.run_id,
-            tool=self.tool,
+            tool=run.plugin,
+            adapter=self.tool,
             tool_version=run.tool_version,
             rule_id=rule_id,
             rule_description=_clean_text(

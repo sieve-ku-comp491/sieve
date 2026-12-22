@@ -30,8 +30,8 @@ WHERE id = %(id)s
 """
 
 INSERT_RUN = """
-INSERT INTO analyzer_runs (scan_id, plugin, image, tool_version, rules_version)
-VALUES (%s, %s, %s, %s, %s)
+INSERT INTO analyzer_runs (scan_id, plugin, adapter, image, tool_version, rules_version)
+VALUES (%s, %s, %s, %s, %s, %s)
 RETURNING id
 """
 
@@ -149,7 +149,14 @@ class PostgresRunStore:
         with psycopg.connect(self._conninfo) as conn:
             row = conn.execute(
                 INSERT_RUN,
-                (scan_id, plugin.name, plugin.image, plugin.tool_version, plugin.rules_version),
+                (
+                    scan_id,
+                    plugin.name,
+                    plugin.adapter,
+                    plugin.image,
+                    plugin.tool_version,
+                    plugin.rules_version,
+                ),
             ).fetchone()
         return PluginRun(
             run_id=str(row[0]),

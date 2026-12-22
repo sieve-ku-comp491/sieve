@@ -64,6 +64,7 @@ erDiagram
     uuid id PK
     uuid scan_id FK
     text plugin
+    text adapter
     text image
     text image_digest
     text tool_version
@@ -393,6 +394,7 @@ One row per plug-in run in a scan. This table is not one of the eight in the pro
 | `id` | uuid | no | primary key, the `run_id` of findings |
 | `scan_id` | uuid | no | the scan, references `scans` |
 | `plugin` | text | no | the plug-in's name from its manifest, such as `semgrep` |
+| `adapter` | text | no | the adapter that made the run's findings, from the manifest. It also masks their lines wherever the code is shown, so it is kept with the run, and the findings of a plug-in that was removed can still be read. |
 | `image` | text | no | the image name and tag from the manifest |
 | `image_digest` | text | yes | the digest of the image that ran. Empty when the image couldn't be found, which ends the run as `runner_error`. |
 | `tool_version` | text | no | from the manifest |
