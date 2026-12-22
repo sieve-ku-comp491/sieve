@@ -474,7 +474,7 @@ One row per scan of one commit of one repository.
 | `started_at` | timestamptz | yes | when the worker started it |
 | `finished_at` | timestamptz | yes | when its last plug-in run ended |
 
-A check constraint requires `commit_sha` or `requested_ref` to be filled. A scan that the scope check refuses is never created, so every row here is a repository from the scope file, except the evaluation runs that `python -m app.store load-sarif` stores under an `eval:` URL. Each evaluation run has a label of its own in the URL, so the matching of repeated scans by `repo_url` doesn't carry reviews from one run to the next.
+A check constraint requires `commit_sha` or `requested_ref` to be filled. A scan that the scope check refuses is never created, so every row here is a repository from the scope file or one that its account added by its link, except the evaluation runs that `python -m app.store load-sarif` stores under an `eval:` URL. Each evaluation run has a label of its own in the URL, so the matching of repeated scans by `repo_url` doesn't carry reviews from one run to the next.
 
 ### analyzer_runs
 

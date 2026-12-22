@@ -127,6 +127,29 @@ class ScopeRepository(BaseModel):
         examples=["https://github.com/adeyosemanputra/pygoat"],
     )
     reason: str = Field(description="why Sieve may scan it, as the scope file gives it")
+    added: bool = Field(
+        description="whether the account added it by its link, so that it can remove it again"
+    )
+
+
+class RepositoryLink(BaseModel):
+    link: str = Field(
+        max_length=2000,
+        description="a link to a public repository on GitHub, or to any page of it",
+        examples=["https://github.com/adeyosemanputra/pygoat"],
+    )
+
+
+class AddedRepository(BaseModel):
+    url: str = Field(description="the repository URL, which POST /scans takes as repo_url")
+    ref: str | None = Field(
+        description="the branch, tag or commit whose page the link was, which POST /scans takes "
+        "as commit"
+    )
+
+
+class RepositoryUrl(BaseModel):
+    url: str = Field(max_length=2000, description="the repository URL as GET /scope gives it")
 
 
 class TriageStarted(BaseModel):

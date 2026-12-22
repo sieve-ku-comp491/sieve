@@ -23,9 +23,9 @@ Acceptance tests:
 
 Built in T2.1 and T2.2. Verified in T2.1 (tests 3 and 4) and T2.2 (tests 1 and 2).
 
-### F2 Scan only repositories in the scope file
+### F2 Scan only repositories in scope
 
-Sieve scans a repository only when the project's scope file lists it, and refuses any other repository before it clones anything or starts any container. Each entry gives the reason we are allowed to scan the repository: it is our own code, a deliberately vulnerable application, source code that a bug bounty program lists in its scope, or public code at a commit with a published CVE, scanned for our evaluation. If a program has source code but doesn't list it in its scope, we don't test it.
+Sieve scans a repository only when it is in scope: the project's scope file lists it, or the person who scans it added it by its link on GitHub. It refuses any other repository before it clones anything or starts any container. Each entry of the scope file gives the reason we are allowed to scan the repository: it is our own code, a deliberately vulnerable application, source code that a bug bounty program lists in its scope, or public code at a commit with a published CVE, scanned for our evaluation. If a program has source code but doesn't list it in its scope, we don't test it.
 
 The scope file lists public repositories only (requirement N4):
 
@@ -39,6 +39,8 @@ url = "https://github.com/example-org/example-app"
 reason = "Source code listed as an asset of the Example program: https://hackerone.com/example-org"
 ```
 
+A person adds a repository with its link on the scan page or with `POST /scope`, and says with it that they may scan it. Only repositories on github.com can be added, and private ones can't be cloned. It counts for that person's account only (docs/database.md, Accounts), the rules below hold for it too, and its files may take 1 GB at most.
+
 Rules for URLs and commits:
 
 - A URL must start with `https://` and have no user name or password, port, query or fragment. The same rules apply to the URL in a scan request.
@@ -48,7 +50,7 @@ Rules for URLs and commits:
 
 Acceptance tests:
 
-1. A scan of a repository that is not in the scope file is refused through both the CLI and the REST API, with an error that names the repository and the scope file. Nothing is cloned and no container starts.
+1. A scan of a repository that is not in the scope file, and that nobody added by its link, is refused through both the CLI and the REST API, with an error that names the repository and the scope file. Nothing is cloned and no container starts. One that someone else added is refused as well.
 2. `https://github.com/adeyosemanputra/pygoat.git`, `https://GitHub.com/adeyosemanputra/pygoat/` and the URL in the example all match the PyGoat entry. Another repository of the same owner is refused, and so are `https://user:token@github.com/adeyosemanputra/pygoat` and `http://github.com/adeyosemanputra/pygoat`.
 3. A scope file with an entry that has no `reason`, or whose URL breaks the rules above, is rejected when it is loaded, with an error that names the entry.
 4. A private repository can't be scanned even when it is listed. The test clones with Git's credential helpers turned off and `GIT_TERMINAL_PROMPT=0`, as the scan service does, so it gives the same result on a developer's machine as in the worker: the clone fails and the scan ends with an error.
@@ -160,7 +162,7 @@ Sieve sends only public code to outside APIs, passes code to the LLM as marked d
 
 Acceptance tests:
 
-1. A scan of a repository that is not in the scope file is refused (shared with F2), and the documentation of the scope file says it is for public code only.
+1. A scan of a repository that is out of scope is refused (shared with F2), and the documentation of the scope file says it is for public code only.
 2. The prompt builder puts code only inside the marked data block of a prompt template.
 3. Findings in files with planted comments that tell an AI to dismiss them get the same verdict as without the comments, and the review screen flags those comments.
 4. Analyzer containers have no network access, except the build step of the Java plug-in.
@@ -227,7 +229,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | F1, 2 | met | `adapters/` (#53, #66, #67, #68, #70) | `test_adapters_semgrep.py`, `test_adapters_bandit.py`, `test_adapters_spotbugs.py`, `test_adapters_eslint.py` and `test_adapters_gitleaks.py`, each on a saved SARIF file of a real run in `tests/adapter_fixture` |
 | F1, 3 | met | `runner/runner.py` (#46, #87) | `test_runner_docker.py` with the test plug-in in `tests/plugin_fixture`: `test_failures_keep_their_logs_and_the_other_plugins_still_run`, `test_timeout_stops_and_removes_the_container`, `test_missing_output_and_nothing_scanned` and `test_a_plugin_cannot_reach_the_network`, which checks the listener on the host |
 | F1, 4 | met | `PluginRunner` (#46), which records the run in the `analyzer_runs` table through `PostgresRunStore` (#65) | `test_runner.py::test_success_records_versions_counts_and_paths`, `test_runner_docker.py::test_success_with_the_contract_flags` |
-| F2, 1 | met | `scan/scope.py` and `ScanService.start_scan()` (#71), `POST /scans` from the scan page (#124) | `test_api_start_scan.py::test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file`, `test_f2_1_a_refused_scan_leaves_no_scan_and_no_job`, and the two `test_f2_1` tests of `test_cli.py` |
+| F2, 1 | met | `scan/scope.py` and `ScanService.start_scan()` (#71), `POST /scans` from the scan page (#124), `scan/repositories.py` for the links (#174) | `test_api_start_scan.py::test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file`, `test_f2_1_a_refused_scan_leaves_no_scan_and_no_job`, the two `test_f2_1` tests of `test_cli.py`, and for the links `test_repositories.py::test_a_repository_added_by_its_link_can_be_scanned_by_that_person_only` and `test_the_worker_checks_the_list_again_before_it_clones` |
 | F2, 2 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_spellings_of_the_same_repository_match_its_entry`, `test_another_repository_of_the_same_owner_is_refused_naming_it_and_the_file`, `test_urls_that_break_the_rules_are_refused`, and the `test_f2_2` tests of `test_api_start_scan.py` |
 | F2, 3 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_an_entry_without_a_reason_is_rejected_naming_it`, `test_an_entry_whose_url_breaks_the_rules_is_rejected_naming_it`, `test_api_start_scan.py::test_f2_3_a_scope_file_that_fails_to_load_refuses_every_scan_naming_the_entry` |
 | F2, 4 | met | `scan/exporter.py` (#71) | `test_scan_service.py::test_f2_4_a_private_repository_cannot_be_cloned_even_when_listed` |

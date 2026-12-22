@@ -42,6 +42,7 @@ from app.poc.sandbox import DockerSandbox
 from app.reports.jobs import run_draft_job
 from app.runner import DockerEngine, PluginRunner, RunnerSettings
 from app.scan.exporter import CheckoutExporter
+from app.scan.repositories import RepositoryStore
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.accounts import for_account
@@ -257,6 +258,7 @@ def main() -> int:
             runner=runner(job),
             adapters=AdapterRegistry(),
             data_dir=settings.data_dir,
+            repositories=RepositoryStore(database(job)).urls,
         )
 
     def triage(job: Job) -> str:

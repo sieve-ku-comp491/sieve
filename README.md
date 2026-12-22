@@ -68,7 +68,7 @@ Reports exported through the API are written to `./exports` in the repo root, wh
 
 ### Scope file
 
-`scope/scope.toml` lists the repositories Sieve may scan (requirement F2). The API refuses a scan of any other repository before it clones anything or starts any container, and the worker clones the URL written in the scope file, not the one in the request.
+`scope/scope.toml` lists the repositories Sieve may scan (requirement F2). A public repository on GitHub can also be added by its link on the scan page. The API refuses a scan of any other repository before it clones anything or starts any container, and the worker clones the URL that is listed, not the one in the request.
 
 The scope file is for public code only. Sieve sends code from these repositories to hosted LLM APIs, so never list confidential code, such as a client's private repository (requirement N4). Sieve clones without credentials, so a private repository fails even when it is listed.
 

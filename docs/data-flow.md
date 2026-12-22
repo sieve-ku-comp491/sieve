@@ -6,7 +6,7 @@ This document shows how a finding moves from an analyzer's SARIF output to an ex
 
 Rectangles are processes, cylinders are data stores, and rounded boxes are people and outside services. The dashed box is the boundary of the researcher's machine: every arrow that crosses it to an outside service is listed in the next section. The researcher sits at the machine, so the arrows to and from the researcher are not network traffic. Dashed arrows are stretch goals.
 
-The flow is split in two. The scope file, the checkout and the findings store appear in more than one place. The first half starts where the researcher starts a scan, on the web app's scan page or with the CLI, and the second half starts when the worker queues the scan's triage run. The run groups the scan, checks each item and scores it, all within one budget.
+The flow is split in two. The scope, the checkout and the findings store appear in more than one place. The first half starts where the researcher starts a scan, on the web app's scan page or with the CLI, and the second half starts when the worker queues the scan's triage run. The run groups the scan, checks each item and scores it, all within one budget.
 
 ### From the repository to findings
 
@@ -15,7 +15,7 @@ flowchart TB
   researcher([Researcher])
 
   subgraph machine [Researcher's machine]
-    scope[(Scope file)]
+    scope[(Scope)]
     manifests[(Plug-in manifests)]
     scanpage[Scan page and progress page]
     check[REST API: scope and plug-in check]
@@ -126,7 +126,7 @@ During a scan and its triage:
 
 | Data | Direction | Between | When | What it contains | Limits |
 |---|---|---|---|---|---|
-| Clone request | out | worker to Git hosting | once per scan | the repository URL and commit | only repositories in the scope file, cloned from the URL in the scope file, without credentials, redirects or submodules, so only public repositories work (F2) |
+| Clone request | out | worker to Git hosting | once per scan | the repository URL and commit | only repositories in the scope file or added by their link on GitHub, cloned from the URL listed there, without credentials, redirects or submodules, so only public repositories work (F2) |
 | Source code | in | Git hosting to worker | once per scan | the repository at that commit | exported without symbolic links, the .git folder or the tools' ignore files (docs/interfaces.md) |
 | Plug-in request | out | worker to GitHub or GitLab | once per plug-in added by URL | the repository URL and commit of the plug-in | only github.com and gitlab.com, without credentials or redirects, so only public repositories work (docs/interfaces.md) |
 | Requests from the Java build | out | Java build container to Maven Central, through `maven-proxy` | Java builds only | whatever the build sends. Maven sends the names and versions of the dependencies, but the build also runs code from the scanned project, such as Maven plug-ins named in its pom.xml, and that code can send any data it chooses, including the public source it was given. | only through a tunnel to `repo.maven.apache.org`: the build container is on an internal network, and the proxy allows no other host name. That host is on Cloudflare, so the tunnel can also reach other sites on Cloudflare (docs/interfaces.md). |
@@ -162,7 +162,7 @@ Prompts carry no repository name or URL and no CVE IDs or CVE descriptions, so t
 ## What stays on the machine
 
 - The findings store: findings, duplicate groups, verdicts, reviews, reports and the LLM call log. The database is only on the Compose project's internal network and has no published port.
-- The scope file and review decisions.
+- The scope file, the links that people add, and review decisions.
 - Exported reports. They are written to the `./exports` folder, from which the web app offers them for download, and the researcher submits them by hand. Sieve has no code that submits to a real bug bounty platform. The stretch submission client (S4) is built and tested only against the mock server, which runs on the machine.
 - API keys and tokens, as content. The LLM API keys and the HackerOne token are read from environment variables that come from an `.env` file that Git ignores, and only the worker container gets them. They leave the machine only as the authentication header of requests to their own service, as the table above shows. They are never written into a prompt, the database, a log or a report, and Gitleaks checks every pull request for keys committed by mistake (N4).
 
@@ -170,7 +170,7 @@ Prompts carry no repository name or URL and no CVE IDs or CVE descriptions, so t
 
 | Guarantee | Enforced by | Tested in |
 |---|---|---|
-| Only public code reaches the LLM APIs | the scope check before cloning, cloning the scope file's URL without credentials, and refusing commits that aren't on a branch or tag of the listed repository (F2) | T2.4 |
+| Only public code reaches the LLM APIs | the scope check before cloning, cloning the listed URL without credentials, and refusing commits that aren't on a branch or tag of the listed repository (F2) | T2.4 |
 | API keys never reach a prompt | the keys exist only in the worker's environment. The export drops symbolic links, so no file in the checkout can point to the worker's environment, and every read of the checkout goes through one reader that refuses paths that leave it (docs/class-diagrams.md). | T2.1, with a planted link to `/proc/self/environ` |
 | Code is passed as data, never as instructions | the prompt templates, which put code only inside the marked data block (docs/class-diagrams.md) | T3.1 |
 | Every request to an LLM goes through one place | the provider interface is the only code that holds the API keys and calls the APIs | T3.1 |

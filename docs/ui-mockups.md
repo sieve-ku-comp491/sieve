@@ -16,10 +16,11 @@ The mockups of the design review (D1.1), which T5.1 built the first version of t
 
 New scan in the header opens it (`#/scan`).
 
-- The repositories of the scope file from `GET /scope`, each with the reason it may be scanned (requirement F2). Sieve offers no other repository.
+- A field for the link of any public repository on GitHub that the person may scan. A link to a branch, tag or commit scans that one. Its repository then stays in the list, where it can be removed.
+- The repositories from `GET /scope`, the person's own and those of the scope file, each with the reason it may be scanned (requirement F2). Sieve scans no other repository.
 - A checkbox for each analyzer from `GET /plugins` that is turned on, with its version and the languages it reads, all ticked at first. The worker runs the ticked analyzers that read the repository's languages. Add or remove opens the analyzers page.
 - A field for a branch, tag or commit. Empty scans the default branch.
-- Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until a repository is picked and an analyzer ticked.
+- Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until there is a link or a picked repository, and an analyzer is ticked.
 - The latest scans are listed under the analyzers, each a link to its progress page.
 
 ## Analyzers

@@ -40,7 +40,7 @@ A refusal names the repository and the program, and the out-of-scope asset when 
 
 A report on a program whose scope hasn't been imported is refused too, with the command that imports it.
 
-The scope file (F2) still decides which repositories Sieve scans at all. The program's scope is checked on top of it, for reports addressed to that program. Exporting a report doesn't check a program's scope, because an exported file is addressed to no program: `check-report` checks one by hand, and submission to the mock platform server (S4, #133) runs the same check before it sends anything.
+The scope file and the links that people add (F2) still decide which repositories Sieve scans at all. The program's scope is checked on top of it, for reports addressed to that program. Exporting a report doesn't check a program's scope, because an exported file is addressed to no program: `check-report` checks one by hand, and submission to the mock platform server (S4, #133) runs the same check before it sends anything.
 
 ## Submitting to the mock platform server
 

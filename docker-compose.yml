@@ -31,7 +31,7 @@ services:
       db:
         condition: service_healthy
 
-  # Runs the scan jobs: clones the repository from the scope file and starts one analyzer
+  # Runs the scan jobs: clones the repository from its scope entry and starts one analyzer
   # container per plug-in through the host's Docker Engine (docs/architecture.md, "How the
   # worker starts analyzer containers"). It also builds the images of uploaded plug-ins.
   worker:

@@ -2,13 +2,22 @@ import { useState } from 'react'
 import './scan.css'
 import { postJson, useApi } from './api.js'
 import { classes, languageNames, plural, repoName, when } from './format.js'
-import { Button, Empty, Field, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
+import {
+  Button,
+  Empty,
+  Field,
+  PageHead,
+  Panel,
+  Problem,
+  ToolButton,
+  ToolMark,
+} from './ui.jsx'
 
-// The scan page (issues #123 and #125): pick a repository of the scope file,
-// the analyzers to run, and a branch, tag or commit if not the default branch,
-// and start its scan through POST /scans. The API checks the scope file and
-// the analyzers again, so these lists are only what it offers. The recent
-// scans open their progress pages.
+// The scan page (issues #123 and #125): paste the link of a repository on
+// GitHub or pick one that is listed, the analyzers to run, and a branch, tag
+// or commit if not the default branch, and start its scan through POST /scans.
+// The API checks the repository and the analyzers again, so these lists are
+// only what it offers. The recent scans open their progress pages.
 
 const RECENT = 8
 
@@ -25,6 +34,8 @@ export default function NewScan() {
   const plugins = useApi('/plugins')
   const recent = useApi(`/scans?limit=${RECENT}`)
   const [picked, setPicked] = useState(null)
+  // A link counts instead of the list as long as there is one.
+  const [link, setLink] = useState('')
   // The analyzers unticked, so a new one is ticked from the start.
   const [unticked, setUnticked] = useState(() => new Set())
   const [ref, setRef] = useState('')
@@ -33,8 +44,10 @@ export default function NewScan() {
 
   const repos = scope.data ?? []
   // With one repository there is nothing to pick.
-  const chosen =
+  const listed =
     repos.length === 1 ? repos[0].url : (repos.find((repo) => repo.url === picked)?.url ?? null)
+  const pasted = link.trim()
+  const chosen = pasted || listed
   const tools = (plugins.data ?? []).filter((tool) => tool.enabled)
   const ticked = tools.filter((tool) => !unticked.has(tool.name))
   // Every analyzer ticked asks for none in particular, as a scan from the CLI.
@@ -56,15 +69,28 @@ export default function NewScan() {
     setStarting(true)
     setProblem(null)
     try {
+      const added = pasted ? await postJson('/scope', { link: pasted }) : null
       const started = await postJson('/scans', {
-        repo_url: chosen,
-        commit: ref.trim() || null,
+        repo_url: added ? added.url : listed,
+        commit: ref.trim() || added?.ref || null,
         plugins: choice,
       })
       openProgress(started.scan_id)
     } catch (error) {
       setProblem(error)
       setStarting(false)
+      // The link can be on the list by now although its scan was refused.
+      if (pasted) scope.reload()
+    }
+  }
+
+  async function remove(url) {
+    setProblem(null)
+    try {
+      await postJson('/scope/remove', { url })
+      scope.reload()
+    } catch (error) {
+      setProblem(error)
     }
   }
 
@@ -73,37 +99,62 @@ export default function NewScan() {
       <PageHead
         crumbs={[{ href: '#/', text: 'Review queue' }]}
         title="Start a scan"
-        meta="Sieve scans only the repositories in its scope file (requirement F2)."
+        meta="Paste the link of a repository on GitHub, or pick one from the list."
       />
       <form className="s-cols" onSubmit={start}>
         <div className="s-main">
-          <Panel label="Repository" flush right={scope.data && `${repos.length} in scope`}>
+          <Panel label="Repository" flush right={scope.data && `${repos.length} listed`}>
+            <div className="s-start">
+              <Field
+                label="GitHub link"
+                hint="Any public repository that you may scan. The link can be to a branch or a commit. The analyzers read Python, Java, JavaScript and TypeScript, and Gitleaks looks for secrets in any file."
+              >
+                <input
+                  className="input mono"
+                  value={link}
+                  onChange={(event) => setLink(event.target.value)}
+                  placeholder="https://github.com/owner/repository"
+                  maxLength={2000}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </Field>
+            </div>
             {scope.error && <Problem error={scope.error} />}
-            {!scope.data && !scope.error && <Empty loading>Reading the scope file.</Empty>}
-            {scope.data && repos.length === 0 && (
-              <Empty>
-                The scope file lists no repositories. Add one to <code>scope/scope.toml</code>{' '}
-                first.
-              </Empty>
-            )}
+            {!scope.data && !scope.error && <Empty loading>Reading the list.</Empty>}
             {repos.length > 0 && (
               <fieldset className="s-opts">
                 <legend className="vh">Repository to scan</legend>
                 {repos.map((repo) => (
-                  <label key={repo.url} className="s-opt">
-                    <input
-                      type="radio"
-                      name="repo"
-                      value={repo.url}
-                      checked={repo.url === chosen}
-                      onChange={() => setPicked(repo.url)}
-                    />
-                    <span>
-                      <span className="s-opt-t">{repoName(repo.url)}</span>
-                      <span className="s-opt-url">{repo.url.replace(/^https:\/\//, '')}</span>
-                      <span className="s-opt-why">{repo.reason}</span>
-                    </span>
-                  </label>
+                  <div key={repo.url} className="s-repo">
+                    <label className="s-opt">
+                      <input
+                        type="radio"
+                        name="repo"
+                        value={repo.url}
+                        checked={!pasted && repo.url === listed}
+                        onChange={() => {
+                          setPicked(repo.url)
+                          setLink('')
+                        }}
+                      />
+                      <span>
+                        <span className="s-opt-t">{repoName(repo.url)}</span>
+                        <span className="s-opt-url">{repo.url.replace(/^https:\/\//, '')}</span>
+                        <span className="s-opt-why">{repo.reason}</span>
+                      </span>
+                    </label>
+                    {repo.added && (
+                      <div className="s-ends">
+                        <ToolButton
+                          aria-label={`Remove ${repoName(repo.url)} from the list`}
+                          onClick={() => remove(repo.url)}
+                        >
+                          Remove
+                        </ToolButton>
+                      </div>
+                    )}
+                  </div>
                 ))}
               </fieldset>
             )}
@@ -166,7 +217,7 @@ export default function NewScan() {
                 />
               </Field>
               <div className="s-go">
-                {!chosen && <p className="s-reason">Pick a repository to scan.</p>}
+                {!chosen && <p className="s-reason">Paste a link or pick a repository.</p>}
                 {chosen && noTool && (
                   <p className="s-reason">
                     {tools.length > 0 ? 'Tick at least one analyzer.' : 'Turn an analyzer on first.'}

@@ -9,6 +9,7 @@ from fastapi import HTTPException, Request
 from app.plugins.catalog import PluginCatalog
 from app.plugins.jobs import uploads_on
 from app.plugins.store import PluginStore
+from app.scan.repositories import RepositoryStore
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.accounts import LOCAL, Account, accounts_on, for_account, sign_in
@@ -102,4 +103,5 @@ def get_scan_service(request: Request) -> ScanService:
         settings.scope_file,
         queue=PostgresJobQueue(database) if database else None,
         plugins=get_catalog(request).enabled,
+        repositories=RepositoryStore(database).urls if database else None,
     )

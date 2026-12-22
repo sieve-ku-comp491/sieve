@@ -190,8 +190,7 @@ export default function Queue({ scans, scan, scanId, query }) {
     return (
       <div className="q-one">
         <Empty>
-          No scans yet. Start one with the CLI, or load a saved run with{' '}
-          <code>python -m app.store load-sarif</code> as the README describes.
+          No scans yet. <a href="#/scan">Start one</a> with the link of a repository on GitHub.
         </Empty>
       </div>
     )

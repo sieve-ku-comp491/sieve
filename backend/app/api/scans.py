@@ -42,7 +42,7 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
     dependencies=[Depends(json_from_the_ui)],
     responses={
         403: {
-            "description": "the repository is not in the scope file, or the request comes from"
+            "description": "the repository is not in the scope, or the request comes from"
             " a web page other than the review web app"
         },
         415: {"description": "the body is not application/json"},
@@ -55,7 +55,7 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
     },
 )
 def start_scan(body: StartScan, service: Service):
-    """Starts a scan of a repository in the scope file (requirement F2). Like every endpoint
+    """Starts a scan of a repository in GET /scope (requirement F2). Like every endpoint
     that changes data, it takes only a JSON body and refuses other web pages by their Origin
     (json_from_the_ui). The scope check runs next, and a refused repository gets an error with
     nothing created. Otherwise the scan is

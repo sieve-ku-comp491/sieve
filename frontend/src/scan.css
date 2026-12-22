@@ -626,3 +626,28 @@ li.s-bad .s-state {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
+
+/* ---------- repositories ---------- */
+
+/* A repository that was added by its link can be removed at the end of its
+   row. */
+.s-repo {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+}
+
+.s-start + .s-opts,
+.s-repo + .s-repo {
+  border-top: 1px solid var(--hair);
+}
+
+.s-repo .s-opt {
+  border-top: 0;
+}
+
+@media (max-width: 719px) {
+  .s-repo {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

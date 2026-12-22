@@ -10,7 +10,7 @@ The researcher is the only person who uses Sieve: someone who reviews public sou
 
 ## Use cases
 
-1. Edit the scope file. The researcher lists the repositories Sieve may scan. A scan of any repository that is not listed is refused.
+1. Say what may be scanned. The researcher lists repositories in the scope file, or adds a public one by its link on GitHub. A scan of any other repository is refused.
 2. Start a scan and follow it. The researcher starts a scan of a listed repository from the scan page of the web app or from the command line, optionally at a commit, and can tick which analyzers run. Sieve runs the analyzers and stores their findings, then triages them (use case 3). The progress page shows each step, each analyzer's run and the triage's spend until the review screen opens.
 3. Triage findings with AI. After every scan that ends as completed or partial, Sieve groups duplicate findings, asks the LLM for a verdict on each finding, and scores its severity. The researcher does not start this step, it is part of every scan, unless it is turned off in the settings.
 4. View findings and duplicate groups. The researcher sees the findings of a scan on the review screen, with duplicates shown together as one group.

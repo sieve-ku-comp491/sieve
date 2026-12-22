@@ -32,7 +32,7 @@
           "scans"
         ],
         "summary": "Start Scan",
-        "description": "Starts a scan of a repository in the scope file (requirement F2). Like every endpoint\nthat changes data, it takes only a JSON body and refuses other web pages by their Origin\n(json_from_the_ui). The scope check runs next, and a refused repository gets an error with\nnothing created. Otherwise the scan is\nqueued as a background job: read its progress with GET /scans/{scan_id}.",
+        "description": "Starts a scan of a repository in GET /scope (requirement F2). Like every endpoint\nthat changes data, it takes only a JSON body and refuses other web pages by their Origin\n(json_from_the_ui). The scope check runs next, and a refused repository gets an error with\nnothing created. Otherwise the scan is\nqueued as a background job: read its progress with GET /scans/{scan_id}.",
         "operationId": "start_scan_scans_post",
         "requestBody": {
           "required": true,
@@ -56,7 +56,7 @@
             }
           },
           "403": {
-            "description": "the repository is not in the scope file, or the request comes from a web page other than the review web app"
+            "description": "the repository is not in the scope, or the request comes from a web page other than the review web app"
           },
           "415": {
             "description": "the body is not application/json"
@@ -538,7 +538,7 @@
           "scans"
         ],
         "summary": "List Scope",
-        "description": "The repositories of the scope file in its order, each with the reason it may be scanned\n(requirement F2). The file is read again on every request, as POST /scans reads it, so the\nlist is what a scan request is checked against.",
+        "description": "The repositories that the account may scan (requirement F2): those it added by their link,\nthe latest first, and then those of the scope file in its order. Both are read again on every\nrequest, as POST /scans reads them, so the list is what a scan request is checked against.",
         "operationId": "list_scope_scope_get",
         "responses": {
           "200": {
@@ -557,6 +557,86 @@
           },
           "500": {
             "description": "the scope file can't be loaded"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Add Repository",
+        "description": "Adds a public repository by its link on GitHub to the ones that the account may scan. The\nworker finds out whether it exists when it scans it, since the API makes no outside calls.",
+        "operationId": "add_repository_scope_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddedRepository"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "the request comes from a web page other than the review web app"
+          },
+          "415": {
+            "description": "the body is not application/json"
+          },
+          "422": {
+            "description": "not a link to a repository on GitHub, or too many repositories"
+          }
+        }
+      }
+    },
+    "/scope/remove": {
+      "post": {
+        "tags": [
+          "scans"
+        ],
+        "summary": "Remove Repository",
+        "description": "Takes a repository that the account added off its list. Its scans stay.",
+        "operationId": "remove_repository_scope_remove_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepositoryUrl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "403": {
+            "description": "the request comes from a web page other than the review web app"
+          },
+          "415": {
+            "description": "the body is not application/json"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         }
       }
@@ -1596,6 +1676,33 @@
           "url"
         ],
         "title": "AddPlugin"
+      },
+      "AddedRepository": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "title": "Url",
+            "description": "the repository URL, which POST /scans takes as repo_url"
+          },
+          "ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref",
+            "description": "the branch, tag or commit whose page the link was, which POST /scans takes as commit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url",
+          "ref"
+        ],
+        "title": "AddedRepository"
       },
       "AnalyzerRun": {
         "properties": {
@@ -4273,6 +4380,39 @@
         "title": "ReportTextOut",
         "description": "One version of a report's text (docs/interfaces.md, Report schema)."
       },
+      "RepositoryLink": {
+        "properties": {
+          "link": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Link",
+            "description": "a link to a public repository on GitHub, or to any page of it",
+            "examples": [
+              "https://github.com/adeyosemanputra/pygoat"
+            ]
+          }
+        },
+        "type": "object",
+        "required": [
+          "link"
+        ],
+        "title": "RepositoryLink"
+      },
+      "RepositoryUrl": {
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "title": "Url",
+            "description": "the repository URL as GET /scope gives it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "title": "RepositoryUrl"
+      },
       "Review": {
         "properties": {
           "id": {
@@ -4832,12 +4972,18 @@
             "type": "string",
             "title": "Reason",
             "description": "why Sieve may scan it, as the scope file gives it"
+          },
+          "added": {
+            "type": "boolean",
+            "title": "Added",
+            "description": "whether the account added it by its link, so that it can remove it again"
           }
         },
         "type": "object",
         "required": [
           "url",
-          "reason"
+          "reason",
+          "added"
         ],
         "title": "ScopeRepository"
       },

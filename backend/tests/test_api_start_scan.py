@@ -46,7 +46,7 @@ def client(scope_file: Path, database_url: str | None = NO_DATABASE) -> TestClie
 
 def test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file(tmp_path):
     path = scope(tmp_path)
-    response = client(path).post(
+    response = client(path, database_url=None).post(
         "/scans", json={"repo_url": "https://github.com/OWASP/NodeGoat", "commit": "master"}
     )
     assert response.status_code == 403
@@ -76,7 +76,7 @@ def test_f2_2_urls_that_break_the_rules_are_refused(tmp_path, url, problem):
 
 
 def test_f2_2_another_repository_of_the_same_owner_is_refused(tmp_path):
-    response = client(scope(tmp_path)).post(
+    response = client(scope(tmp_path), database_url=None).post(
         "/scans", json={"repo_url": "https://github.com/adeyosemanputra/other"}
     )
     assert response.status_code == 403

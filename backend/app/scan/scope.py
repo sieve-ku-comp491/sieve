@@ -30,12 +30,13 @@ class UrlError(ValueError):
 
 
 class OutOfScope(LookupError):
-    """A repository that the scope file doesn't list."""
+    """A repository that the scope file doesn't list. links says that the repositories which the
+    account added by their link were looked through as well."""
 
-    def __init__(self, repo_url: str, scope_path: Path):
+    def __init__(self, repo_url: str, scope_path: Path, links: bool = False):
         super().__init__(
             f"{repo_url} is not in the scope file {scope_path}. Sieve scans only the "
-            "repositories listed there."
+            f"repositories listed there{' and those you added by their link' if links else ''}."
         )
         self.repo_url = repo_url
         self.scope_path = scope_path
