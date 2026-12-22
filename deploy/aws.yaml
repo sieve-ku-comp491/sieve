@@ -78,19 +78,22 @@ Resources:
         Statement:
           - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}
       ManagedPolicyArns: ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
-      Policies:
-        - PolicyName: settings
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: "ssm:GetParametersByPath"
-                Resource:
-                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve"
-                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve/*"
-              - Effect: Allow
-                Action: "cognito-idp:DescribeUserPoolClient"
-                Resource: !GetAtt Users.Arn
+  InstancePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: settings
+      Roles: [!Ref InstanceRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: "ssm:GetParametersByPath"
+            Resource:
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve"
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve/*"
+          - Effect: Allow
+            Action: "cognito-idp:DescribeUserPoolClient"
+            Resource: !GetAtt Users.Arn
   InstanceProfile:
     Type: AWS::IAM::InstanceProfile
     Properties: {Roles: [!Ref InstanceRole]}
@@ -193,7 +196,15 @@ Resources:
       UserPoolName: sieve
       UsernameAttributes: [email]
       AutoVerifiedAttributes: [email]
-      AdminCreateUserConfig: {AllowAdminCreateUserOnly: true}
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Your login for Sieve (COMP491)
+          EmailMessage: !Sub |
+            <p>You can now use the Sieve that our COMP491 team shares:
+            <a href="https://${Distribution.DomainName}">https://${Distribution.DomainName}</a></p>
+            <p>Email: {username}<br>First password: {####}</p>
+            <p>After signing in you choose your own password. The first one works for 7 days.</p>
       Policies: {PasswordPolicy: {MinimumLength: 12}}
   LoginPage:
     Type: AWS::Cognito::UserPoolDomain

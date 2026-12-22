@@ -34,7 +34,7 @@ You need the AWS CLI with a profile that may create all of this, the Session Man
 
     export AWS_PROFILE=<your profile> AWS_REGION=eu-central-1
 
-1. Create the stack, from a commit that is on GitHub. It takes about 10 minutes.
+1. Create the stack, from a commit that is on GitHub. It takes about 15 minutes, most of it for CloudFront.
 
         aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
           --capabilities CAPABILITY_IAM --parameter-overrides \
@@ -50,12 +50,12 @@ You need the AWS CLI with a profile that may create all of this, the Session Man
 
         aws cloudformation describe-stacks --stack-name sieve --query 'Stacks[0].Outputs' --output table
 
-4. Add each person. Cognito emails them a password that works once.
+4. Add each person. Cognito emails them the address and a first password, which works for 7 days.
 
         aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <email> \
           --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 
-The instance builds the images on its first boot, which takes about 10 minutes. After that the address asks for the login and then shows the review queue.
+Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. Then the address asks for the login and shows the review queue.
 
 ## Stopping and starting
 
