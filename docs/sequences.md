@@ -109,6 +109,7 @@ sequenceDiagram
   loop while the model asks for a tool, at most 5 times
     TA->>FS: read_file or find_definition
     FS-->>TA: code
+    TA->>TA: note the comments in it that look like instructions to an AI
     TA->>LC: ask again with the tool result as marked data
     LC-->>TA: response
   end
@@ -140,7 +141,7 @@ Notes on the steps:
 - Every `ask` goes through the same cache and budget steps shown for the first one. If the budget runs out at any call, the run stops there. Items that were already saved keep their results, and the next run picks up the rest.
 - A run triages several items at once, each in a thread of its own: 32 by default for `python -m app.triage` and the worker's triage jobs, set with `--workers` or `SIEVE_TRIAGE_WORKERS`, and one for `run_triage()` unless it is given more. After the first error or a Ctrl+C no item starts, and the run ends once the items already started have ended. It holds a lock on its scan until it ends, so a second run of the same scan can't start meanwhile (docs/interfaces.md, Triage API).
 - An item left for the next run gets a new answer there only where the old one was cut off or empty. An answer that came back whole but couldn't be used comes back again from the cache, so then only another model or a changed prompt decides the item.
-- The context collector extracts the enclosing function with tree-sitter, which has grammars for Python, Java and JavaScript/TypeScript, so the same steps work for all three languages. It also flags comments and strings that look like instructions to an AI. The flag is saved with the verdict, and the review screen shows it.
+- The context collector extracts the enclosing function with tree-sitter, which has grammars for Python, Java and JavaScript/TypeScript, so the same steps work for all three languages. It also flags comments and strings that look like instructions to an AI, and the agent does the same for the code its tools return and for the cited lines. The flag is saved with the verdict, and the review screen shows it.
 - The agent's tools read only from the scanned checkout, and the lines an adapter masks stay masked in what they return.
 - The model chooses the metrics, and the calculator computes the score with FIRST's CVSS v4.0 algorithm. In evaluation runs on CVEs that only have a v3.1 vector, the agent also asks for v3.1 metrics.
 - The saved call IDs link every verdict and every metric choice to its prompt and response in the LLM calls table (requirement N3).

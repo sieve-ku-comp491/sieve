@@ -851,6 +851,7 @@ classDiagram
     +call(request: dict, near: str) ToolResult
     +read_file(path: str, start_line: int, end_line: int) ToolResult
     +find_definition(symbol: str, near: str) ToolResult
+    +injections(places: list~Lines~) list~Lines~
     +lines(relative: str) list~str~
     +line_count(relative: str) int
     +canonical(path: str) str
@@ -858,6 +859,7 @@ classDiagram
   class ToolResult {
     +values: dict
     +code: list~CodeBlock~
+    +injection_lines: list~Lines~
   }
   class Verdict {
     +verdict: str
@@ -895,13 +897,14 @@ classDiagram
   SeverityScore --> AgentTools
   AgentTools --> CheckoutReader
   AgentTools --> AdapterRegistry
+  AgentTools --> InjectionScanner
   AgentTools ..> ToolResult
   FalsePositiveCheck ..> Verdict : returns
   SeverityScore ..> Severity : returns
   Severity *-- Cvss
 ```
 
-`ContextCollector` builds each item's code, the function around its findings or the lines around them, with the lines an adapter masks still masked, and `InjectionScanner` finds the comments and strings that look like instructions to an AI. `FalsePositiveCheck` asks with the prompt `triage_verdict` and runs the model's `read_file` and `find_definition` requests through `AgentTools`, at most 5 per item. `answered` is false when no model gave an answer that could be used: the verdict is then the check's own `unsure`, the item gets no score, and it is left for the next run. `SeverityScore` asks with the prompt `triage_severity` and scores the vector with `score_v4()` in `backend/app/cvss.py`, and `score_v31()` too when the run asks for v3.1 metrics. Both try the run's models in order, and go to the second only when the first gives no usable answer, or for the check, an unsure one. docs/interfaces.md, Triage API, has the limits of each.
+`ContextCollector` builds each item's code, the function around its findings or the lines around them, with the lines an adapter masks still masked, and `InjectionScanner` finds the comments and strings that look like instructions to an AI. `AgentTools` has a scanner too, for the code that its tools return and for the verdict's cited lines, and a `Verdict`'s `injection_lines` are all of these together. `FalsePositiveCheck` asks with the prompt `triage_verdict` and runs the model's `read_file` and `find_definition` requests through `AgentTools`, at most 5 per item. `answered` is false when no model gave an answer that could be used: the verdict is then the check's own `unsure`, the item gets no score, and it is left for the next run. `SeverityScore` asks with the prompt `triage_severity` and scores the vector with `score_v4()` in `backend/app/cvss.py`, and `score_v31()` too when the run asks for v3.1 metrics. Both try the run's models in order, and go to the second only when the first gives no usable answer, or for the check, an unsure one. docs/interfaces.md, Triage API, has the limits of each.
 
 ## Report format
 

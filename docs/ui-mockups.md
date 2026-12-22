@@ -54,7 +54,7 @@ Everything a reviewer needs to decide is on one screen (requirement N7):
 
 ![Finding detail](../frontend/screenshots/finding-detail.png)
 
-- The code around the finding. The analyzer's lines are on a band with a bar in the accent color, the lines the AI cited have a seam at their left edge, and lines that read like an instruction to an AI are on a band of their own, with a banner above the code that links to them (`injection_lines`). Marks lists what each mark means. Show 20 lines above and below widen the window.
+- The code around the finding. The analyzer's lines are on a band with a bar in the accent color, the lines the AI cited have a seam at their left edge, and lines that read like an instruction to an AI are on a band of their own, with a banner above the code that links to them (`injection_lines`). When they are only in another file that the model read, the banner names that file, and its link opens the lines under the code. When more than one file has such lines, the banner says so, and the lines outside the code shown are listed under it. Marks lists what each mark means. Show 20 lines above and below widen the window.
 - The AI's verdict (true positive, false positive or unsure), the CVSS v4.0 score and level, the reasoning, and the cited lines as links.
 - Score details: the CVSS v4.0 vector with the one-line reason for each of the 11 base metrics. The score is computed from the vector, not chosen by the AI.
 - The analyzer's message, the group's members with the reason the group was formed, other findings on the same lines and the history of the finding's states are sections that open and close.

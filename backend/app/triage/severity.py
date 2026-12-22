@@ -4,7 +4,8 @@ one-line justification, and Sieve computes the score from the vector with FIRST'
 
 The model never chooses the score. It gets the item's findings and code, the verdict with its
 reasoning, and the code of the cited lines that are outside the item's code, with the prompt
-triage_severity. Every item is scored, also a false positive or an unsure one, because the
+triage_severity. What looks like instructions to an AI in either code is listed for it as
+suspected_instructions. Every item is scored, also a false positive or an unsure one, because the
 reviewer may decide otherwise. With cvss_v31, for evaluation runs on CVEs that only have a v3.1
 vector, the model also chooses the 8 v3.1 base metrics (requirement F4, test 4).
 
@@ -31,7 +32,7 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from app.context.items import TriageItem
+from app.context.items import Lines, TriageItem, listed
 from app.cvss import BASE_METRICS, PREFIX, V31_METRICS, V31_PREFIX, VectorError, score_v4, score_v31
 from app.llm.client import LLMClient
 from app.llm.templates import load_template
@@ -100,14 +101,16 @@ class SeverityScore:
             **item_values(item),
             "verdict": verdict.verdict,
             "reasoning": verdict.reasoning,
-            "cited_lines": [
-                {"file": c.file, "lines": f"{c.start_line}-{c.end_line}"}
-                for c in verdict.cited_lines
-            ],
+            "cited_lines": listed(verdict.cited_lines),
         }
         if self._cvss_v31:
             values["cvss_v31"] = True
-        code = item_code(item) + self._cited_code(item, verdict)
+        cited = self._cited_code(item, verdict)
+        code = item_code(item) + cited
+        shown = [Lines(block.path, block.start_line, block.end_line) for block in cited]
+        suspected = {*item.context.injection_lines, *self._tools.injections(shown)}
+        if suspected:
+            values["suspected_instructions"] = listed(sorted(suspected))
         calls: list[str] = []
         for model in self._models:
             answers: list[tuple[Cvss, Cvss | None, str]] = []
