@@ -236,6 +236,30 @@ def test_git_ignores_the_git_config_of_the_worker_environment(
     assert not marker.exists()
 
 
+@pytest.mark.parametrize(
+    "content",
+    [
+        pytest.param(os.urandom(2_048_000), id="while Git fetches it"),
+        pytest.param(bytes(range(256)) * 8000, id="small to fetch, while Git unpacks it"),
+    ],
+)
+def test_a_repository_over_the_size_limit_is_refused(tmp_path, content):
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "big.bin").write_bytes(content)
+    commit_all(repo, "big")
+    entry = ScopeEntry(repo.as_uri(), "test")
+
+    exporter = CheckoutExporter(protocols=("file",), max_bytes=1 << 20)
+    with pytest.raises(ExportError, match="^the repository is larger than 1 MB$"):
+        exporter.export(entry, "main", tmp_path / "small")
+    assert not (tmp_path / "small").exists()
+
+    CheckoutExporter(protocols=("file",)).export(entry, "main", tmp_path / "whole")
+    assert (tmp_path / "whole" / "big.bin").read_bytes() == content
+
+
 def test_only_the_allowed_protocols_are_used(origin, tmp_path):
     with pytest.raises(ExportError, match="cloning .* failed"):
         CheckoutExporter().export(origin["entry"], None, tmp_path / "src")
