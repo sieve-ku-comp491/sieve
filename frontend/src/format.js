@@ -34,6 +34,26 @@ export function toolName(tool) {
   return TOOLS[tool] ?? tool
 }
 
+const LANGUAGES = {
+  python: 'Python',
+  java: 'Java',
+  javascript: 'JavaScript',
+  typescript: 'TypeScript',
+  '*': 'every file',
+}
+
+// The languages an analyzer reads, as one line.
+export function languageNames(languages) {
+  return languages.map((name) => LANGUAGES[name] ?? name).join(', ')
+}
+
+// The page of a folder at a commit on GitHub or GitLab, in short:
+// owner/repo/folder at 2aa4cc1.
+export function folderName(url) {
+  const page = /^https:\/\/[^/]+\/(.+?)\/(?:-\/)?tree\/([0-9a-f]{7})[0-9a-f]*(\/.+)?$/.exec(url)
+  return page ? `${page[1]}${page[3] ?? ''} at ${page[2]}` : url
+}
+
 const TOOL_CODES = { semgrep: 'SG', bandit: 'BN', eslint: 'ES', gitleaks: 'GL', spotbugs: 'SB' }
 
 // A tool with a code and a color of its own.

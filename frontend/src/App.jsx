@@ -3,6 +3,7 @@ import './shell.css'
 import { useApi } from './api.js'
 import FindingDetail from './FindingDetail.jsx'
 import NewScan from './NewScan.jsx'
+import Plugins from './Plugins.jsx'
 import Queue from './Queue.jsx'
 import ReportPreview from './ReportPreview.jsx'
 import ScanProgress from './ScanProgress.jsx'
@@ -15,6 +16,7 @@ import { Dot, Eyebrow } from './ui.jsx'
 //   #/scans/<id>?status=...    the review queue of one scan, with its filters
 //   #/scans/<id>/progress      the progress of one scan, from the queue to triage
 //   #/scan                     the scan page, which starts a scan
+//   #/plugins                  the analyzers: adding, turning off and removing
 //   #/findings/<id>            one finding
 //   #/findings/<id>/report     the report preview of a finding
 
@@ -60,16 +62,19 @@ export default function App() {
   const [page, id, sub] = route.parts
   const onFinding = page === 'findings' && Boolean(id)
   const onNewScan = page === 'scan'
+  const onPlugins = page === 'plugins'
   const onProgress = page === 'scans' && Boolean(id) && sub === 'progress'
   const view = onNewScan
     ? 'Start a scan'
-    : onProgress
-      ? 'Scan progress'
-      : !onFinding
-        ? 'Review queue'
-        : sub === 'report'
-          ? 'Report preview'
-          : 'Finding'
+    : onPlugins
+      ? 'Analyzers'
+      : onProgress
+        ? 'Scan progress'
+        : !onFinding
+          ? 'Review queue'
+          : sub === 'report'
+            ? 'Report preview'
+            : 'Finding'
 
   useEffect(() => {
     document.title = `${view} · Sieve`
@@ -122,6 +127,8 @@ export default function App() {
       <main className="page">
         {onNewScan ? (
           <NewScan />
+        ) : onPlugins ? (
+          <Plugins />
         ) : onProgress ? (
           <ScanProgress key={id} scan={scan} scanId={id} />
         ) : onFinding && sub === 'report' ? (

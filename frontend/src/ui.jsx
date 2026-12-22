@@ -305,6 +305,37 @@ export function Section({ id, label, count, summary, forced = false, right, clas
   )
 }
 
+const STEP_MARKS = { done: 'check', bad: 'cross' }
+const STEP_WORDS = {
+  wait: 'waiting',
+  now: 'running',
+  done: 'done',
+  warn: 'partly',
+  bad: 'failed',
+  skip: 'skipped',
+}
+
+// One step of a job in a list of class s-steps, as a row of the report
+// preview's export check: a mark in its well, what the step does, and the word
+// for its state. The step that is going or went wrong is the strong row, and
+// the others step back. Its looks are in scan.css.
+export function Step({ state, word, title, note, children }) {
+  const quiet = ['done', 'wait', 'skip'].includes(state)
+  return (
+    <li className={classes(`is-${state}`, quiet && 's-quiet', state === 'bad' && 's-bad')}>
+      <span className={`s-well is-${state}`} aria-hidden="true">
+        {STEP_MARKS[state] ? <Icon name={STEP_MARKS[state]} size={12} /> : <i />}
+      </span>
+      <div className="s-what">
+        {title}
+        {note && <span className="s-note">{note}</span>}
+        {children}
+      </div>
+      <span className="s-state">{word ?? STEP_WORDS[state]}</span>
+    </li>
+  )
+}
+
 // The keys of a screen behind one button. `keys` is a list of [caps, words],
 // where caps is one key or a list of keys: [['j', 'k'], 'move']. The ? key
 // opens and closes it, Escape closes it. `align="right"` opens the list from

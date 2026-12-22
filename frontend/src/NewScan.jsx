@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import './scan.css'
 import { postJson, useApi } from './api.js'
-import { classes, plural, repoName, when } from './format.js'
+import { classes, languageNames, plural, repoName, when } from './format.js'
 import { Button, Empty, Field, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
 
 // The scan page (issues #123 and #125): pick a repository of the scope file,
@@ -12,16 +12,12 @@ import { Button, Empty, Field, PageHead, Panel, Problem, ToolMark } from './ui.j
 
 const RECENT = 8
 
-const LANGUAGES = {
-  python: 'Python',
-  java: 'Java',
-  javascript: 'JavaScript',
-  typescript: 'TypeScript',
-  '*': 'every file',
-}
-
 function words(status) {
   return status.replaceAll('_', ' ')
+}
+
+function openProgress(scanId) {
+  window.location.hash = `#/scans/${scanId}/progress`
 }
 
 export default function NewScan() {
@@ -39,11 +35,11 @@ export default function NewScan() {
   // With one repository there is nothing to pick.
   const chosen =
     repos.length === 1 ? repos[0].url : (repos.find((repo) => repo.url === picked)?.url ?? null)
-  const tools = plugins.data ?? []
+  const tools = (plugins.data ?? []).filter((tool) => tool.enabled)
   const ticked = tools.filter((tool) => !unticked.has(tool.name))
   // Every analyzer ticked asks for none in particular, as a scan from the CLI.
   const choice = ticked.length < tools.length ? ticked.map((tool) => tool.name) : null
-  const noTool = tools.length > 0 && ticked.length === 0
+  const noTool = Boolean(plugins.data) && ticked.length === 0
 
   function toggle(name) {
     setUnticked((old) => {
@@ -65,7 +61,7 @@ export default function NewScan() {
         commit: ref.trim() || null,
         plugins: choice,
       })
-      window.location.hash = `#/scans/${started.scan_id}/progress`
+      openProgress(started.scan_id)
     } catch (error) {
       setProblem(error)
       setStarting(false)
@@ -115,15 +111,19 @@ export default function NewScan() {
           <Panel
             label="Analyzers"
             flush
-            right={tools.length > 0 && `${ticked.length} of ${tools.length} ticked`}
+            right={
+              <>
+                {tools.length > 0 && `${ticked.length} of ${tools.length} ticked`}
+                <a className="s-link" href="#/plugins">
+                  Add or remove
+                </a>
+              </>
+            }
           >
             {plugins.error && <Problem error={plugins.error} />}
             {!plugins.data && !plugins.error && <Empty loading>Reading the plug-ins.</Empty>}
             {plugins.data && tools.length === 0 && (
-              <Empty>
-                The API lists no analyzer plug-ins, so the scan runs every plug-in the worker has
-                for the repository&apos;s languages.
-              </Empty>
+              <Empty>No analyzer is turned on. Turn one on or add one first.</Empty>
             )}
             {tools.length > 0 && (
               <fieldset className="s-opts">
@@ -141,9 +141,7 @@ export default function NewScan() {
                         <ToolMark tool={tool.name} />
                         <span className="mono s-ver">{tool.tool_version}</span>
                       </span>
-                      <span className="s-opt-why">
-                        {tool.languages.map((name) => LANGUAGES[name] ?? name).join(', ')}
-                      </span>
+                      <span className="s-opt-why">{languageNames(tool.languages)}</span>
                     </span>
                   </label>
                 ))}
