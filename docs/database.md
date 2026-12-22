@@ -563,7 +563,7 @@ One row per plug-in added through Sieve, from GitHub, GitLab or a zip file (docs
 |---|---|---|---|
 | `id` | uuid | no | primary key, the `upload_id` in the payload of its jobs |
 | `job_id` | uuid | no | the `plugin_add` job, references `jobs`. Until the plug-in is added, the job's status and error say how far it is, or why it was refused. |
-| `url` | text | yes | the page of the plug-in's folder at a commit on GitHub or GitLab, with the full commit hash once the worker has fetched it. Empty for a zip file. |
+| `url` | text | yes | the page of the plug-in's folder at a commit on GitHub or GitLab, with the full commit hash. Empty for a zip file. |
 | `archive` | bytea | yes | the zip file, at most 5 MB. The API writes it, because it can't write to `sieve-data`, and the worker empties it when the job ends. |
 | `manifest` | jsonb | yes | `plugin.toml`. Empty until it has passed the checks. |
 | `name` | text | yes | the name in `manifest`, which PostgreSQL fills in |

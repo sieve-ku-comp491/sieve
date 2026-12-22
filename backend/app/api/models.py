@@ -166,8 +166,11 @@ class PluginUpload(BaseModel):
 class AddPlugin(BaseModel):
     url: str = Field(
         max_length=2000,
-        description="the page of the plug-in's folder at a commit, on github.com or gitlab.com",
-        examples=["https://github.com/owner/repository/tree/2aa4cc1/plugins/njsscan"],
+        description="the page of the plug-in's folder at a commit, with the full commit hash, on "
+        "github.com or gitlab.com",
+        examples=[
+            "https://github.com/owner/repository/tree/2aa4cc14f251e4a780e94e200aed6b36a5b15c21/njsscan"
+        ],
     )
 
 

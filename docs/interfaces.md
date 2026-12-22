@@ -232,7 +232,7 @@ The plug-ins in `plugins/` come with Sieve. Another one can be added while Sieve
 | Step | Where | What |
 |---|---|---|
 | upload | API | checks the URL, or all of a zip file, and queues a `plugin_add` job. A zip file reaches the worker through the database, because the API can't write to `sieve-data`. |
-| fetch | worker | for a URL: gets the folder with the scan's own Git code, so without credentials or redirects, and only at a commit on a branch or tag of the repository. Only the folder's files are downloaded, however large the repository is. `git archive` makes a zip file of it, so a folder and a zip file pass the same checks. |
+| fetch | worker | for a URL: gets the folder with the scan's own Git code, so without credentials or redirects, and only at a commit on a branch or tag of the repository, given by its full hash. Git takes a short one for a branch or tag of that name if there is one, so the folder could be another than the page shows. Only the folder's files are downloaded, however large the repository is. `git archive` makes a zip file of it, so a folder and a zip file pass the same checks. |
 | check | API and worker | the rules below. The files go from memory to Docker as a tar file, and none is unpacked on the worker's disk or run there. |
 | build | worker | `docker build` with the image name of `plugin.toml`, stopped after 20 minutes. The `docker` command gets no variable of the worker's environment but the ones it needs to find its programs and the Docker Engine, so no API key. |
 

@@ -24,12 +24,12 @@ def run_plugin_job(
         return _remove(upload, store, engine)
     log = ""
     try:
-        url, data = None, upload.archive
+        data = upload.archive
         if upload.url is not None:
-            url, data = fetch(parse_url(upload.url), exporter)
+            data = fetch(parse_url(upload.url), exporter)
         files = read_zip(data or b"")
         manifest = check(files, catalog.built_in())
-        store.describe(upload.id, None if url is None else str(url), manifest)
+        store.describe(upload.id, manifest)
         if any(other.manifest.name == manifest.name for other in store.added()):
             raise PluginRefused(already_there(manifest.name))
         result = engine.build_image(build_context(files), manifest.image, BUILD_MINUTES * 60)

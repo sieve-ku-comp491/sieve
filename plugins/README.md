@@ -27,7 +27,7 @@ Building needs network, to fetch the tool and its rules. Scans don't. The Bandit
 
 The plug-ins in this folder come with Sieve. Another one can be added without changing the repository or restarting anything, on the Analyzers page of the web app (Add or remove, on the scan page), from one of these:
 
-- the page of its folder at a commit on GitHub or GitLab, such as `https://github.com/<owner>/<repository>/tree/<commit hash>/<folder>`. On GitHub, the `y` key turns the page of a branch into it. The repository has to be public, and the commit on one of its branches or tags.
+- the page of its folder at a commit on GitHub or GitLab, such as `https://github.com/<owner>/<repository>/tree/<full commit hash>/<folder>`. On GitHub, the `y` key turns the page of a branch into it. A short hash is refused, because Git takes it for a branch or tag of that name if there is one. The repository has to be public, and the commit on one of its branches or tags.
 - a zip file of the folder, at most 5 MB, with at most 1,000 files and 20 MB unpacked
 
 The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copies, by the same contract as the folders here, with four more rules:

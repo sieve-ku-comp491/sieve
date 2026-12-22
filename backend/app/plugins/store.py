@@ -38,9 +38,7 @@ WHERE added_at IS NOT NULL AND removed_at IS NULL ORDER BY name
 
 UPLOAD = "SELECT id::text, url, archive, manifest, image_id FROM plugin_uploads WHERE id = %s"
 
-DESCRIBE = """
-UPDATE plugin_uploads SET url = coalesce(%(url)s, url), manifest = %(manifest)s WHERE id = %(id)s
-"""
+DESCRIBE = "UPDATE plugin_uploads SET manifest = %s WHERE id = %s"
 
 SET_ADDED = "UPDATE plugin_uploads SET image_id = %s, added_at = now() WHERE id = %s"
 
@@ -105,11 +103,10 @@ class PluginStore:
         with self._connect() as conn:
             return [_upload(row) for row in conn.execute(ADDED)]
 
-    def describe(self, upload_id: str, url: str | None, manifest: PluginManifest) -> None:
-        """Saves what the checks found: the manifest, and the URL with its full commit hash."""
-        values = {"id": upload_id, "url": url, "manifest": Jsonb(manifest.to_dict())}
+    def describe(self, upload_id: str, manifest: PluginManifest) -> None:
+        """Saves the manifest, once it has passed the checks."""
         with self._connect() as conn:
-            conn.execute(DESCRIBE, values)
+            conn.execute(DESCRIBE, (Jsonb(manifest.to_dict()), upload_id))
 
     def set_added(self, upload_id: str, image_id: str) -> None:
         with self._connect() as conn:

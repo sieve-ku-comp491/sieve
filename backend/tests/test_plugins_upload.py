@@ -33,7 +33,7 @@ from tests.test_scan_service import FIXTURE, PYGOAT, FakeEngine, FakeExporter, s
 IMAGE = "sieve-plugin-fixture:0.0.1"
 SEMGREP = "sieve-plugin-semgrep:1.183.0-16b9e6d"
 SHA = "2aa4cc14f251e4a780e94e200aed6b36a5b15c21"
-FOLDER = "https://github.com/owner/repo/tree/2aa4cc1/plugins/fixture"
+FOLDER = f"https://github.com/owner/repo/tree/{SHA}/plugins/fixture"
 SARIF = FIXTURE / "semgrep-pygoat.sarif"
 
 
@@ -242,17 +242,16 @@ def test_the_worker_as_it_starts_runs_the_job(sieve, tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("url", "clone", "page"),
+    ("url", "clone"),
     [
-        (FOLDER, "https://github.com/owner/repo.git", FOLDER.replace("2aa4cc1", SHA)),
+        (FOLDER, "https://github.com/owner/repo.git"),
         (
-            "https://gitlab.com/group/sub/repo/-/tree/2aa4cc1/plugins/fixture",
-            "https://gitlab.com/group/sub/repo.git",
             f"https://gitlab.com/group/sub/repo/-/tree/{SHA}/plugins/fixture",
+            "https://gitlab.com/group/sub/repo.git",
         ),
     ],
 )
-def test_a_plugin_from_github_or_gitlab_is_fetched_by_the_worker(sieve, url, clone, page):
+def test_a_plugin_from_github_or_gitlab_is_fetched_by_the_worker(sieve, url, clone):
     added = sieve.add_url(url)
     assert added.status_code == 202, added.text
     assert (added.json()["name"], added.json()["url"]) == (None, url)
@@ -260,10 +259,9 @@ def test_a_plugin_from_github_or_gitlab_is_fetched_by_the_worker(sieve, url, clo
 
     sieve.work()
 
-    assert sieve.github.asked == [(clone, "2aa4cc1", "plugins/fixture")]
+    assert sieve.github.asked == [(clone, SHA, "plugins/fixture")]
     assert (sieve.latest()["status"], sieve.latest()["name"]) == ("added", "fixture")
-    # The full hash, whatever the short one meant.
-    assert sieve.plugins()["fixture"]["url"] == page
+    assert sieve.plugins()["fixture"]["url"] == url
     assert sieve.engine.images[IMAGE]
 
 

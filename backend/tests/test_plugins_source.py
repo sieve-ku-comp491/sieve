@@ -33,9 +33,9 @@ SHA = "2aa4cc14f251e4a780e94e200aed6b36a5b15c21"
             "",
         ),
         (
-            "https://github.com/owner/repo/tree/2aa4cc1/my%20plugins/a",
+            f"https://github.com/owner/repo/tree/{SHA}/my%20plugins/a",
             "https://github.com/owner/repo.git",
-            "2aa4cc1",
+            SHA,
             "my plugins/a",
         ),
         (
@@ -63,6 +63,9 @@ def test_the_page_of_a_folder_at_a_commit(url, clone_url, commit, folder):
     [
         ("https://github.com/owner/repo", "the page of the plug-in's folder at a commit"),
         ("https://github.com/owner/repo/tree/main/plugins/a", "at a commit"),
+        # Git takes a short hash for the branch or tag of that name, if there is one.
+        (f"https://github.com/owner/repo/tree/{SHA[:7]}/plugins/a", "<full commit hash>"),
+        (f"https://gitlab.com/group/repo/-/tree/{SHA[:39]}/a", "<full commit hash>"),
         (f"https://github.com/owner/repo/blob/{SHA}/plugin.toml", "at a commit"),
         (
             "https://gitlab.com/group/repo/-/tree/main/a",
@@ -137,12 +140,22 @@ class LocalExporter(CheckoutExporter):
 
 def test_a_folder_at_a_commit_is_fetched_as_a_zip_file(repository):
     exporter = LocalExporter(repository["path"])
-    short = parse_url(f"https://github.com/o/r/tree/{repository['commit'][:7]}/plugins/fixture")
-    url, data = fetch(short, exporter)
+    url = parse_url(f"https://github.com/o/r/tree/{repository['commit']}/plugins/fixture")
+    data = fetch(url, exporter)
     assert exporter.cloned == ["https://github.com/o/r.git"]
-    assert str(url) == f"https://github.com/o/r/tree/{repository['commit']}/plugins/fixture"
     assert read_zip(data) == FILES
     assert check(read_zip(data), []).name == "fixture"
+
+
+def test_a_branch_named_like_the_commit_doesnt_take_its_place(repository, tmp_path):
+    """Its owner could push one after the page was read. Git takes a full hash for the commit."""
+    commit, repo = repository["commit"], tmp_path / "repo"
+    git(repository["path"], "clone", "-q", ".", str(repo))
+    (repo / "plugins" / "fixture" / "run.sh").write_text("other\n", encoding="utf-8")
+    git(repo, "commit", "-qam", "changed")
+    git(repo, "update-ref", f"refs/heads/{commit}", "HEAD")
+    url = parse_url(f"https://github.com/o/r/tree/{commit}/plugins/fixture")
+    assert read_zip(fetch(url, LocalExporter(repo))) == FILES
 
 
 @pytest.mark.parametrize(
@@ -178,7 +191,7 @@ def test_a_folder_with_too_many_files_is_refused(repository, monkeypatch):
 
 def test_a_link_in_the_folder_is_refused(repository):
     url = parse_url(f"https://github.com/o/r/tree/{repository['commit']}/linked")
-    _, data = fetch(url, LocalExporter(repository["path"]))
+    data = fetch(url, LocalExporter(repository["path"]))
     with pytest.raises(PluginRefused, match="has a link or special file: 'environ'"):
         read_zip(data)
 

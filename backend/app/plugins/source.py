@@ -12,13 +12,14 @@ from app.scan.exporter import CheckoutExporter, ExportError
 from app.scan.scope import UrlError, normalize_url
 
 # The page of a folder at a commit, by host. A branch or tag instead of the commit is refused,
-# since the plug-in behind it could change.
+# since the plug-in behind it could change. So is a short hash, because Git prefers a branch or tag
+# of that name, which the owner could push after the page was read.
 FOLDER_PAGE = {
     "github.com": re.compile(
-        r"/(?P<repo>[^/]+/[^/]+)/tree/(?P<commit>[0-9a-f]{7,40})(?:/(?P<folder>.+))?"
+        r"/(?P<repo>[^/]+/[^/]+)/tree/(?P<commit>[0-9a-f]{40})(?:/(?P<folder>.+))?"
     ),
     "gitlab.com": re.compile(
-        r"/(?P<repo>[^/]+(?:/[^/]+)+)/-/tree/(?P<commit>[0-9a-f]{7,40})(?:/(?P<folder>.+))?"
+        r"/(?P<repo>[^/]+(?:/[^/]+)+)/-/tree/(?P<commit>[0-9a-f]{40})(?:/(?P<folder>.+))?"
     ),
 }
 TREE = {"github.com": "tree", "gitlab.com": "-/tree"}
@@ -58,21 +59,21 @@ def parse_url(url: str) -> FolderUrl:
     if match is None:
         raise PluginRefused(
             "the URL must be the page of the plug-in's folder at a commit, such as "
-            f"https://{parts.netloc}/<owner>/<repository>/{TREE[parts.netloc]}/<commit hash>/"
-            "<folder>. On GitHub, the y key turns the page of a branch into it."
+            f"https://{parts.netloc}/<owner>/<repository>/{TREE[parts.netloc]}/"
+            "<full commit hash>/<folder>. On GitHub, the y key turns the page of a branch into it."
         )
     return FolderUrl(parts.netloc, match["repo"], match["commit"], unquote(match["folder"] or ""))
 
 
-def fetch(url: FolderUrl, exporter: CheckoutExporter) -> tuple[FolderUrl, bytes]:
-    """The folder as a zip file, and its URL with the full commit hash."""
+def fetch(url: FolderUrl, exporter: CheckoutExporter) -> bytes:
+    """The folder as a zip file."""
     with tempfile.TemporaryDirectory(prefix="sieve-plugin-") as work:
         try:
-            sha, archive = exporter.zip_folder(
+            _, archive = exporter.zip_folder(
                 url.clone_url, url.commit, url.folder, Path(work), MAX_FILES
             )
         except ExportError as error:
             raise PluginRefused(str(error)) from None
         if archive.stat().st_size > MAX_ZIP_BYTES:
             raise PluginRefused(f"the folder is larger than {MAX_ZIP_BYTES // MB} MB as a zip file")
-        return FolderUrl(url.host, url.repo, sha, url.folder), archive.read_bytes()
+        return archive.read_bytes()
