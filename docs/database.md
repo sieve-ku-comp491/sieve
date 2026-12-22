@@ -612,8 +612,8 @@ The result of triage for one triage item: the false-positive check and the sever
 | `verdict` | text | no | `true_positive`, `false_positive` or `unsure` |
 | `reasoning` | text | no | why, in a few sentences a reviewer can check |
 | `cited_lines` | jsonb | no | the code the reasoning relies on: a list of `{"file", "start_line", "end_line"}`, at least one (requirement F4). The review screen highlights these lines. |
-| `injection_suspected` | boolean | no | true when the code has comments or strings that look like instructions to an AI. The review screen shows a warning (requirement N4). |
-| `injection_lines` | jsonb | no | the comments or strings that set the flag, as a list of `{"file", "start_line", "end_line"}`, so the review screen can mark them. Empty list when the flag is false. |
+| `injection_suspected` | boolean | no | true when the code behind the verdict has comments or strings that look like instructions to an AI: the item's code, what the agent's tools returned, or the cited lines. The review screen shows a warning (requirement N4). |
+| `injection_lines` | jsonb | no | the comments or strings that set the flag, as a list of `{"file", "start_line", "end_line"}`, so the review screen can mark them. They can be in other files than the finding. Empty list when the flag is false. |
 | `model_version` | text | no | the exact version of the model that gave the final verdict |
 | `cvss_v4_vector` | text | no | the CVSS v4.0 base vector, such as `CVSS:4.0/AV:N/AC:L/AT:N/PR:N/UI:N/VC:H/VI:H/VA:H/SC:N/SI:N/SA:N` |
 | `cvss_v4_score` | numeric(3,1) | no | computed from the vector with FIRST's algorithm, never chosen by the LLM. From 0.0 to 10.0. |
