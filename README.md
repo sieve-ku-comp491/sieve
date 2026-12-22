@@ -50,7 +50,11 @@ More analyzers can be added from the web app while Sieve runs, from GitHub, GitL
 
 Never commit `.env`.
 
-Build the plug-in images once, as plugins/README.md describes. Then start the back end, the worker and PostgreSQL with one command:
+Build the images of the plug-ins, and get the ones of the PoC sandbox, once:
+
+    python3 scripts/build_images.py
+
+Then start the back end, the worker and PostgreSQL with one command:
 
     docker compose up --build
 
