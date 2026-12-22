@@ -167,7 +167,11 @@ export default function NewScan() {
               </Field>
               <div className="s-go">
                 {!chosen && <p className="s-reason">Pick a repository to scan.</p>}
-                {chosen && noTool && <p className="s-reason">Tick at least one analyzer.</p>}
+                {chosen && noTool && (
+                  <p className="s-reason">
+                    {tools.length > 0 ? 'Tick at least one analyzer.' : 'Turn an analyzer on first.'}
+                  </p>
+                )}
                 {problem && <Problem error={problem} />}
                 <Button
                   variant="primary"
