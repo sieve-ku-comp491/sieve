@@ -152,7 +152,7 @@ export default function App() {
         ) : onAccount ? (
           <Account account={account} />
         ) : onProgress ? (
-          <ScanProgress key={id} scan={scan} scanId={id} />
+          <ScanProgress key={id} scan={scan} scanId={id} account={account.data} />
         ) : onFinding && sub === 'report' ? (
           <ReportPreview key={id} findingId={id} reviewer={reviewer.trim()} onScan={setSeenScan} />
         ) : onFinding ? (

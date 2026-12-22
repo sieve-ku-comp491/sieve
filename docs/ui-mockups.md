@@ -44,6 +44,8 @@ On a Sieve with accounts, the header shows the person's email address in place o
 - Which models triage the person's scans now, what triage sends to the provider, and what a run may cost.
 - Sign out, which ends the login of the browser.
 
+The progress page of a scan without triage offers to connect a key, or with a key to triage it now.
+
 ## Scan progress
 
 ![Scan progress](../frontend/screenshots/scan-progress.png)
