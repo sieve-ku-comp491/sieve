@@ -4,6 +4,8 @@ import json
 import random
 from collections import Counter
 
+import pytest
+
 from app.eval import labeled_sample, metrics, sources
 from app.eval.__main__ import main
 
@@ -99,3 +101,24 @@ def test_the_committed_labels_are_complete():
     }
     # The metric reads the same file.
     assert len(metrics.read_labels(labeled_sample.LABELS_FILE)) == 100
+
+
+@pytest.mark.parametrize(
+    "name, counts",
+    [
+        ("webgoat", {"true_positive": 10, "false_positive": 14}),
+        ("pygoat", {"true_positive": 3, "false_positive": 6, "unclear": 1}),
+    ],
+)
+def test_the_committed_secret_labels_cover_the_whole_gitleaks_scan(name, counts):
+    file = labeled_sample.LABELS_FILE.with_name(f"{name}-secret-labels.csv")
+    rows = labeled_sample.read_rows(file)
+    (source,) = [s for s in sources.load_sources() if s.name == name]
+    assert {row.tool for row in rows} == {"gitleaks"}
+    assert {row.tool_findings for row in rows} == {len(rows)}
+    assert {row.commit for row in rows} == {source.commit}
+    assert all(row.reason.strip() for row in rows)
+    # The counts in docs/evaluation.md, "Secrets of WebGoat and PyGoat".
+    assert Counter(row.label for row in rows) == counts
+    # The metric reads the same file.
+    assert len(metrics.read_labels(file)) == len(rows)
