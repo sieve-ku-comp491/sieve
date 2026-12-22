@@ -314,10 +314,10 @@ def test_a_plugin_that_breaks_a_rule_is_refused_with_the_reason_and_never_built(
 
 def test_a_reason_that_quotes_a_nul_character_is_kept_without_it(sieve):
     """PostgreSQL can't store the character, and the worker has to outlive the plug-in."""
-    sieve.github.folder = zipped(FILES | {"Dockerfile": b"FROM a\x00b\n"})
-    sieve.add_url()
+    sieve.engine.fails = BuildResult(None, "ERROR: a\x00b\n")
+    sieve.add_zip()
     sieve.work()
-    assert sieve.latest()["error"].startswith("Dockerfile: FROM ab: write the image")
+    assert sieve.latest()["error"] == "the image can't be built: ab"
 
 
 def test_a_zip_file_over_the_limit_is_refused_while_it_is_read(sieve):
