@@ -21,6 +21,7 @@ TYPES = {
     "int": "integer",
     "bigint": "bigint",
     "bool": "boolean",
+    "bytea": "bytea",
     "numeric": "numeric",
     "jsonb": "jsonb",
     "timestamptz": "timestamp with time zone",
@@ -43,7 +44,7 @@ def documented_tables() -> dict[str, dict[str, str]]:
 
 def test_the_er_diagram_is_read():
     tables = documented_tables()
-    assert len(tables) == 22
+    assert len(tables) == 24
     assert tables["locations"]["id"] == "bigint"
     assert tables["scans"]["languages"] == "ARRAY"
 

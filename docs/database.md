@@ -46,6 +46,7 @@ erDiagram
   program_scopes ||--o{ program_assets : "lists"
   reports ||--o{ submissions : "submitted in"
   program_scopes ||--o{ submissions : "received"
+  jobs ||--o| plugin_uploads : "adds"
 
   scans {
     uuid id PK
@@ -332,6 +333,23 @@ erDiagram
     text submitted_by
     timestamptz submitted_at
   }
+  plugin_uploads {
+    uuid id PK
+    uuid job_id FK
+    text url
+    bytea archive
+    jsonb manifest
+    text name
+    text image_id
+    text log
+    timestamptz created_at
+    timestamptz added_at
+    timestamptz removed_at
+  }
+  plugins_off {
+    text name PK
+    timestamptz turned_off_at
+  }
   jobs {
     uuid id PK
     text kind
@@ -525,9 +543,9 @@ The queue of background jobs (docs/architecture.md, deployment view). Like `anal
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
 | `id` | uuid | no | primary key, returned by the API when it starts a job |
-| `kind` | text | no | `scan`, `triage`, `report_draft`, `poc_guide` or `poc_check` |
+| `kind` | text | no | `scan`, `triage`, `report_draft`, `poc_guide`, `poc_check`, `plugin_add` or `plugin_remove` |
 | `status` | text | no | `queued`, `running`, `succeeded` or `failed` |
-| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group, and `{"report_id": "..."}` for a PoC guide or a PoC check (docs/poc.md). Never image names, paths or flags (docs/architecture.md). |
+| `payload` | jsonb | no | only IDs: `{"scan_id": "..."}` for a scan, `{"triage_run_id": "..."}` for a triage, `{"item_id": "...", "finding_ids": ["..."]}` for a first report draft and `{"item_id": "...", "report_id": "..."}` for a new one, where `item_id` is the group's ID, or the finding's without a group, `{"report_id": "..."}` for a PoC guide or a PoC check (docs/poc.md), and `{"upload_id": "..."}` for adding a plug-in or removing its image. Never image names, paths or flags (docs/architecture.md). |
 | `error` | text | yes | why the job failed |
 | `created_at` | timestamptz | no | |
 | `started_at` | timestamptz | yes | |
@@ -536,6 +554,37 @@ The queue of background jobs (docs/architecture.md, deployment view). Like `anal
 A job's status only says whether the worker finished it. A triage run's budget, its cost and whether it stopped at the budget are in `triage_runs` on the review side, so a triage that stops at its budget is a `succeeded` job whose run has the status `stopped_at_budget`. The column that points to that run is called `triage_run_id`, never `run_id`, which in `findings` means the plug-in run.
 
 When the worker starts, it marks every job still `running` as `failed` with the error `interrupted`, together with that job's scan and the scan's unfinished plug-in runs (docs/architecture.md).
+
+### plugin_uploads
+
+One row per plug-in added through Sieve, from GitHub, GitLab or a zip file (docs/interfaces.md, Adding and removing a plug-in). The plug-ins in the plugins folder have no row. The row stays when the plug-in is removed, and nothing refers to it from a scan, so earlier scans keep their runs and findings.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `id` | uuid | no | primary key, the `upload_id` in the payload of its jobs |
+| `job_id` | uuid | no | the `plugin_add` job, references `jobs`. Until the plug-in is added, the job's status and error say how far it is, or why it was refused. |
+| `url` | text | yes | the page of the plug-in's folder at a commit on GitHub or GitLab, with the full commit hash once the worker has fetched it. Empty for a zip file. |
+| `archive` | bytea | yes | the zip file, at most 5 MB. The API writes it, because it can't write to `sieve-data`, and the worker empties it when the job ends. |
+| `manifest` | jsonb | yes | `plugin.toml`. Empty until it has passed the checks. |
+| `name` | text | yes | the name in `manifest`, which PostgreSQL fills in |
+| `image_id` | text | yes | the ID of the image the worker built, so that only this image is removed with the plug-in |
+| `log` | text | yes | the last 20,000 bytes of the build's output |
+| `created_at` | timestamptz | no | |
+| `added_at` | timestamptz | yes | when the image was built. From then on, scans can run the plug-in. |
+| `removed_at` | timestamptz | yes | when it was removed |
+
+`name` is unique among the plug-ins that are added and not removed. Check constraints require the manifest and the image for an added plug-in, and `added_at` for a removed one.
+
+### plugins_off
+
+The plug-ins turned off, whether they were uploaded or are in the plugins folder. No scan runs them. Removing an uploaded plug-in removes its row here too.
+
+| Column | Type | Can be empty | Meaning |
+|---|---|---|---|
+| `name` | text | no | primary key, the plug-in's name |
+| `turned_off_at` | timestamptz | no | |
+
+Migration `0011_plugins.sql` creates both tables, adds `plugin_add` and `plugin_remove` to the kinds of `jobs`, and adds `adapter` to `analyzer_runs`.
 
 ## Review side
 

@@ -23,6 +23,11 @@ def test_defaults_and_build_step():
     assert manifest.build == BuildStep(image="sieve-plugin-spotbugs-build:jdk25")
 
 
+def test_a_manifest_is_written_as_it_is_read():
+    for data in (SEMGREP, SEMGREP | {"build": {"image": "sieve-plugin-spotbugs-build:jdk25"}}):
+        assert PluginManifest.from_dict(data).to_dict() == data
+
+
 @pytest.mark.parametrize(
     "change",
     [

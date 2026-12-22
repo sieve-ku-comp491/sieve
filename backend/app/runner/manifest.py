@@ -107,6 +107,18 @@ class PluginManifest:
             build=build,
         )
 
+    def to_dict(self) -> dict:
+        """What from_dict() reads, as in plugin.toml."""
+        data = {
+            "name": self.name,
+            "image": self.image,
+            "languages": list(self.languages),
+            "adapter": self.adapter,
+            "timeout_seconds": self.timeout_seconds,
+            "versions": {"tool": self.tool_version, "rules": self.rules_version},
+        }
+        return data if self.build is None else data | {"build": {"image": self.build.image}}
+
     def scans_every_file(self) -> bool:
         return self.languages == ("*",)
 
