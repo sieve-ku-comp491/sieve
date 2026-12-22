@@ -54,6 +54,9 @@ UPDATE triage_runs SET status = 'failed', error = 'interrupted', finished_at = n
 WHERE id = %(id)s AND status = 'running'
 """
 
+# The zip file of an upload is kept only for its job.
+INTERRUPTED_UPLOAD = "UPDATE plugin_uploads SET archive = NULL WHERE id = %(id)s"
+
 INTERRUPTED_RUNS = """
 UPDATE analyzer_runs SET status = 'failed', reason = 'interrupted', finished_at = now()
 WHERE scan_id = %(id)s AND status IN ('pending', 'building', 'running')
@@ -107,7 +110,8 @@ class PostgresJobQueue:
     def recover_interrupted(self) -> list[str]:
         """For a worker that is starting: every job still running was interrupted. Marks it
         failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
-        and returns the IDs of those scans so their leftover containers can be removed."""
+        drops the zip file of an upload, and returns the IDs of those scans so their leftover
+        containers can be removed."""
         scan_ids = []
         with psycopg.connect(self._conninfo) as conn:
             for kind, payload in conn.execute(INTERRUPTED_JOBS).fetchall():
@@ -115,6 +119,8 @@ class PostgresJobQueue:
                     scan_ids.append(payload["scan_id"])
                 elif kind == "triage" and payload.get("triage_run_id"):
                     conn.execute(INTERRUPTED_TRIAGE_RUN, {"id": payload["triage_run_id"]})
+                elif kind == "plugin_add" and payload.get("upload_id"):
+                    conn.execute(INTERRUPTED_UPLOAD, {"id": payload["upload_id"]})
             for scan_id in scan_ids:
                 conn.execute(INTERRUPTED_SCAN, {"id": scan_id})
                 conn.execute(INTERRUPTED_RUNS, {"id": scan_id})

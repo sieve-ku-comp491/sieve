@@ -1,14 +1,15 @@
 """The worker: takes jobs from the queue and runs them (docs/architecture.md, "Background jobs").
 
-python -m app.worker runs until it is stopped. It handles scan jobs, triage jobs, which run
-a triage run that app.triage.run.queue_triage() recorded, report_draft jobs, which the API
-queues through app.reports.jobs, and poc_guide and poc_check jobs, which it queues through
-app.poc.jobs (docs/poc.md). When a scan job ends with the scan completed or partial, the
-worker queues the scan's triage run, with a budget of US$0.02 for each finding that isn't hidden
-(requirement N1), so a scan goes on to triage without a step outside Sieve (T5.2). Sieve runs
-exactly one worker. When it starts, every job still marked as running was interrupted: the job
-is marked failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
-and the scan's containers are removed, together with the containers and networks of any PoC
+python -m app.worker runs until it is stopped. It handles scan jobs, triage jobs, which run a
+triage run that app.triage.run.queue_triage() recorded, report_draft jobs, which the API queues
+through app.reports.jobs, poc_guide and poc_check jobs, which it queues through app.poc.jobs
+(docs/poc.md), and plugin_add and plugin_remove jobs, which it queues through app.plugins.store
+(docs/interfaces.md, "Adding and removing a plug-in"). When a scan job ends with the scan completed
+or partial, the worker queues the scan's triage run, with a budget of US$0.02 for each finding that
+isn't hidden (requirement N1), so a scan goes on to triage without a step outside Sieve (T5.2).
+Sieve runs exactly one worker. When it starts, every job still marked as running was interrupted:
+the job is marked failed, with its scan and the scan's unfinished plug-in runs, or with its triage
+run, and the scan's containers are removed, together with the containers and networks of any PoC
 check that was running.
 
 Settings, from the environment: DATABASE_URL, SIEVE_SCOPE_FILE, SIEVE_PLUGINS_DIR, the runner's
@@ -31,10 +32,15 @@ from pathlib import Path
 
 from app.adapters import AdapterRegistry
 from app.llm.catalog import load_catalog
+from app.plugins.catalog import PluginCatalog
+from app.plugins.jobs import run_plugin_job
+from app.plugins.package import PluginRefused
+from app.plugins.store import ADD, REMOVE, PluginStore
 from app.poc.jobs import GUIDE, run_check_job, run_guide_job
 from app.poc.sandbox import DockerSandbox
 from app.reports.jobs import run_draft_job
-from app.runner import DockerEngine, PluginRegistry, PluginRunner, RunnerSettings
+from app.runner import DockerEngine, PluginRunner, RunnerSettings
+from app.scan.exporter import CheckoutExporter
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import Job, PostgresJobQueue
@@ -50,7 +56,7 @@ from app.triage.run import (
 
 log = logging.getLogger("app.worker")
 
-KINDS = ["scan", "triage", "report_draft", "poc_guide", "poc_check"]
+KINDS = ["scan", "triage", "report_draft", "poc_guide", "poc_check", ADD, REMOVE]
 POLL_SECONDS = 2.0
 
 # The scan statuses that triage takes (app.dedup.store.GROUPABLE).
@@ -97,11 +103,12 @@ def triage_job(conninfo: str, job: Job, *, data_dir: Path, workers: int) -> str:
 
 
 class Worker:
-    """triage runs a triage job and returns its run's status, draft runs a report_draft job and
-    poc runs a poc_guide or poc_check job, and both return what the log says about it. Without
-    them, those jobs fail. after_scan gets the ID of each scan whose job ended with the scan
-    completed or partial, to queue its triage. An error there is logged and leaves the scan and
-    its job as they are. sandbox, when given, removes what an interrupted PoC check left."""
+    """triage runs a triage job and returns its run's status. draft runs a report_draft job, poc
+    a poc_guide or poc_check job and plugin a plugin_add or plugin_remove job, and each returns
+    what the log says about it. Without them, those jobs fail. after_scan gets the ID of each
+    scan whose job ended with the scan completed or partial, to queue its triage. An error there
+    is logged and leaves the scan and its job as they are. sandbox, when given, removes what an
+    interrupted PoC check left."""
 
     def __init__(
         self,
@@ -112,6 +119,7 @@ class Worker:
         after_scan: Callable[[str], None] | None = None,
         draft: Callable[[Job], str] | None = None,
         poc: Callable[[Job], str] | None = None,
+        plugin: Callable[[Job], str] | None = None,
         sandbox: DockerSandbox | None = None,
     ):
         self.queue = queue
@@ -121,6 +129,7 @@ class Worker:
         self.after_scan = after_scan
         self.draft = draft
         self.poc = poc
+        self.plugin = plugin
         self.sandbox = sandbox
 
     def recover(self) -> None:
@@ -138,6 +147,9 @@ class Worker:
         log.info("job %s: %s %s", job.id, job.kind, job.payload)
         try:
             status = self._run(job)
+        except PluginRefused as error:
+            log.info("job %s: the plug-in is refused: %s", job.id, error)
+            self.queue.finish(job.id, error=str(error))
         except Exception as error:
             log.exception("job %s failed", job.id)
             message = f"{type(error).__name__}: {error}"
@@ -171,6 +183,10 @@ class Worker:
             if self.poc is None:
                 raise RuntimeError("this worker runs no PoC jobs")
             return self.poc(job)
+        if job.kind in (ADD, REMOVE):
+            if self.plugin is None:
+                raise RuntimeError("this worker adds and removes no plug-ins")
+            return self.plugin(job)
         return self.service.run_scan(str(job.payload["scan_id"]))
 
     def _fail_scan(self, job: Job, message: str) -> None:
@@ -221,13 +237,15 @@ def main() -> int:
         return 2
     settings = RunnerSettings.from_env()
     store = PostgresRunStore(conninfo)
-    runner = PluginRunner(DockerEngine.from_env(), store, settings)
-    plugins = PluginRegistry.load(Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins")))
-    log.info("plug-ins: %s", ", ".join(p.name for p in plugins.all()) or "none")
+    engine = DockerEngine.from_env()
+    runner = PluginRunner(engine, store, settings)
+    plugins_dir = Path(os.environ.get("SIEVE_PLUGINS_DIR", "/plugins"))
+    plugins = PluginCatalog(plugins_dir, PluginStore(conninfo))
+    log.info("plug-ins: %s", ", ".join(p.name for p in plugins.enabled().all()) or "none")
     service = ScanService(
         Path(os.environ.get("SIEVE_SCOPE_FILE", DEFAULT_SCOPE_FILE)),
         store=store,
-        plugins=plugins,
+        plugins=plugins.enabled,
         runner=runner,
         adapters=AdapterRegistry(),
         data_dir=settings.data_dir,
@@ -280,6 +298,9 @@ def main() -> int:
             after_scan=after_scan,
             draft=draft,
             poc=poc,
+            plugin=partial(
+                run_plugin_job, catalog=plugins, engine=engine, exporter=CheckoutExporter()
+            ),
             sandbox=sandbox,
         ).forever()
     except KeyboardInterrupt:

@@ -6,7 +6,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, Request
 
-from app.runner.manifest import ManifestError, PluginRegistry
+from app.plugins.catalog import PluginCatalog
+from app.plugins.store import PluginStore
 from app.scan.scope import DEFAULT_SCOPE_FILE
 from app.scan.service import ScanService
 from app.store.jobs import PostgresJobQueue
@@ -45,14 +46,17 @@ def get_reader(request: Request) -> FindingsReader:
     return FindingsReader(settings.database_url)
 
 
+def get_catalog(request: Request) -> PluginCatalog:
+    """The plug-ins. Without a database, only those in the plugins folder."""
+    settings = get_settings(request)
+    store = PluginStore(settings.database_url) if settings.database_url else None
+    return PluginCatalog(settings.plugins_dir, store)
+
+
 def get_scan_service(request: Request) -> ScanService:
     """The API side of the scan service: the scope check, the plug-ins a scan may choose and
-    the job queue. The queue connects only after every check has passed, so a refused request
-    never reaches the database."""
+    the job queue. The scope check runs first, so a repository that isn't in scope never reaches
+    the database, and nothing is stored before every check has passed."""
     settings = get_settings(request)
     queue = PostgresJobQueue(settings.database_url) if settings.database_url else None
-    try:
-        plugins = PluginRegistry.load(settings.plugins_dir)
-    except ManifestError as error:
-        raise HTTPException(500, str(error)) from None
-    return ScanService(settings.scope_file, queue=queue, plugins=plugins)
+    return ScanService(settings.scope_file, queue=queue, plugins=get_catalog(request).enabled)

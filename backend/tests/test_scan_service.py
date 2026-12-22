@@ -156,7 +156,7 @@ def service(tmp_path, store, exporter, engine, plugins) -> ScanService:
         scope_file(tmp_path),
         store=store,
         exporter=exporter,
-        plugins=PluginRegistry(plugins),
+        plugins=lambda: PluginRegistry(plugins),
         runner=PluginRunner(engine, store, settings),
         adapters=AdapterRegistry([SemgrepAdapter()]),
         data_dir=data_dir,
@@ -215,6 +215,30 @@ def test_a_scan_whose_chosen_plugins_read_none_of_its_languages_fails_naming_the
     assert store.runs == {}
 
 
+def test_the_plugins_are_read_again_for_every_scan(tmp_path):
+    store = MemoryStore()
+    engine = FakeEngine({SEMGREP.image: FIXTURE / "semgrep-pygoat.sarif", CRASHER.image: None})
+    plugins = [SEMGREP]
+    scans = service(tmp_path, store, FakeExporter(FIXTURE / "pygoat"), engine, plugins)
+    scans.run_scan(store.add_scan(PYGOAT, requested_ref="HEAD"))
+    plugins.append(CRASHER)
+    scans.run_scan(store.add_scan(PYGOAT, requested_ref="HEAD"))
+    assert [run.plugin for run in store.runs.values()] == ["semgrep", "semgrep", "crasher"]
+
+
+def test_a_scan_fails_before_the_clone_when_a_chosen_plugin_is_gone(tmp_path):
+    store = MemoryStore()
+    scan_id = store.add_scan(PYGOAT, requested_ref="HEAD", plugins=("semgrep", "crasher"))
+    exporter = FakeExporter(FIXTURE / "pygoat")
+    scans = service(tmp_path, store, exporter, FakeEngine({}), [SEMGREP])
+
+    assert scans.run_scan(scan_id) == "failed"
+    assert store.scans[scan_id]["error"] == (
+        "not a plug-in that is turned on: 'crasher'. Turned on are semgrep."
+    )
+    assert exporter.calls == [] and store.runs == {}
+
+
 class RecordingQueue:
     def __init__(self) -> None:
         self.calls: list[tuple] = []
@@ -227,10 +251,13 @@ class RecordingQueue:
 def test_a_scan_request_names_each_chosen_plugin_once_or_nothing_is_queued(tmp_path):
     queue = RecordingQueue()
     registry = PluginRegistry([SEMGREP, SPOTBUGS])
-    scans = ScanService(scope_file(tmp_path), queue=queue, plugins=registry)
+    scans = ScanService(scope_file(tmp_path), queue=queue, plugins=lambda: registry)
 
-    with pytest.raises(PluginChoiceError, match="no plug-in named 'bandit'"):
+    with pytest.raises(PluginChoiceError) as refused:
         scans.start_scan(PYGOAT, None, ["semgrep", "bandit"])
+    assert str(refused.value) == (
+        "not a plug-in that is turned on: 'bandit'. Turned on are semgrep, spotbugs."
+    )
     with pytest.raises(PluginChoiceError, match="at least one"):
         scans.start_scan(PYGOAT, None, [])
     assert queue.calls == []

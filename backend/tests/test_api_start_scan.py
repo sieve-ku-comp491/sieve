@@ -196,15 +196,39 @@ def test_f2_1_a_refused_scan_leaves_no_scan_and_no_job(database, tmp_path):
     ("plugins", "problem"),
     [
         ([], "at least 1 item"),
-        (["semgrep", "nosuch"], "no plug-in named 'nosuch'. The plug-ins are bandit, eslint,"),
+        (["semgrep", "nosuch"], "not a plug-in that is turned on: 'nosuch'. Turned on are bandit,"),
     ],
 )
-def test_an_empty_or_unknown_choice_of_plugins_is_refused_before_anything_is_stored(
-    tmp_path, plugins, problem
+def test_an_empty_or_unknown_choice_of_plugins_is_refused_and_nothing_is_stored(
+    database, tmp_path, plugins, problem
 ):
-    response = client(scope(tmp_path)).post("/scans", json={"repo_url": PYGOAT, "plugins": plugins})
+    scans_before = count(database, "SELECT count(*) FROM scans")
+    response = client(scope(tmp_path), database).post(
+        "/scans", json={"repo_url": PYGOAT, "plugins": plugins}
+    )
     assert response.status_code == 422
     assert problem in response.text
+    assert count(database, "SELECT count(*) FROM scans") == scans_before
+
+
+def test_a_manifest_that_cant_be_loaded_refuses_the_scan_naming_it(tmp_path):
+    manifest = tmp_path / "plugins" / "broken" / "plugin.toml"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text('name = "broken"\n', encoding="utf-8")
+    settings = Settings(
+        token=TOKEN,
+        database_url=None,
+        data_dir=tmp_path,
+        scope_file=scope(tmp_path),
+        plugins_dir=tmp_path / "plugins",
+    )
+    response = TestClient(
+        create_app(settings),
+        base_url="http://localhost",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    ).post("/scans", json={"repo_url": PYGOAT})
+    assert response.status_code == 500
+    assert str(manifest) in response.json()["detail"]
 
 
 def test_the_chosen_plugins_are_stored_once_each_in_the_order_given(database, tmp_path):
