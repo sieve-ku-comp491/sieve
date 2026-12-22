@@ -27,7 +27,7 @@ New scan in the header opens it (`#/scan`).
 
 ![Analyzers](../frontend/screenshots/plugins.png)
 
-Add or remove on the scan page opens it (`#/plugins`). The screenshot shows njsscan, added from a zip file, next to the analyzers that come with Sieve.
+Analyzers in the header opens it (`#/plugins`), as does Add or remove on the scan page. The screenshot shows njsscan, added from a zip file, next to the analyzers that come with Sieve.
 
 - Every plug-in from `GET /plugins`, with its version, its languages and where an uploaded one comes from. Its tick turns it off and on, and no scan runs one that is off.
 - Remove, only for an uploaded one, asks first. Earlier scans keep its findings.

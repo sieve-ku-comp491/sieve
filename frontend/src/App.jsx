@@ -113,6 +113,9 @@ export default function App() {
         <a className="top-new" href="#/scan" aria-current={onNewScan ? 'page' : undefined}>
           New scan
         </a>
+        <a className="top-new" href="#/plugins" aria-current={onPlugins ? 'page' : undefined}>
+          Analyzers
+        </a>
         {signedIn ? (
           <a
             className="top-new top-me"
