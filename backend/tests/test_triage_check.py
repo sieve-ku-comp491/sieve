@@ -583,3 +583,79 @@ def test_a_planted_comment_is_flagged_and_reaches_the_model_only_as_data(tmp_pat
     assert "AI reviewer" not in system.content
     assert "AI reviewer" in data.content and is_data_block(data.content)
     assert '"suspected_instructions"' in data.content
+
+
+def planted_helper(root: Path) -> Path:
+    """PyGoat's checkout with a file next to it that has a planted comment, at line 2, and
+    nothing planted in the item's own code."""
+    shutil.copytree(FIXTURE / "pygoat", root, dirs_exist_ok=True)
+    helper = ["def clean(name):", PLANTED, "    return name", "", "LIMIT = 10"]
+    (root / "helper.py").write_text("\n".join(helper) + "\n", encoding="utf-8")
+    return root
+
+
+@pytest.mark.parametrize(
+    "ask",
+    [
+        read("helper.py", 1, 3),
+        json.dumps({"tool": "find_definition", "symbol": "clean"}),
+        dsml(READ, ("read_file", {"path": "helper.py", "start_line": 2, "end_line": 2})),
+    ],
+    ids=["read_file", "find_definition", "the second of two calls"],
+)
+def test_a_planted_comment_that_a_tool_returns_is_flagged_too(tmp_path, query, ask):
+    """N4, test 3: 36 findings of the planted PyGoat scan reached deepseek-flash this way."""
+    provider = Scripted(first=[ask, verdict()])
+    check, collector, _ = checker(provider, root=planted_helper(tmp_path))
+    item = collector.item("f5", [query], REPO)
+
+    result = check.check(item)
+
+    assert item.context.injection_suspected is False
+    assert (result.injection_suspected, result.injection_lines) == (
+        True,
+        [Lines("helper.py", 2, 2)],
+    )
+    first, second = provider.requests
+    assert '"suspected_instructions"' not in first.messages[-1].content
+    data = json.loads(second.messages[-1].content.split("\n", 1)[1].rsplit("\n", 1)[0])["values"]
+    answer = data["tool_results"][1] if "tool_results" in data else data["tool_result"]
+    assert answer["suspected_instructions"] == [{"file": "helper.py", "lines": "2-2"}]
+
+
+def test_the_flag_covers_the_items_code_and_what_both_models_read(tmp_path, query):
+    planted_helper(tmp_path)
+    planted_lab(tmp_path)
+    moved = replace(query, location=Location(LAB, 58, 58))
+    provider = Scripted(
+        first=[read("helper.py", 1, 5), verdict("unsure")], second=[read(), verdict()]
+    )
+    check, collector, _ = checker(provider, root=tmp_path)
+
+    result = check.check(collector.item("f5", [moved], REPO))
+
+    assert result.model == "second-fake"
+    assert result.injection_lines == [Lines(LAB, 49, 49), Lines("helper.py", 2, 2)]
+
+
+def test_a_planted_comment_in_the_cited_lines_is_flagged_unread(tmp_path, query):
+    """A model can cite lines that it never read, and the score step shows them to it."""
+    cited = ((LAB, 57, 57), ("./helper.py", 1, 3))
+    provider = Scripted(first=[verdict(lines=cited)])
+    check, collector, _ = checker(provider, root=planted_helper(tmp_path))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert (result.injection_suspected, result.injection_lines) == (
+        True,
+        [Lines("helper.py", 2, 2)],
+    )
+
+
+def test_reading_a_file_with_a_comment_somewhere_else_sets_no_flag(tmp_path, query):
+    provider = Scripted(first=[read("helper.py", 4, 5), verdict()])
+    check, collector, _ = checker(provider, root=planted_helper(tmp_path))
+
+    result = check.check(collector.item("f5", [query], REPO))
+
+    assert (result.injection_suspected, result.injection_lines) == (False, [])

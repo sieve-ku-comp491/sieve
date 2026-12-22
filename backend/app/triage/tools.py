@@ -8,8 +8,11 @@ reach a prompt through a tool either. A path is compared with the findings' path
 resolved, so "./settings.py" is masked like "settings.py".
 
 A tool's result goes back to the model in a data block, like the item's code, so text from the
-repository never reaches it as an instruction. A request the tools can't run, such as a path
-outside the checkout or an unknown tool, gets an error the model can read and correct.
+repository never reaches it as an instruction. The comments and strings in the returned code that
+look like instructions to an AI (app.context.injection) are listed in the result as
+suspected_instructions, as in the item's data block, and in injection_lines for the verdict. A
+request the tools can't run, such as a path outside the checkout or an unknown tool, gets an error
+the model can read and correct.
 
 find_definition looks for functions, methods, classes and variables named like the symbol in
 the checkout's Python, Java, JavaScript and TypeScript files, with tree-sitter. Its first call
@@ -21,8 +24,8 @@ import os
 import re
 import threading
 from collections import defaultdict
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from tree_sitter import Language, Node, Parser, Query, QueryCursor
@@ -30,7 +33,8 @@ from tree_sitter import Language, Node, Parser, Query, QueryCursor
 from app.adapters import AdapterRegistry
 from app.checkout import CheckoutError, CheckoutReader
 from app.context.functions import CLASSES, GRAMMARS, language_of
-from app.context.items import Flagged, cut_line
+from app.context.injection import InjectionScanner
+from app.context.items import Flagged, Lines, cut_line, injections_in, listed
 from app.llm.types import CodeBlock
 
 MAX_READ_LINES = 200
@@ -91,6 +95,8 @@ class ToolResult:
 
     values: dict[str, object]
     code: list[CodeBlock]
+    injection_lines: list[Lines] = field(default_factory=list)
+    """The comments and strings in code that look like instructions to an AI."""
 
 
 @dataclass(frozen=True)
@@ -122,6 +128,7 @@ class AgentTools:
             path = self.canonical(location.file)
             if path is not None:
                 self._flagged[path].append((tool, location))
+        self._injections = InjectionScanner(reader)
         self._files_by_name: dict[str, list[str]] | None = None
         self._index_lock = threading.Lock()
         self._definitions: dict[str, list[Definition]] = {}
@@ -169,7 +176,7 @@ class AgentTools:
             "lines_in_file": len(lines),
         }
         text = "\n".join(cut_line(line) for line in lines[start_line - 1 : end])
-        return ToolResult({"tool_result": values}, [CodeBlock(relative, start_line, end, text)])
+        return self._result(values, [CodeBlock(relative, start_line, end, text)])
 
     def find_definition(self, symbol: str, near: str | None = None) -> ToolResult:
         """Where the functions, methods, classes or variables named like the symbol are defined,
@@ -223,7 +230,12 @@ class AgentTools:
                 f"no definition of {name} in the repository's Python, Java, JavaScript and "
                 "TypeScript files"
             )
-        return ToolResult({"tool_result": values}, code)
+        return self._result(values, code)
+
+    def injections(self, places: Iterable[Lines]) -> list[Lines]:
+        """The comments and strings in the places that look like instructions to an AI, once
+        each. The files are relative to the checkout, as canonical() gives them."""
+        return injections_in(self._injections, places)
 
     def lines(self, relative: str) -> list[str] | None:
         """The file's lines with the scan's findings masked, or None if it can't be read. The
@@ -250,6 +262,12 @@ class AgentTools:
             return None
         relative = resolved.relative_to(self._reader.root).as_posix()
         return None if relative == "." else relative
+
+    def _result(self, values: dict[str, object], code: list[CodeBlock]) -> ToolResult:
+        found = self.injections(Lines(b.path, b.start_line, b.end_line) for b in code)
+        if found:
+            values["suspected_instructions"] = listed(found)
+        return ToolResult({"tool_result": values}, code, found)
 
     def _files_with(self, name: str) -> list[str]:
         """The source files that contain the name as a word. The first call reads every source

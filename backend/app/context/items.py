@@ -14,7 +14,7 @@ found a few lines away reaches no other item's prompt either (docs/finding-forma
 Gitleaks). scan_items() passes those findings as others.
 """
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
 from app.adapters import AdapterRegistry, Finding, FlowStep, Location
@@ -36,6 +36,23 @@ class Lines:
     file: str
     start_line: int
     end_line: int
+
+
+def listed(places: Iterable[Lines]) -> list[dict[str, str]]:
+    """The places the way a data block lists them."""
+    return [{"file": p.file, "lines": f"{p.start_line}-{p.end_line}"} for p in places]
+
+
+def injections_in(scanner: InjectionScanner, places: Iterable[Lines]) -> list[Lines]:
+    """The comments and strings in the places that look like instructions to an AI, once
+    each."""
+    return sorted(
+        {
+            Lines(place.file, first, last)
+            for place in places
+            for first, last in scanner.lines(place.file, place.start_line, place.end_line)
+        }
+    )
 
 
 @dataclass(frozen=True)
@@ -139,21 +156,12 @@ class ContextCollector:
             for finding in findings
             for step in (*finding.data_flow, *finding.related_locations)
         ]
-        injection_lines = sorted(
-            {
-                Lines(place.file, first_line, last_line)
-                for place in places
-                for first_line, last_line in self._injections.lines(
-                    place.file, place.start_line, place.end_line
-                )
-            }
-        )
         return CodeContext(
             code,
             Lines(file, start, end),
             function,
             next((list(finding.data_flow) for finding in findings if finding.data_flow), []),
-            injection_lines,
+            injections_in(self._injections, places),
         )
 
 

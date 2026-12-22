@@ -5,7 +5,9 @@ The model gets the item's findings and code in a data block, with the prompt tri
 It can read more of the checkout with the tools of AgentTools, at most MAX_TOOL_CALLS times,
 before it answers with a verdict, its reasoning and the lines the reasoning relies on. Every
 turn is one call through LLMClient, so each one is cached, charged to the run's budget and
-logged, and the verdict lists the IDs of all of them (requirement N3).
+logged, and the verdict lists the IDs of all of them (requirement N3). Its injection_lines are
+the comments and strings that look like instructions to an AI in all the code behind it: the
+item's, what the tools returned to either model, and the cited lines (requirement N4).
 
 A tool call is the JSON object the prompt shows. deepseek-flash often writes its own tool-call
 markup instead, DSML, because the request declares no tools: 144 of its 265 replies on a PyGoat
@@ -39,7 +41,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 
 from app.adapters import Finding
-from app.context.items import Lines, TriageItem
+from app.context.items import Lines, TriageItem, listed
 from app.llm.client import LLMClient
 from app.llm.templates import data_block, load_template
 from app.llm.types import CodeBlock, LLMResponse, Message, StopReason
@@ -138,11 +140,12 @@ class FalsePositiveCheck:
 
     def check(self, item: TriageItem) -> Verdict:
         calls: list[str] = []
+        injections = set(item.context.injection_lines)
         values, code = item_values(item), item_code(item)
         answer: _Answer | None = None
         model_version, problem = "", ""
         for model in self._models:
-            outcome = self._decide(model, item, values, code, calls)
+            outcome = self._decide(model, item, values, code, calls, injections)
             if outcome.answer is None:
                 if answer is None:
                     model_version, problem = outcome.model_version, outcome.problem or ""
@@ -150,7 +153,9 @@ class FalsePositiveCheck:
             answer, model_version = outcome.answer, outcome.model_version
             if answer.verdict != "unsure":
                 break
-        context = item.context
+        cited = (answer.cited_lines if answer else []) or flagged_lines(item)
+        # A model can cite lines it never read, and the score step then shows them to it.
+        injections.update(self._tools.injections(cited))
         return Verdict(
             verdict=answer.verdict if answer else "unsure",
             reasoning=(
@@ -158,9 +163,9 @@ class FalsePositiveCheck:
                 if answer
                 else f"No model gave an answer that could be used: {problem}."
             ),
-            cited_lines=(answer.cited_lines if answer else []) or flagged_lines(item),
-            injection_suspected=context.injection_suspected,
-            injection_lines=list(context.injection_lines),
+            cited_lines=cited,
+            injection_suspected=bool(injections),
+            injection_lines=sorted(injections),
             model=model_version,
             llm_calls=calls,
             answered=answer is not None,
@@ -173,8 +178,10 @@ class FalsePositiveCheck:
         values: dict,
         code: list[CodeBlock],
         calls: list[str],
+        injections: set[Lines],
     ) -> _Outcome:
-        """One model's conversation about the item: tool calls until it answers."""
+        """One model's conversation about the item: tool calls until it answers. The calls'
+        IDs go into calls, and the injection lines of what the tools return into injections."""
         history: list[Message] = []
         block = Message("user", data_block(values, code))
         response = self._ask(model, values, code, history, calls)
@@ -221,6 +228,7 @@ class FalsePositiveCheck:
             # that is only calls keeps its exact text, so its later turns can come from the cache.
             said = response.text if response.text.strip() == call else call
             history += [block, Message("assistant", said)]
+            injections.update(result.injection_lines)
             block = Message("user", data_block(result.values, result.code))
             response = self._ask(model, result.values, result.code, history, calls)
 
@@ -307,10 +315,7 @@ def item_values(item: TriageItem) -> dict:
             for step in context.data_flow
         ]
     if context.injection_lines:
-        values["suspected_instructions"] = [
-            {"file": lines.file, "lines": f"{lines.start_line}-{lines.end_line}"}
-            for lines in context.injection_lines
-        ]
+        values["suspected_instructions"] = listed(context.injection_lines)
     return values
 
 
@@ -394,8 +399,11 @@ def _together(results: list[ToolResult]) -> ToolResult:
     """One tool result as it is, or several in one data block, in the order they were asked."""
     if len(results) == 1:
         return results[0]
-    values = {"tool_results": [result.values["tool_result"] for result in results]}
-    return ToolResult(values, [block for result in results for block in result.code])
+    return ToolResult(
+        {"tool_results": [result.values["tool_result"] for result in results]},
+        [block for result in results for block in result.code],
+        [lines for result in results for lines in result.injection_lines],
+    )
 
 
 def _describe(finding: Finding) -> dict:
