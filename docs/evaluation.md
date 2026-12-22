@@ -1366,7 +1366,7 @@ The Benchmark run cost US$1.11 with deepseek-flash and US$0.38 with gpt-6-luna. 
 
 ## End-to-end runs, first numbers
 
-On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings (#101) is not measured yet.
+On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings came on 22 Dec and is below.
 
 | | PyGoat | WebGoat | Juice Shop |
 |---|---|---|---|
@@ -1390,6 +1390,28 @@ All three triage runs ended as finished. Their findings stay for the reviewer. W
 4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the plug-in image on this Mac didn't start. The pinned base image `ghcr.io/gitleaks/gitleaks:v8.30.1` is a multi-architecture index, and its arm64 variant ran on another Mac, under Colima. On this one, with Docker Desktop, the arm64 variant failed the same way when run directly and after a rebuild with `--pull --no-cache`, and the linux/amd64 variant ran. We haven't found why. The cause is this machine's Docker setup, not the pinned digest. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above, so its share of the scan times is slower than it would be natively.
 
 The times are `finished_at - started_at` of `scans` and `finished_at - created_at` of `triage_runs`, the costs are `triage_runs.cost_usd`, and the verdicts are counted from `verdicts` by `triage_run_id`.
+
+### Drafting and exporting the picked reports
+
+On 22 Dec 2026 the nine findings of Report experiments, above, were picked from these runs, drafted with deepseek-flash, approved and exported as Markdown, on the same database with the stack at `47b9dda`. One finding was passed over, at `HttpBasicsExternal.java:35` in WebGoat, because its CWE-330 was already taken.
+
+| Application | Finding | CWE | Draft job |
+|---|---|---|---|
+| PyGoat | `challenge/labs/bopla_lab/app.py:48` | CWE-259 | 38 s |
+| PyGoat | `dockerized_labs/sec_misconfig/app.py:135` | CWE-94 | 25 s |
+| PyGoat | `dockerized_labs/insec_des_lab/main.py:40` | CWE-502 | 18 s |
+| WebGoat | `CommandInjectionCatService.java:78` | CWE-22 | 22 s |
+| WebGoat | `HijackSessionAuthenticationProvider.java:25` | CWE-330 | 22 s |
+| WebGoat | `JWTRefreshEndpoint.java:46` | CWE-798 | 22 s |
+| Juice Shop | `routes/search.ts:23` | CWE-89 | 34 s |
+| Juice Shop | `server.ts:294` | CWE-548 | 20 s |
+| Juice Shop | `routes/keyServer.ts:14` | CWE-73 | 20 s |
+
+All nine drafts and exports succeeded, and no export took more than 0.3 s. The drafts cost US$0.047. With the scan and triage times above, the three findings of an application took 6 min 2 s for PyGoat, 13 min 35 s for WebGoat and 17 min 32 s for Juice Shop, without any time for a person to read or approve.
+
+The findings and texts were approved through the API by a script, and nobody read the texts before approving them, so these runs check that the steps work and say nothing about the quality of the drafts.
+
+The hand-written reports are by a team member who doesn't rate, not by the writer named in Report experiments. Their writing time wasn't measured, and neither was running the analyzers from the command line, so there is no time for the manual baseline yet. The gpt-6-luna drafts aren't made, because the OpenAI account had no credit, and nothing is rated, so F6, test 3 is still open.
 
 ## Planted comments (requirement N4, test 3)
 
