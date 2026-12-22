@@ -73,7 +73,12 @@ export default function Plugins() {
             {plugins.data && tools.length === 0 && <Empty>There is no analyzer yet.</Empty>}
             <ul className="s-plugins">
               {tools.map((tool) => (
-                <Analyzer key={tool.name} tool={tool} change={change} />
+                <Analyzer
+                  key={tool.name}
+                  tool={tool}
+                  change={change}
+                  reading={plugins.loading}
+                />
               ))}
             </ul>
           </Panel>
@@ -90,9 +95,19 @@ export default function Plugins() {
   )
 }
 
-function Analyzer({ tool, change }) {
+function Analyzer({ tool, change, reading }) {
   const [asking, setAsking] = useState(false)
+  const [sending, setSending] = useState(false)
+  // Until the list is read again after a change, a second click would repeat it.
+  const busy = sending || reading
   const path = `/plugins/${tool.name}`
+
+  async function send(request) {
+    if (busy) return
+    setSending(true)
+    await change(request)
+    setSending(false)
+  }
 
   return (
     <li>
@@ -100,7 +115,7 @@ function Analyzer({ tool, change }) {
         <input
           type="checkbox"
           checked={tool.enabled}
-          onChange={() => change(() => patchJson(path, { enabled: !tool.enabled }))}
+          onChange={() => send(() => patchJson(path, { enabled: !tool.enabled }))}
         />
         <span>
           <span className="s-opt-t">
@@ -119,7 +134,10 @@ function Analyzer({ tool, change }) {
           {asking ? (
             <>
               Remove it? Earlier scans keep its findings.
-              <ToolButton onClick={() => change(() => postJson(`${path}/remove`, {}))}>
+              <ToolButton
+                disabled={busy}
+                onClick={() => send(() => postJson(`${path}/remove`, {}))}
+              >
                 Remove
               </ToolButton>
               <ToolButton autoFocus onClick={() => setAsking(false)}>
