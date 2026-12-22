@@ -12,8 +12,20 @@ from pathlib import Path
 import boto3
 
 ROOT = Path(__file__).resolve().parent.parent
-FROM_THE_STACK = ("SIEVE_URL", "LOGIN_POOL_ID", "LOGIN_ISSUER", "LOGIN_CLIENT_ID")
-FROM_KEYS_PY = ("POSTGRES_PASSWORD", "SIEVE_API_TOKEN", "LOGIN_COOKIE_SECRET")
+FROM_THE_STACK = (
+    "SIEVE_URL",
+    "SIEVE_SIGN_OUT_URL",
+    "LOGIN_POOL_ID",
+    "LOGIN_ISSUER",
+    "LOGIN_HOST",
+    "LOGIN_CLIENT_ID",
+)
+FROM_KEYS_PY = (
+    "POSTGRES_PASSWORD",
+    "SIEVE_API_TOKEN",
+    "SIEVE_KEYS_SECRET",
+    "LOGIN_COOKIE_SECRET",
+)
 COMPOSE = ("docker", "compose", "-f", "docker-compose.yml", "-f", "deploy/docker-compose.aws.yml")
 
 

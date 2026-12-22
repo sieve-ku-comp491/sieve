@@ -2,7 +2,8 @@
 # docker-compose.yml. The login's port is the only one that isn't bound to 127.0.0.1.
 services:
   # Asks for the Cognito login and passes on only the requests that have it, because web adds the
-  # API token for whoever reaches it.
+  # API token for whoever reaches it. It says who each request comes from in X-Forwarded-User and
+  # X-Forwarded-Email, which it takes out of what the browser sent, and backend goes by those.
   login:
     image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
     ports:
@@ -23,6 +24,8 @@ services:
       OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
       # A page left open gets an error that it can show once the login has ended, not a redirect.
       OAUTH2_PROXY_API_ROUTES: ^/api/
+      # Sign out ends the login at Cognito too, or the next visit would sign in again by itself.
+      OAUTH2_PROXY_WHITELIST_DOMAINS: ${LOGIN_HOST:?}
       OAUTH2_PROXY_COOKIE_SECRET: ${LOGIN_COOKIE_SECRET:?}
       # Someone who is taken out of the user pool is out of Sieve at most this much later.
       OAUTH2_PROXY_COOKIE_EXPIRE: 12h
@@ -44,19 +47,21 @@ services:
 
   backend:
     environment:
-      # The pages whose requests may change data: the address on CloudFront, and the tunnel of
-      # docs/deployment.md.
-      SIEVE_UI_ORIGINS: ${SIEVE_URL:?},http://localhost:8080
+      # The only page whose requests may change data.
+      SIEVE_UI_ORIGINS: ${SIEVE_URL:?}
+      # Everyone who signs in has scans, repositories, plug-ins and API keys of their own.
+      SIEVE_ACCOUNTS: "on"
+      SIEVE_SIGN_OUT_URL: ${SIEVE_SIGN_OUT_URL:?}
     restart: unless-stopped
 
   worker:
-    # There is no .env on the instance. The worker gets only the settings it uses.
+    # There is no .env on the instance. The LLM API keys are the ones that people connect
+    # themselves, and only the worker gets the secret that opens them.
     env_file: !reset []
     environment:
       DATABASE_URL: ${DATABASE_URL:?}
-      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
-      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      SIEVE_TRIAGE_MODELS: ${SIEVE_TRIAGE_MODELS:-}
+      SIEVE_ACCOUNTS: "on"
+      SIEVE_KEYS_SECRET: ${SIEVE_KEYS_SECRET:?}
 
   db:
     restart: unless-stopped

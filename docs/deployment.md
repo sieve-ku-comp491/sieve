@@ -8,7 +8,8 @@ The team shares one Sieve on AWS, so scans, triage and reviews don't depend on a
 | Instance | `m7g.xlarge`: 4 Arm vCPUs and 16 GB, because the worker runs two analyzers at a time with 2 CPUs and 4 GB each. Ubuntu 24.04 with Docker's own packages, since Sieve needs Docker Engine 26 or later. |
 | Storage | 60 GB, gp3, encrypted. It holds the images, the checkouts, the SARIF files and the database. |
 | Address | `https://<name>.cloudfront.net`, the `Url` output of the stack |
-| Login | an Amazon Cognito user pool, to which only we add people |
+| Login | an Amazon Cognito user pool, to which only we add people. Each has an account with their own scans, reports, repositories, analyzers and API keys (docs/database.md, Accounts). |
+| Database | PostgreSQL in the Compose stack, on the instance's disk |
 | Secrets | AWS Systems Manager Parameter Store, under `/sieve/` |
 
 docs/architecture.md (Deployment view, On AWS) has the diagram, and who can reach what.
@@ -24,13 +25,15 @@ Prices in Frankfurt on 22 December 2026, in US dollars without tax:
 | Disk, also while the instance is stopped | 0.0952 per GB and month | 5.71 | 5.71 |
 | Together | | 13.73 | 152.08 |
 
-CloudFront, Cognito, Parameter Store and the nightly stop cost nothing at our use. The LLM calls of a triage cost the same as on a laptop, and go to the accounts of the two API keys.
+CloudFront, Cognito, Parameter Store and the nightly stop cost nothing at our use. The LLM calls of a triage are billed to the person who scanned, by the provider whose API key they connected.
+
+AWS also has managed databases. The smallest one for PostgreSQL (`db.t4g.micro`, 0.019 per hour) with its smallest disk (20 GB at 0.137) would cost 16.61 a month when it always runs, more than all of the above at 40 hours. The database on the instance costs nothing extra and keeps the accounts apart in the same way, so we use that one.
 
 So stop the instance when nobody uses it. A schedule also stops it every night at 02:00 Istanbul time, which fails a scan that is running then.
 
 ## Setting it up
 
-You need the AWS CLI with a profile that may create all of this, the Session Manager plugin of the AWS CLI, and an `.env` with the two LLM API keys. Run the commands in the repo root:
+You need the AWS CLI with a profile that may create all of this, and the Session Manager plugin of the AWS CLI. Run the commands in the repo root:
 
     export AWS_PROFILE=<your profile> AWS_REGION=eu-central-1
 
@@ -42,7 +45,7 @@ You need the AWS CLI with a profile that may create all of this, the Session Man
           ImageId="$(aws ssm get-parameter --query Parameter.Value --output text --name \
             /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id)"
 
-2. Save the secrets. `deploy/keys.py` copies the two API keys from `.env` into Parameter Store, and makes the database password, the API token and the key of the login's cookie. It prints no values.
+2. Make the secrets. `deploy/keys.py` saves the database password, the API token, the secret that opens people's API keys and the key of the login's cookie in Parameter Store. It prints no values, and keeps the ones that are there.
 
         python3 deploy/keys.py
 
@@ -55,7 +58,7 @@ You need the AWS CLI with a profile that may create all of this, the Session Man
         aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <email> \
           --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 
-Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. Then the address asks for the login and shows the review queue.
+Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. Then the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
 
 ## Stopping and starting
 
@@ -108,11 +111,6 @@ This opens a shell without SSH or an open port. In it:
 - `sudo docker ps` and `sudo docker logs sieve-worker-1` show the services.
 - `sudo AWS_DEFAULT_REGION=eu-central-1 /opt/sieve/deploy/install.sh` builds an image again that the first boot couldn't build.
 
-If CloudFront or the login ever fails, the web app can still be reached at http://localhost:8080 with a tunnel through the same service:
-
-    aws ssm start-session --target <InstanceId> --document-name AWS-StartPortForwardingSession \
-      --parameters portNumber=8080,localPortNumber=8080
-
 ## Changing something
 
 - Another commit of Sieve, in a shell on the instance:
@@ -120,9 +118,8 @@ If CloudFront or the login ever fails, the web app can still be reached at http:
         cd /opt/sieve && sudo git fetch && sudo git checkout <commit>
         sudo AWS_DEFAULT_REGION=eu-central-1 deploy/install.sh
 
-- A new API key: change it in `.env`, run `deploy/keys.py` again, and run `sudo systemctl restart sieve` on the instance.
-- A setting that `docker-compose.yml` or `deploy/docker-compose.aws.yml` takes from the environment, such as `SIEVE_PLUGIN_UPLOADS`: save it as `/sieve/SIEVE_PLUGIN_UPLOADS` in Parameter Store and restart `sieve` in the same way. Any other setting, such as `SIEVE_TRIAGE_WORKERS`, has to be added to the second file first.
-- Someone who leaves: `aws cognito-idp admin-delete-user --user-pool-id <UserPoolId> --username <email>`. A login that they still have open ends after 12 hours at most.
+- A setting that `docker-compose.yml` or `deploy/docker-compose.aws.yml` takes from the environment, such as `SIEVE_PLUGIN_UPLOADS`: save it as `/sieve/SIEVE_PLUGIN_UPLOADS` in Parameter Store, and run `sudo systemctl restart sieve` on the instance. Any other setting, such as `SIEVE_TRIAGE_WORKERS`, has to be added to the second file first.
+- Someone who leaves: `aws cognito-idp admin-delete-user --user-pool-id <UserPoolId> --username <email>`. A login that they still have open ends after 12 hours at most. Their scans stay in the database.
 
 A new `ImageId` or `LoginPrefix` replaces the instance or the login page when the stack is deployed again, and a new instance starts with an empty database. So keep the same values.
 
@@ -131,5 +128,5 @@ A new `ImageId` or `LoginPrefix` replaces the instance or the login page when th
 This deletes the instance with its database, the login and the address:
 
     aws cloudformation delete-stack --stack-name sieve
-    aws ssm delete-parameters --names /sieve/DEEPSEEK_API_KEY /sieve/OPENAI_API_KEY \
-      /sieve/POSTGRES_PASSWORD /sieve/SIEVE_API_TOKEN /sieve/LOGIN_COOKIE_SECRET
+    aws ssm delete-parameters --names /sieve/POSTGRES_PASSWORD /sieve/SIEVE_API_TOKEN \
+      /sieve/SIEVE_KEYS_SECRET /sieve/LOGIN_COOKIE_SECRET
