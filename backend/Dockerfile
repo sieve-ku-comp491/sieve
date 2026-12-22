@@ -1,4 +1,12 @@
+# The docker command and buildx, with which the worker builds the images of uploaded plug-ins
+# (app/runner/docker_engine.py).
+FROM docker:29.8.1-cli AS docker
+
 FROM python:3.14-slim
+
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-buildx \
+    /usr/local/libexec/docker/cli-plugins/docker-buildx
 
 # The worker clones the scanned repositories with Git. Debian 13's Git 2.47.3 is the maintenance
 # release that fixes the clone-time attacks of CVE-2024-32002 and CVE-2025-48384, like 2.50.1

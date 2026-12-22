@@ -1,4 +1,5 @@
-"""The container engine interface. The runner's tests use a fake engine, the worker uses Docker."""
+"""The container engine interfaces: running plug-ins, and building the images of uploaded ones.
+The tests use fake engines, the worker uses Docker."""
 
 from dataclasses import dataclass, field
 from typing import Protocol
@@ -59,6 +60,15 @@ class ContainerResult:
     log: str = field(default="", repr=False)
 
 
+@dataclass(frozen=True)
+class BuildResult:
+    """How an image build ended, with the end of its output. `image_id` is None when it failed."""
+
+    image_id: str | None
+    log: str = field(default="", repr=False)
+    timed_out: bool = False
+
+
 class ContainerEngine(Protocol):
     def run(self, spec: ContainerSpec, timeout_seconds: float) -> ContainerResult:
         """Runs the container until it exits or the time is up, and removes it in every case."""
@@ -75,4 +85,15 @@ class ContainerEngine(Protocol):
     def network_is_internal(self, name: str) -> bool:
         """Whether the network has no route out and no address of the host on it. Raises
         EngineError when it doesn't exist."""
+        ...
+
+
+class ImageEngine(Protocol):
+    def build_image(self, context: bytes, image: str, timeout_seconds: float) -> BuildResult:
+        """Builds the Dockerfile of a tar file and gives the image this name and tag. Raises
+        EngineError when the engine can't be reached."""
+        ...
+
+    def remove_image(self, image: str, image_id: str) -> bool:
+        """Removes the image if the name still belongs to this ID. Returns whether it did."""
         ...
