@@ -4,6 +4,7 @@ import uuid
 from decimal import Decimal
 from pathlib import Path
 
+import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -42,7 +43,10 @@ def api(database, tmp_path):
             headers={"Authorization": f"Bearer {TOKEN}"},
         )
 
-    return start
+    yield start
+    # Other test files share the database, and their workers would take the jobs that wait.
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE jobs SET status = 'failed' WHERE status = 'queued'")
 
 
 def test_a_run_is_queued_once_with_the_models_of_the_setting(api, database, tmp_path):
