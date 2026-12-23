@@ -40,12 +40,16 @@ services:
     depends_on:
       - web
 
+  # web and backend publish no port, not even on the instance itself. They believe whoever reaches
+  # them about who they are, and that has to be login.
   web:
+    ports: !reset []
     environment:
-      SIEVE_WEB_HOSTS: web localhost
+      SIEVE_WEB_HOSTS: web
     restart: unless-stopped
 
   backend:
+    ports: !reset []
     environment:
       # The only page whose requests may change data.
       SIEVE_UI_ORIGINS: ${SIEVE_URL:?}
