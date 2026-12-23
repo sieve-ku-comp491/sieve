@@ -8,14 +8,16 @@ from types import SimpleNamespace
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from nacl.public import PrivateKey
 
 from app.api.deps import Settings
+from app.llm.keys import KeyStore, publish
 from app.main import create_app
 from app.plugins.store import PluginStore
 from app.runner.manifest import PluginManifest
 from app.scan.repositories import RepositoryStore
 from app.store.__main__ import main as store_command
-from app.store.accounts import LOCAL, adopt, for_account, sign_in
+from app.store.accounts import LOCAL, adopt, for_account, let_log_in, sign_in
 from tests.test_api_reviews import UI, decide
 from tests.test_e2e_scan_to_report import TOKEN, Sieve, triaged
 from tests.test_plugins_package import PLUGINS
@@ -47,19 +49,21 @@ def people(database) -> SimpleNamespace:
 
 
 def test_every_table_keeps_its_rows_apart(database):
-    """A table that a later migration adds has to do the same, or be named above."""
+    """A table that a later migration adds has to do the same, or be named above. The policies of
+    the login role say nothing about a connection for an account."""
     tables = rows(
         database,
         "SELECT c.relname, c.relrowsecurity,"
-        " (SELECT string_agg(p.qual, ' ') FROM pg_policies p"
-        "  WHERE p.schemaname = current_schema() AND p.tablename = c.relname)"
+        " ARRAY(SELECT p.qual FROM pg_policies p WHERE p.schemaname = current_schema()"
+        "  AND p.tablename = c.relname AND p.roles <> '{sieve_app}')"
         " FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace"
         " AND c.relkind = 'r'",
     )
-    owned = {name: (on, rule) for name, on, rule in tables if name not in SHARED}
+    owned = {name: (on, rules) for name, on, rules in tables if name not in SHARED}
     assert len(owned) >= 26
-    for name, (on, rule) in owned.items():
-        assert on and "account_id = ( SELECT" in rule and "'sieve.account'" in rule, name
+    for name, (on, rules) in owned.items():
+        assert on and len(rules) == 1, name
+        assert "account_id = ( SELECT" in rules[0] and "'sieve.account'" in rules[0], name
     views = rows(
         database,
         "SELECT relname, reloptions FROM pg_class"
@@ -123,6 +127,74 @@ def test_the_id_of_an_account_is_checked_before_it_gets_into_an_address(database
         for_account(database, "x -c role=postgres")
 
 
+# The login of the API and the worker, whose queue test_store_jobs.py covers -----------------
+
+
+def test_the_login_owns_nothing_and_has_no_rights_over_the_server(app_database):
+    ((*rights, owned),) = rows(
+        app_database,
+        "SELECT rolsuper, rolbypassrls, rolcreaterole, rolcreatedb, rolreplication,"
+        " (SELECT count(*) FROM pg_class WHERE relowner = r.oid)"
+        " FROM pg_roles r WHERE rolname = current_user AND rolname = 'sieve_app'",
+    )
+    assert rights == [False] * 5 and owned == 0
+
+
+def test_the_login_finds_nothing_that_belongs_to_an_account(database, app_database):
+    """Of the scans, runs and calls, it gets only the columns that ending a job takes."""
+    owner = rows(database, "SELECT current_user")[0][0]
+    for query in (
+        "SELECT repo_url FROM scans",
+        "SELECT messages FROM llm_calls",
+        "SELECT archive FROM plugin_uploads",
+        "SELECT sealed FROM api_keys",
+        "SELECT message FROM findings",
+        "SELECT title FROM report_texts",
+        "UPDATE jobs SET account_id = NULL",
+        "UPDATE accounts SET subject = 'x'",
+        "DELETE FROM jobs",
+        "DROP POLICY own_rows ON scans",
+        "ALTER TABLE scans DISABLE ROW LEVEL SECURITY",
+        "CREATE ROLE mallory",
+        f'SET ROLE "{owner}"',
+    ):
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            rows(app_database, query)
+
+
+def test_an_account_through_the_login_has_its_rows_and_cant_get_out_as_the_owner(
+    database, app_database, people
+):
+    ada = for_account(app_database, people.ada_id)
+    add = "INSERT INTO repositories (url, reason) VALUES (%s, 'mine') RETURNING url"
+    rows(ada, add, REPO)
+    assert rows(ada, "SELECT current_user, session_user, count(*) FROM repositories") == [
+        ("sieve_account", "sieve_app", 1)
+    ]
+    assert rows(for_account(app_database, people.ben_id), "SELECT url FROM repositories") == []
+    with psycopg.connect(ada) as conn:
+        # What a query that someone slipped in could go back to.
+        conn.execute("SET ROLE NONE")
+        assert conn.execute("SELECT current_user").fetchone() == ("sieve_app",)
+
+
+def test_an_api_key_goes_through_the_login_from_the_page_to_the_worker(app_database, people):
+    secret = PrivateKey.generate()
+    publish(app_database, secret)
+    keys = KeyStore(for_account(app_database, people.ada_id))
+    keys.save("openai", "a-made-up-key")
+    assert keys.open(secret) == {"openai": "a-made-up-key"}
+    assert KeyStore(for_account(app_database, people.ben_id)).open(secret) == {}
+
+
+def test_the_password_of_the_login_is_hashed_before_the_database_gets_it(database, monkeypatch):
+    sent = []
+    with psycopg.connect(database) as conn:
+        monkeypatch.setattr(conn, "execute", lambda query: sent.append(query.as_string(conn)))
+        let_log_in(conn, "the password itself")
+    assert "LOGIN PASSWORD 'SCRAM-SHA-256$" in sent[0] and "the password" not in sent[0]
+
+
 # The API ---------------------------------------------------------------------------------
 
 
@@ -151,7 +223,7 @@ def with_report(database, tmp_path) -> tuple[Sieve, str, str]:
 
 
 @pytest.fixture
-def shared(database, tmp_path) -> SimpleNamespace:
+def shared(database, app_database, tmp_path) -> SimpleNamespace:
     """Ada has the scan from before there were accounts. Ben has nothing."""
     sieve, finding, report = with_report(database, tmp_path)
     ada, ben = f"ada-{uuid.uuid4().hex[:8]}", f"ben-{uuid.uuid4().hex[:8]}"
@@ -159,7 +231,7 @@ def shared(database, tmp_path) -> SimpleNamespace:
     assert moved["scans"] >= 1 and moved["findings"] >= 9 and moved["report_exports"] >= 1
     settings = Settings(
         token=TOKEN,
-        database_url=database,
+        database_url=app_database,
         data_dir=sieve.data,
         exports_dir=sieve.exports,
         accounts=True,

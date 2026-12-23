@@ -12,6 +12,8 @@ from pathlib import Path
 
 import psycopg
 
+from app.store.accounts import let_log_in
+
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
 FILE_NAME = re.compile(r"^(\d{4})_([a-z0-9_]+)\.sql$")
 # Any fixed number works, as long as nothing else in Sieve takes the same advisory lock.
@@ -54,8 +56,11 @@ def migrations(folder: Path = MIGRATIONS_DIR) -> list[Migration]:
     return found
 
 
-def migrate(conninfo: str, folder: Path = MIGRATIONS_DIR) -> list[str]:
-    """Applies the migrations the database doesn't have yet, and returns their file names."""
+def migrate(
+    conninfo: str, folder: Path = MIGRATIONS_DIR, app_password: str | None = None
+) -> list[str]:
+    """Applies the migrations the database doesn't have yet, and returns their file names. With
+    app_password, the role sieve_app can log in with it (docs/database.md, Accounts)."""
     pending = migrations(folder)
     with psycopg.connect(conninfo) as conn:
         conn.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK_KEY,))
@@ -73,4 +78,6 @@ def migrate(conninfo: str, folder: Path = MIGRATIONS_DIR) -> list[str]:
                 (migration.version, migration.name),
             )
             done.append(migration.path.name)
+        if app_password:
+            let_log_in(conn, app_password)
     return done

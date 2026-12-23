@@ -14,6 +14,7 @@ from app.platform.mock_server import Submissions, serve
 from app.runner import SarifValidator
 from app.runner.runner import PluginRun
 from app.store import migrate
+from app.store.accounts import LOGIN_ROLE
 
 SERVER_URL = os.environ.get("SIEVE_TEST_DATABASE_URL")
 SCHEMA = f"test_{uuid.uuid4().hex[:12]}"
@@ -22,6 +23,8 @@ if DATABASE_URL:
     # Test modules that read the variable themselves, such as test_llm_postgres.py, then use
     # this run's schema too, and leave nothing in the database's public schema.
     os.environ["SIEVE_TEST_DATABASE_URL"] = DATABASE_URL
+# Every test run sets the same one, because a role belongs to the whole server.
+APP_PASSWORD = "only-for-tests"
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -79,8 +82,15 @@ def database(test_schema):
     it skip without SIEVE_TEST_DATABASE_URL."""
     if not DATABASE_URL:
         pytest.skip("set SIEVE_TEST_DATABASE_URL to a throwaway PostgreSQL database")
-    migrate(DATABASE_URL)
+    migrate(DATABASE_URL, app_password=APP_PASSWORD)
     return DATABASE_URL
+
+
+@pytest.fixture(scope="session")
+def app_database(database) -> str:
+    """The same database with the login of the API and the worker on a Sieve with accounts, the
+    role sieve_app. The tests' own steps go through database, as the owner of the tables."""
+    return make_conninfo(database, user=LOGIN_ROLE, password=APP_PASSWORD)
 
 
 @pytest.fixture
