@@ -1250,7 +1250,7 @@ The main database has 8 evaluation scans with verdicts: deepseek-flash's two sca
 
 ## Two scans of the same commit (requirement N6, test 2)
 
-On 23 Dec 2026 PyGoat at `2aa4cc1` was scanned twice in a row with the Semgrep, Bandit and Gitleaks plug-ins, by the worker of the Compose stack on an M2 MacBook. `analyzer_runs` has the same image digest for both runs of each plug-in. Both scans gave 293 findings, 153, 130 and 10. This query counts the findings that only one of two scans has, or that differ in any of these fields:
+On 23 Dec 2026 PyGoat at `2aa4cc1` was scanned twice in a row with the Semgrep, Bandit and Gitleaks plug-ins, by the worker of the Compose stack on an M2 MacBook. The scans are `4ee523bf-d69e-46de-8003-6cf4d4a0d28a` and `94c6b18e-d4e1-4d1e-826c-69e87f8d2f44`, in a database of their own, `sieve_n6_two_scans`, kept with those of the other runs. `analyzer_runs` has the same image digest for both runs of each plug-in. Both scans gave 293 findings, 153, 130 and 10. This query counts the findings that only one of two scans has, or that differ in any of these fields:
 
     SELECT count(*) FROM (
         SELECT tool, rule_id, file, start_line, end_line, start_column, end_column,
