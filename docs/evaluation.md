@@ -1248,6 +1248,22 @@ For N3, test 3, each verdict's calls are in `verdict_llm_calls`, with the role `
 
 The main database has 8 evaluation scans with verdicts: deepseek-flash's two scans of the Python Benchmark, the first copy, which was made without a seed, and the one of M3.1, its Java scan, gpt-6-luna's two scans, and the three repeats here. Their 15,425 verdicts each have 2 to 9 linked calls. The two repeats without the cache share one database, and the six Juice Shop runs and the six PyGoat runs of the sections below each have one of their own. These 13 databases are kept, and have 5,910 more verdicts. None of the 21,335 verdicts is without a linked call, and no linked call is without its messages, its response text or its model version. The severity runs on the CVEs (#99) keep their calls in `calls.jsonl` beside their results: every one of the 643 scored rows of the eight runs has its calls there, 3,876 in all, each with its prompt and model version.
 
+## Two scans of the same commit (requirement N6, test 2)
+
+On 23 Dec 2026 PyGoat at `2aa4cc1` was scanned twice in a row with the Semgrep, Bandit and Gitleaks plug-ins, by the worker of the Compose stack on an M2 MacBook. `analyzer_runs` has the same image digest for both runs of each plug-in. Both scans gave 293 findings, 153, 130 and 10. This query counts the findings that only one of two scans has, or that differ in any of these fields:
+
+    SELECT count(*) FROM (
+        SELECT tool, rule_id, file, start_line, end_line, start_column, end_column,
+            message, tool_severity, cwe, snippet, fingerprint
+        FROM findings WHERE scan_id IN (:'first', :'second')
+        GROUP BY 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12
+        HAVING count(DISTINCT scan_id) = 1
+    ) AS in_one_scan_only;
+
+It gives 0. Against a scan of the same commit without Semgrep it gives 153, so it does find differences.
+
+The scans of 22 and 23 Dec on the team's AWS instance (docs/deployment.md) agree in the same way, although the images were built again between them. The query gives 1 there, for the one finding of ESLint, which only the second scan ran.
+
 ## Run-to-run variation of the check
 
 A model doesn't answer the same question the same way twice, so on 14 Dec 2026 the triage of the Python Benchmark was repeated once with each model, in a database without cached answers, on the SARIF files, checkout and code (`a62b592`) of the first runs, with 16 workers. Findings are compared by fingerprint.
