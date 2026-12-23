@@ -1424,7 +1424,20 @@ The gpt-6-luna drafts were made on 23 Dec in a copy of the database, as The thre
 
 The findings, and the deepseek-flash texts, were approved through the API by a script, and nobody read the texts before approving them, so these runs check that the steps work and say nothing about the quality of the drafts.
 
-Still open for F6, test 3: the hand-written reports of the three new findings, and the ratings. The manual baseline has the analyzer times below, but no writing time yet. The writing time of the first six hand-written reports wasn't measured, so the baseline takes the time of the three new ones.
+Still open for F6, test 3: the hand-written reports of the three new findings, and the ratings. The manual baseline has the analyzer times and the writing times of the first six hand-written reports, below. The writing times of the three new ones are missing.
+
+### Writing times of the manual baseline
+
+The start and finish times are the ones noted in the hand-written reports, as posted on #101 on 24 Dec, in Turkish time. The six reports took 3 h 48 min in total, 38 min on average.
+
+| Application | Finding | Written | Time |
+|---|---|---|---|
+| PyGoat | `challenge/labs/bopla_lab/app.py:48` | 18 Dec, 09:12 to 09:31 | 19 min |
+| PyGoat | `dockerized_labs/sec_misconfig/app.py:135` | 18 Dec, 09:40 to 10:11 | 31 min |
+| PyGoat | `dockerized_labs/insec_des_lab/main.py:40` | 18 Dec, 10:25 to 11:08 | 43 min |
+| WebGoat | `HijackSessionAuthenticationProvider.java:25` | 18 Dec, 14:25 to 15:12 | 47 min |
+| WebGoat | `JWTRefreshEndpoint.java:46` | 19 Dec, 09:30 to 10:11 | 41 min |
+| Juice Shop | `routes/search.ts:23` | 19 Dec, 10:20 to 11:07 | 47 min |
 
 ### Analyzer times of the manual baseline
 
