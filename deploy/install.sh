@@ -24,7 +24,9 @@ RestartSec=30
 WantedBy=multi-user.target
 UNIT
 systemctl daemon-reload
+systemctl enable sieve.service
+# Also when an image can't be built, for example because a registry doesn't answer: only the
+# analyzer or PoC target of that image is missing then, until this script has run again.
+trap 'systemctl restart --no-block sieve.service' EXIT
 
 python3 scripts/build_images.py
-systemctl enable sieve.service
-systemctl restart --no-block sieve.service
