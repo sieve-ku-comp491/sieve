@@ -49,16 +49,24 @@ You need the AWS CLI with a profile that may create all of this, and the Session
 
         python3 deploy/keys.py
 
-3. Read the address, the instance's ID and the user pool's ID, which the next commands need:
+3. Read the address and the IDs of the network, the instance and the user pool, which the next commands need:
 
         aws cloudformation describe-stacks --stack-name sieve --query 'Stacks[0].Outputs' --output table
 
-4. Add each person. Cognito emails them the address and a first password, which works for 7 days.
+4. Let CloudFront in. AWS made a security group for our distribution along with the stack, and nobody else's distribution can be in it:
+
+        aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
+          --capabilities CAPABILITY_IAM --parameter-overrides \
+          CloudFrontGroup="$(aws ec2 describe-security-groups --query 'SecurityGroups[0].GroupId' \
+            --output text --filters Name=vpc-id,Values=<VpcId> \
+            Name=group-name,Values=CloudFront-VPCOrigins-Service-SG)"
+
+5. Add each person. Cognito emails them the address and a first password, which works for 7 days.
 
         aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <email> \
           --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 
-Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. Then the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
+Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. After step 4, the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
 
 ## Stopping and starting
 
@@ -127,11 +135,7 @@ A new `ImageId` or `LoginPrefix` replaces the instance or the login page when th
 
 When the template, the secrets or the accounts have changed since the commit that the instance runs:
 
-1. Update the stack. Without `--parameter-overrides` it keeps the values it has, and so the instance.
-
-        aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
-          --capabilities CAPABILITY_IAM
-
+1. Update the stack with the command of step 4 of Setting it up. It keeps the other values, and so the instance.
 2. Run `python3 deploy/keys.py` again. It makes the secrets that are new, and keeps the others.
 3. When no scan is running, change to the new commit on the instance, as above.
 

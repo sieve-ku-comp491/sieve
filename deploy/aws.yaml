@@ -18,14 +18,18 @@ Parameters:
     Type: String
     Default: sieve-ku-comp491
     Description: The start of the login page's address, which nobody else may use in the region
-  CloudFrontPrefixList:
+  CloudFrontGroup:
     Type: String
-    Default: pl-a3a144ca
-    Description: com.amazonaws.global.cloudfront.origin-facing in the region, here eu-central-1
+    Default: ""
+    AllowedPattern: "(sg-[0-9a-f]+)?"
+    Description: The security group that CloudFront makes in the VPC. It exists once the stack does, and until it is given here nobody reaches the login (docs/deployment.md).
+
+Conditions:
+  CloudFrontGroupGiven: !Not [!Equals [!Ref CloudFrontGroup, ""]]
 
 Resources:
   # The network: one public subnet, because the instance clones repositories and calls the LLM
-  # APIs. Nothing outside reaches it except CloudFront.
+  # APIs. Nothing outside reaches it except our own CloudFront distribution.
   Vpc:
     Type: AWS::EC2::VPC
     Properties:
@@ -61,12 +65,16 @@ Resources:
     Properties:
       GroupDescription: Only CloudFront reaches the login, and there is no SSH
       VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 4180
-          ToPort: 4180
-          SourcePrefixListId: !Ref CloudFrontPrefixList
-          Description: The login proxy, from CloudFront
+      # Not the address list of CloudFront: every distribution of every AWS customer is on it, and
+      # a group in this VPC holds only ours.
+      SecurityGroupIngress: !If
+        - CloudFrontGroupGiven
+        - - IpProtocol: tcp
+            FromPort: 4180
+            ToPort: 4180
+            SourceSecurityGroupId: !Ref CloudFrontGroup
+            Description: The login proxy, from our CloudFront distribution
+        - []
 
   # The instance. Its role lets start.py read the settings and secrets of Sieve, and lets us open a
   # shell through Session Manager.
@@ -257,5 +265,6 @@ Resources:
 
 Outputs:
   Url: {Value: !Sub "https://${Distribution.DomainName}"}
+  VpcId: {Value: !Ref Vpc}
   InstanceId: {Value: !Ref Instance}
   UserPoolId: {Value: !Ref Users}

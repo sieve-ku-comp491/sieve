@@ -275,7 +275,7 @@ flowchart LR
 
 Who can reach what:
 
-- The instance's security group lets in one port, that of `login`, and only from CloudFront. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
+- The instance's security group lets in one port, that of `login`, and only from the group that AWS keeps for our own CloudFront distribution. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
 - `login` sends everyone without a login to the Cognito page and answers their API requests with 401. nginx adds the API token to every request that reaches it, so `login` is what keeps other people out. Nobody can sign up, because only we can add people to the user pool. A login lasts 12 hours.
 - `login` names the person in two headers of each request, `X-Forwarded-User` and `X-Forwarded-Email`, in place of whatever the browser sent. The API works for the account of that person, answers 401 when a request names nobody, and reaches the database only with a connection that sees nothing of the other accounts (docs/database.md, Accounts).
 - The service `migrate` creates and updates the tables as their owner and ends before `backend` and `worker` start. Those two log in to the database as a role that owns nothing, and neither gets the owner's password.
