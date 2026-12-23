@@ -3,10 +3,10 @@ them (docs/deployment.md). Run it with the AWS profile and region of the stack:
 
     AWS_PROFILE=<profile> AWS_REGION=eu-central-1 python3 deploy/keys.py
 
-These are the database password, the API token, the secret that opens the API keys people connect
-and the key of the login's cookie. One that is there already is kept, because the database was
-created with its password and the API keys were sealed for their secret. It prints names, never
-values."""
+These are the passwords of the database's owner and of the role that Sieve logs in with, the API
+token, the secret that opens the API keys people connect and the key of the login's cookie. One that
+is there already is kept, because the database was created with its password and the API keys were
+sealed for their secret. It prints names, never values."""
 
 import json
 import secrets
@@ -16,6 +16,7 @@ import sys
 # How many random bytes each one has. Two hexadecimal characters stand for a byte.
 MADE_HERE = {
     "POSTGRES_PASSWORD": 16,
+    "SIEVE_APP_PASSWORD": 16,
     "SIEVE_API_TOKEN": 16,
     "SIEVE_KEYS_SECRET": 32,
     "LOGIN_COOKIE_SECRET": 16,

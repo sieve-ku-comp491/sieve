@@ -40,6 +40,21 @@ services:
     depends_on:
       - web
 
+  # Creates and updates the tables as their owner, lets the role sieve_app log in, and ends. backend
+  # and worker start after it and log in as sieve_app, which owns nothing (docs/database.md,
+  # Accounts).
+  migrate:
+    build: ./backend
+    command: ["python", "-m", "app.store", "migrate"]
+    environment:
+      DATABASE_URL: ${OWNER_DATABASE_URL:?}
+      SIEVE_APP_PASSWORD: ${SIEVE_APP_PASSWORD:?}
+    networks:
+      - backend
+    depends_on:
+      db:
+        condition: service_healthy
+
   # web and backend publish no port, not even on the instance itself. They believe whoever reaches
   # them about who they are, and that has to be login.
   web:
@@ -49,6 +64,8 @@ services:
     restart: unless-stopped
 
   backend:
+    # Without the migrations, which the image runs first elsewhere.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     ports: !reset []
     environment:
       # The only page whose requests may change data.
@@ -57,8 +74,12 @@ services:
       SIEVE_ACCOUNTS: "on"
       SIEVE_SIGN_OUT_URL: ${SIEVE_SIGN_OUT_URL:?}
     restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   worker:
+    command: ["python", "-m", "app.worker"]
     # There is no .env on the instance. The LLM API keys are the ones that people connect
     # themselves, and only the worker gets the secret that opens them.
     env_file: !reset []
@@ -66,6 +87,9 @@ services:
       DATABASE_URL: ${DATABASE_URL:?}
       SIEVE_ACCOUNTS: "on"
       SIEVE_KEYS_SECRET: ${SIEVE_KEYS_SECRET:?}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
 
   db:
     restart: unless-stopped
