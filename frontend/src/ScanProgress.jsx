@@ -445,11 +445,12 @@ function StartTriage({ scanId, account, reload, children }) {
     setProblem(null)
     try {
       await postJson(`/scans/${scanId}/triage`, {})
+      // The button goes away once the page has read the new run, so it stays off until then.
       reload()
     } catch (error) {
       setProblem(error)
+      setSending(false)
     }
-    setSending(false)
   }
 
   return (
