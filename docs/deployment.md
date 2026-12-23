@@ -106,6 +106,7 @@ This opens a shell without SSH or an open port. In it:
 - `sudo tail -f /var/log/cloud-init-output.log` follows the first boot.
 - `sudo journalctl -u sieve` says why Sieve hasn't started, such as a secret that is missing.
 - `sudo docker ps` and `sudo docker logs sieve-worker-1` show the services.
+- `sudo AWS_DEFAULT_REGION=eu-central-1 /opt/sieve/deploy/install.sh` builds an image again that the first boot couldn't build.
 
 If CloudFront or the login ever fails, the web app can still be reached at http://localhost:8080 with a tunnel through the same service:
 
@@ -120,7 +121,7 @@ If CloudFront or the login ever fails, the web app can still be reached at http:
         sudo AWS_DEFAULT_REGION=eu-central-1 deploy/install.sh
 
 - A new API key: change it in `.env`, run `deploy/keys.py` again, and run `sudo systemctl restart sieve` on the instance.
-- A setting of docker-compose.yml, such as `SIEVE_TRIAGE_MODELS`: save it as `/sieve/SIEVE_TRIAGE_MODELS` in Parameter Store and restart `sieve` in the same way.
+- A setting that `docker-compose.yml` or `deploy/docker-compose.aws.yml` takes from the environment, such as `SIEVE_PLUGIN_UPLOADS`: save it as `/sieve/SIEVE_PLUGIN_UPLOADS` in Parameter Store and restart `sieve` in the same way. Any other setting, such as `SIEVE_TRIAGE_WORKERS`, has to be added to the second file first.
 - Someone who leaves: `aws cognito-idp admin-delete-user --user-pool-id <UserPoolId> --username <email>`. A login that they still have open ends after 12 hours at most.
 
 A new `ImageId` or `LoginPrefix` replaces the instance or the login page when the stack is deployed again, and a new instance starts with an empty database. So keep the same values.

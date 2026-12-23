@@ -243,7 +243,7 @@ The trade-off: access to the Docker socket is the same as root access on the hos
 
 ### On AWS
 
-The team also shares one Sieve on AWS (docs/deployment.md). It is the same Compose project on one EC2 instance, with `deploy/docker-compose.aws.yml` added to `docker-compose.yml`. That file adds a sixth service, `login`, and changes a few settings of the others. `deploy/aws.yaml` creates everything around the instance.
+The team also shares one Sieve on AWS (docs/deployment.md). It is the same Compose project on one EC2 instance, with `deploy/docker-compose.aws.yml` added to `docker-compose.yml`. That file adds the service `login` and changes a few settings of the others. `deploy/aws.yaml` creates everything around the instance.
 
 ```mermaid
 flowchart LR
