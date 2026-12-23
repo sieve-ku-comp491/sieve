@@ -246,7 +246,7 @@ def test_a_blocked_request_is_sent_again(waits):
     assert client.budget.spent_usd == response.cost_usd > 0
 
 
-def test_a_request_that_stays_blocked_counts_as_refused_and_is_not_cached(waits):
+def test_a_request_that_stays_blocked_counts_as_refused_and_is_not_cached(waits, caplog):
     client, provider, log = make_client(Blocking(times=3))
 
     refused = ask(client)
@@ -254,6 +254,7 @@ def test_a_request_that_stays_blocked_counts_as_refused_and_is_not_cached(waits)
     assert (refused.text, refused.stop_reason) == ("", StopReason.REFUSAL)
     assert refused.cost_usd == client.budget.spent_usd == 0
     assert len(log.records) == 3 and all(record.error for record in log.records)
+    assert "fake-model blocked a check request 3 times" in caplog.text
     assert ask(client).text == "ok"
 
 

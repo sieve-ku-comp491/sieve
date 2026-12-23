@@ -16,7 +16,9 @@ and lines, and the flagged lines as code in the data block. The step asks at mos
 max_questions pairs, and it stops asking, keeping the groups it has, when the run's budget
 can't cover the next call. stopped then says why. A provider error isn't caught: grouping then
 saves nothing, the triage run fails with the error, and the next run groups the scan again, with
-the pairs already answered coming from the cache. Each call of group() handles one scan and
+the pairs already answered coming from the cache. A question that the API blocks each time it is
+sent is no such error but counts as refused, so its pair is kept apart. Failing the run would
+fail every later run of the scan at the same question. Each call of group() handles one scan and
 starts both counters again.
 """
 

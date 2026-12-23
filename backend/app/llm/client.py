@@ -150,6 +150,12 @@ class LLMClient:
                 self._blocked += 1
                 if self._blocked >= MAX_BLOCKED:
                     raise
+        log.warning(
+            "%s blocked a %s request %d times, so it counts as refused",
+            request.model,
+            template.name,
+            len(BLOCKED_WAITS) + 1,
+        )
         return LLMResponse(
             text="",
             model_version=request.model,
