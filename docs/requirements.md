@@ -39,7 +39,7 @@ url = "https://github.com/example-org/example-app"
 reason = "Source code listed as an asset of the Example program: https://hackerone.com/example-org"
 ```
 
-A person adds a repository with its link on the scan page or with `POST /scope`, and has to give the reason that they may scan it, one of those above. Only repositories on github.com can be added, and private ones can't be cloned. It counts for that person's account only (docs/database.md, Accounts), the rules below hold for it too, and its files may take 1 GB at most. The build step of the Java plug-in runs code of the project, such as the plug-ins in its pom.xml (docs/interfaces.md, Build step). Until now that was only code of repositories that we had put in the scope file, and with a link it can be any public Java repository.
+A person adds a repository with its link on the scan page or with `POST /scope`, and has to give the reason that they may scan it. The scan page offers the ones above, and `POST /scope` takes any text, as the scope file does. Only repositories on github.com can be added, and private ones can't be cloned. It counts for that person's account only (docs/database.md, Accounts), the rules below hold for it too, and its files may take 1 GB at most. The build step of the Java plug-in runs code of the project, such as the plug-ins in its pom.xml (docs/interfaces.md, Build step). Until now that was only code of repositories that we had put in the scope file, and with a link it can be any public Java repository.
 
 Rules for URLs and commits:
 
