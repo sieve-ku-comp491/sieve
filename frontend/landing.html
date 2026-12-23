@@ -5,9 +5,13 @@
 <title>Sieve</title>
 <meta name="description" content="Landing page for Sieve, a COMP 491 capstone at Koç University. Sieve runs five static analyzers on a repository, uses an LLM to group duplicates and flag false positives, and leaves the final call to a human reviewer. The page has a flow drawing, three small working panels (scan progress, a raw and triaged review queue, a report card to approve, edit or reject), three result numbers, and the four team members with what each one built.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Afacad+Flux:wght@400;500&family=JetBrains+Mono:wght@400;500&family=Onest:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/src/landing.css">
+<script>
+  // A link into the app, such as /#/account, goes on to the login, and from there to its page.
+  if (location.hash.startsWith('#/')) {
+    location.replace('/oauth2/start?rd=' + encodeURIComponent('/' + location.hash))
+  }
+</script>
 <style>
 :root {
   color-scheme: dark;

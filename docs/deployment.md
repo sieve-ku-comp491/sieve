@@ -67,7 +67,7 @@ You need the AWS CLI with a profile that may create all of this, and the Session
         aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <email> \
           --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 
-Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. After step 4, the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
+Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. After step 4, the address shows the landing page, and after Log in the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
 
 ## Stopping and starting
 

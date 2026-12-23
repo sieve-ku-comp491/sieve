@@ -14,6 +14,8 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 
 export default defineConfig(({ mode }) => ({
   plugins: [react()],
+  // The app, and the page in front of its login (docs/architecture.md, On AWS).
+  build: { rollupOptions: { input: ['index.html', 'landing.html'] } },
   server: {
     port: 5173,
     strictPort: true,
