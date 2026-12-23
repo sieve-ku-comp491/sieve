@@ -135,6 +135,47 @@ class PluginInfo(BaseModel):
     )
     tool_version: str = Field(description="the version of the analyzer the plug-in runs")
     languages: list[str] = Field(description="the languages it reads, or * for every file")
+    enabled: bool = Field(description="false when it is turned off, so no scan runs it")
+    uploaded: bool = Field(
+        description="whether it was added through Sieve, so it can be removed. The others are "
+        "in the plugins folder."
+    )
+    url: str | None = Field(
+        description="the page of the folder it was added from, at its commit on GitHub or "
+        "GitLab. Null for a zip file and for a plug-in in the plugins folder."
+    )
+
+
+class PluginUpload(BaseModel):
+    """A plug-in that is being added, was added, or was refused."""
+
+    id: UUID
+    url: str | None = Field(
+        description="the page of its folder at a commit on GitHub or GitLab, or null for a zip file"
+    )
+    name: str | None = Field(description="its name, once its manifest has passed the checks")
+    status: Literal["queued", "running", "failed", "added", "removed"] = Field(
+        description="running while the worker fetches the folder, checks it and builds the image"
+    )
+    error: str | None = Field(description="why it was refused or its image can't be built")
+    log: str | None = Field(description="the end of the image build's output")
+    created_at: datetime
+    finished_at: datetime | None
+
+
+class AddPlugin(BaseModel):
+    url: str = Field(
+        max_length=2000,
+        description="the page of the plug-in's folder at a commit, with the full commit hash, on "
+        "github.com or gitlab.com",
+        examples=[
+            "https://github.com/owner/repository/tree/2aa4cc14f251e4a780e94e200aed6b36a5b15c21/njsscan"
+        ],
+    )
+
+
+class ChangePlugin(BaseModel):
+    enabled: bool
 
 
 class FindingItem(BaseModel):

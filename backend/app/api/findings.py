@@ -57,14 +57,14 @@ def read_code(data_dir: Path, finding: dict, flagged: list[dict]) -> dict | None
 
 
 def masked_lines(data_dir: Path, scan_id: str, file: str, flagged: list[dict]) -> list[str] | None:
-    """The lines of a file of the scan's checkout in the data folder. flagged holds the tool
-    and lines of every finding of the scan in the same file, and each is masked by its tool's
-    adapter the same way as its stored snippets, so a secret Gitleaks found a few lines away
-    doesn't show either. None when the file can't be read, or when one of those tools has no
-    known adapter, since then nothing says which lines must be masked."""
+    """The lines of a file of the scan's checkout in the data folder. flagged holds the adapter
+    and lines of every finding of the scan in the same file, and each is masked by that adapter
+    the same way as its stored snippets, so a secret Gitleaks found a few lines away doesn't
+    show either. None when the file can't be read, or when one of those adapters doesn't exist
+    any more, since then nothing says which lines must be masked."""
     registry = AdapterRegistry()
     try:
-        adapters = [(registry.get(row["tool"]), row) for row in flagged]
+        adapters = [(registry.get(row["adapter"]), row) for row in flagged]
     except AdapterError:
         return None
     lines = CheckoutReader(checkout_dir(data_dir, scan_id)).read_lines(file)

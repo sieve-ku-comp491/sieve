@@ -10,7 +10,7 @@ import docker.errors
 import pytest
 
 from app.runner import ContainerSpec, DockerEngine, EngineError
-from app.runner.docker_engine import OOM_CHECK
+from app.runner.docker_engine import BUILD_LOG_BYTES, OOM_CHECK
 
 BUILD_NETWORK = {
     "Driver": "bridge",
@@ -174,3 +174,100 @@ def test_the_oom_check_passes_the_arguments_on(tmp_path):
     out = tmp_path / "arguments"
     oom_check(events, "sh", "-c", 'printf "%s\\n" "$@" > "$0"', str(out), "two words", "*")
     assert out.read_text() == "two words\n*\n"
+
+
+class StubImages:
+    """The images of an engine, by name, with their IDs."""
+
+    def __init__(self, **ids: str) -> None:
+        self.ids = {name.replace("_", ":"): image_id for name, image_id in ids.items()}
+
+    def get(self, name: str) -> SimpleNamespace:
+        if name not in self.ids:
+            raise docker.errors.ImageNotFound(f"no image {name}")
+        return SimpleNamespace(id=self.ids[name])
+
+    def remove(self, name: str) -> None:
+        del self.ids[name]
+
+
+@pytest.fixture
+def docker_command(tmp_path, monkeypatch):
+    """Puts a docker command first in the PATH. It writes its arguments, environment and input to
+    files in the folder this returns, and then runs the shell code it is given."""
+
+    def install(code: str = "") -> Path:
+        script = tmp_path / "bin" / "docker"
+        script.parent.mkdir()
+        script.write_text(
+            f"""#!/bin/sh
+cd {shlex.quote(str(tmp_path))}
+echo "$*" > arguments; env > environment; cat > input
+{code}
+""",
+            encoding="utf-8",
+        )
+        script.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{script.parent}:/usr/bin:/bin")
+        return tmp_path
+
+    return install
+
+
+posix = pytest.mark.skipif(shutil.which("sh") is None, reason="needs a POSIX shell")
+
+
+@posix
+def test_an_image_is_built_from_the_tar_file_without_the_workers_environment(
+    docker_command, monkeypatch
+):
+    folder = docker_command("echo building")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "a-secret")
+    monkeypatch.setenv("DATABASE_URL", "postgresql://user:a-secret@db/sieve")
+    monkeypatch.setenv("DOCKER_SOCKET", "/run/engine.sock")
+    engine = DockerEngine(SimpleNamespace(images=StubImages(plugin_1="sha256:built")))
+
+    result = engine.build_image(b"a tar file", "plugin:1", 30)
+
+    assert (result.image_id, result.log) == ("sha256:built", "building\n")
+    assert (folder / "input").read_bytes() == b"a tar file"
+    assert (folder / "arguments").read_text().split() == [
+        *("build", "--progress", "plain", "--tag", "plugin:1", "-")
+    ]
+    environment = (folder / "environment").read_text()
+    assert "DOCKER_HOST=unix:///run/engine.sock" in environment
+    assert "a-secret" not in environment
+
+
+@posix
+def test_a_build_that_fails_or_takes_too_long_has_no_image_and_keeps_the_end_of_its_output(
+    docker_command,
+):
+    docker_command("seq 1 100000; echo 'ERROR: failed to solve: no such file'; exit 1")
+    engine = DockerEngine(SimpleNamespace(images=StubImages(plugin_1="sha256:an older one")))
+    result = engine.build_image(b"", "plugin:1", 30)
+    assert (result.image_id, result.timed_out) == (None, False)
+    assert result.log.endswith("\n100000\nERROR: failed to solve: no such file\n")
+    assert len(result.log) <= BUILD_LOG_BYTES and result.log.split("\n")[0].isdigit()
+
+
+@posix
+def test_a_build_over_its_time_limit_is_stopped(docker_command):
+    docker_command("echo started; exec sleep 60")
+    result = DockerEngine(SimpleNamespace()).build_image(b"", "plugin:1", 1)
+    assert (result.image_id, result.timed_out, result.log) == (None, True, "started\n")
+
+
+def test_without_the_docker_command_a_build_is_an_engine_error(tmp_path, monkeypatch):
+    monkeypatch.setenv("PATH", str(tmp_path))
+    with pytest.raises(EngineError, match="can't run docker build"):
+        DockerEngine(SimpleNamespace()).build_image(b"", "plugin:1", 1)
+
+
+def test_an_image_is_removed_only_while_its_name_belongs_to_it():
+    images = StubImages(plugin_1="sha256:mine", plugin_2="sha256:built by hand since")
+    engine = DockerEngine(SimpleNamespace(images=images))
+    assert engine.remove_image("plugin:1", "sha256:mine") is True
+    assert engine.remove_image("plugin:1", "sha256:mine") is False
+    assert engine.remove_image("plugin:2", "sha256:mine") is False
+    assert list(images.ids) == ["plugin:2"]

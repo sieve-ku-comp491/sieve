@@ -173,8 +173,9 @@ class PostgresReportStore:
         for item in [*flagged, *cited]:
             spans.setdefault(item.file, []).append((item.start_line, item.end_line))
         masked_by = conn.execute(
-            """SELECT tool, file, start_line, end_line FROM findings
-               WHERE scan_id = %s AND file = ANY(%s)""",
+            """SELECT r.adapter, f.file, f.start_line, f.end_line
+               FROM findings f JOIN analyzer_runs r ON r.id = f.run_id
+               WHERE f.scan_id = %s AND f.file = ANY(%s)""",
             (scan_id, list(spans)),
         ).fetchall()
 
@@ -185,7 +186,7 @@ class PostgresReportStore:
             try:
                 for row in masked_by:
                     if row["file"] == file and lines is not None:
-                        lines = self.adapters.get(row["tool"]).mask(
+                        lines = self.adapters.get(row["adapter"]).mask(
                             lines, AdapterLocation(file, row["start_line"], row["end_line"])
                         )
             except AdapterError:

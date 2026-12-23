@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import './scan.css'
 import { UNDECIDED, classes, money, plural, repoName, toolName, when } from './format.js'
-import { Banner, Button, Empty, Icon, PageHead, Panel, Problem, ToolMark } from './ui.jsx'
+import { Banner, Button, Empty, PageHead, Panel, Problem, Step, ToolMark } from './ui.jsx'
 
 // A scan's progress page (issue #123): where the worker is with the scan, from
 // the queue through the checkout and the analyzers to the triage run. `scan`
@@ -203,36 +203,6 @@ function headline({ data, runs, triage, total, triaged, undecided, failed, check
   }
   const cost = triage ? ` Triage cost ${money(triage.cost_usd)}.` : ''
   return `${waitText(undecided)}${cost}`
-}
-
-const MARKS = { done: 'check', bad: 'cross' }
-const STEP_WORDS = {
-  wait: 'waiting',
-  now: 'running',
-  done: 'done',
-  warn: 'partly',
-  bad: 'failed',
-  skip: 'skipped',
-}
-
-// One step of the scan, as a row of the report preview's export check: a mark
-// in its well, what the step does, and the word for its state. The step that
-// is going or went wrong is the strong row, and the others step back.
-function Step({ state, word, title, note, children }) {
-  const quiet = ['done', 'wait', 'skip'].includes(state)
-  return (
-    <li className={classes(`is-${state}`, quiet && 's-quiet', state === 'bad' && 's-bad')}>
-      <span className={`s-well is-${state}`} aria-hidden="true">
-        {MARKS[state] ? <Icon name={MARKS[state]} size={12} /> : <i />}
-      </span>
-      <div className="s-what">
-        {title}
-        {note && <span className="s-note">{note}</span>}
-        {children}
-      </div>
-      <span className="s-state">{word ?? STEP_WORDS[state]}</span>
-    </li>
-  )
 }
 
 function QueuedStep({ data, now }) {

@@ -27,7 +27,7 @@ MAX_LINES = 200
 AROUND = 20
 MAX_LINE_CHARS = 500
 
-# A finding's tool and flagged lines, which is all its adapter needs to mask them.
+# A finding's adapter and flagged lines, which is all it takes to mask them.
 Flagged = tuple[str, Location]
 
 
@@ -136,9 +136,9 @@ class ContextCollector:
         code = ""
         lines = self._reader.read_lines(file)
         if lines is not None:
-            for tool, location in [*((f.tool, f.location) for f in findings), *others]:
+            for adapter, location in [*((f.adapter, f.location) for f in findings), *others]:
                 if location.file == file:
-                    lines = self._adapters.get(tool).mask(lines, location)
+                    lines = self._adapters.get(adapter).mask(lines, location)
             end = min(end, len(lines))
             if end < start:
                 start, end = first, last

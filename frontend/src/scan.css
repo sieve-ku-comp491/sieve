@@ -178,6 +178,109 @@
   color: var(--t3);
 }
 
+/* A link in a panel's head, after what the head says. */
+.s-link {
+  margin-left: var(--sp-4);
+  color: var(--accent-ink);
+}
+
+/* ---------- the analyzers page ---------- */
+
+.s-plugins {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* An analyzer, ticked while it is on, with what can be done to it at the end
+   of the row. */
+.s-plugins li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: start;
+}
+
+.s-plugins li + li {
+  border-top: 1px solid var(--hair);
+}
+
+.s-plugins .s-opt-why a {
+  color: var(--accent-ink);
+  overflow-wrap: anywhere;
+}
+
+.s-ends {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-4) var(--pad) var(--sp-4) 0;
+  font-size: var(--fs-small);
+  line-height: var(--s-well);
+  color: var(--t3);
+}
+
+/* The question whether to remove it has a row of its own, under the name. */
+.s-asks {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  padding: 0 var(--pad) var(--sp-4) calc(var(--pad) + var(--s-well) + var(--sp-4));
+}
+
+@media (max-width: 719px) {
+  .s-plugins li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .s-ends {
+    flex-wrap: wrap;
+    padding: 0 var(--pad) var(--sp-4) calc(var(--pad) + var(--s-well) + var(--sp-4));
+  }
+}
+
+/* The button of a file field, as a quiet button inside the field. */
+.s-file {
+  padding: 0 var(--sp-3) 0 0;
+  font-size: var(--fs-small);
+  line-height: calc(var(--h-row) - 2px);
+  color: var(--t2);
+  cursor: pointer;
+}
+
+.s-file::file-selector-button {
+  height: 100%;
+  margin: 0 var(--sp-4) 0 0;
+  padding: 0 var(--sp-4);
+  border: 0;
+  border-right: 1px solid var(--hair);
+  background: var(--raised);
+  font: inherit;
+  color: var(--t1);
+  cursor: pointer;
+}
+
+.s-log {
+  margin-top: var(--sp-3);
+  color: var(--tb-quiet);
+}
+
+.s-log summary {
+  cursor: pointer;
+}
+
+.s-log pre {
+  max-height: 320px;
+  margin: var(--sp-3) 0 0;
+  padding: var(--sp-4);
+  overflow: auto;
+  background: var(--well);
+  font-family: var(--mono);
+  font-size: var(--tb-mono);
+  line-height: var(--lh-small);
+  color: var(--t2);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* The rail's form, as the export area of the report preview. */
 .s-start {
   display: grid;

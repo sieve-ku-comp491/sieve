@@ -1,10 +1,10 @@
 # UI mockups
 
-The screens of the review web app as the MVP builds them: the scan page and a scan's progress page, the review queue, the finding detail and the report preview. Requirement N7, test 1 checks the finding detail against the design review's mockups in docs/ui/ (D1.1), not against these screenshots, which show what was built.
+The screens of the review web app as the MVP builds them: the scan page and a scan's progress page, the review queue, the finding detail and the report preview, and the analyzers page of #166. Requirement N7, test 1 checks the finding detail against the design review's mockups in docs/ui/ (D1.1), not against these screenshots, which show what was built.
 
 Figma file: https://www.figma.com/design/dgtGG5MUcoDXTBwoS258YN/Sieve-UI-mockups?node-id=0-1
 
-The images are screenshots of the app in frontend/ at 1440 by 900, taken against a mock API. The review screens show PyGoat's findings at commit `2aa4cc1` as #120 built them. The scan page and the progress page show a scan of the same commit with Bandit, Gitleaks and Semgrep, whose plug-in runs give the 130, 10 and 153 results of docs/evaluation.md, Triage of a PyGoat scan. The triage run's progress, cost and state counts on the progress page are illustrative. frontend/README.md describes each screen and its keys in full.
+The images are screenshots of the app in frontend/ at 1440 by 900, taken against a mock API, except the scan page and the analyzers page, which show a running Sieve. The review screens show PyGoat's findings at commit `2aa4cc1` as #120 built them. The scan page and the progress page show a scan of the same commit with Bandit, Gitleaks and Semgrep, whose plug-in runs give the 130, 10 and 153 results of docs/evaluation.md, Triage of a PyGoat scan. The triage run's progress, cost and state counts on the progress page are illustrative. frontend/README.md describes each screen and its keys in full.
 
 The statuses on every screen are the states of docs/finding-states.md, and the fields come from the endpoints in docs/interfaces.md.
 
@@ -17,10 +17,21 @@ The mockups of the design review (D1.1), which T5.1 built the first version of t
 New scan in the header opens it (`#/scan`).
 
 - The repositories of the scope file from `GET /scope`, each with the reason it may be scanned (requirement F2). Sieve offers no other repository.
-- A checkbox for each analyzer from `GET /plugins`, with its version and the languages it reads, all ticked at first. The worker runs the ticked analyzers that read the repository's languages.
+- A checkbox for each analyzer from `GET /plugins` that is turned on, with its version and the languages it reads, all ticked at first. The worker runs the ticked analyzers that read the repository's languages. Add or remove opens the analyzers page.
 - A field for a branch, tag or commit. Empty scans the default branch.
 - Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until a repository is picked and an analyzer ticked.
 - The latest scans are listed under the analyzers, each a link to its progress page.
+
+## Analyzers
+
+![Analyzers](../frontend/screenshots/plugins.png)
+
+Add or remove on the scan page opens it (`#/plugins`). The screenshot shows njsscan, added from a zip file, next to the analyzers that come with Sieve.
+
+- Every plug-in from `GET /plugins`, with its version, its languages and where an uploaded one comes from. Its tick turns it off and on, and no scan runs one that is off.
+- Remove, only for an uploaded one, asks first. Earlier scans keep its findings.
+- Add an analyzer takes the page of its folder at a commit on GitHub or GitLab, or a zip file. A line under the forms says that its Dockerfile runs on this machine with internet access.
+- The latest uploads from `GET /plugins/uploads`, read again every 2 seconds while one is waiting or being built. One that wasn't added says why, with the end of the build's output when its image couldn't be built.
 
 ## Scan progress
 
@@ -84,7 +95,7 @@ The Report button of the finding detail opens it (`#/findings/<finding ID>/repor
 The file has one page with a frame for each screen. The design review's frames stay on it, as docs/ui/ keeps them here.
 
 1. Open the Figma file above and add a section named "MVP" under the design review's frames.
-2. Drag the seven PNGs from frontend/screenshots/ into it, in the order of this document: the scan page, the scan progress, the review queue, the queue with a group opened, the finding detail, the edit form and the report preview.
+2. Drag the eight PNGs from frontend/screenshots/ into it, in the order of this document: the scan page, the analyzers, the scan progress, the review queue, the queue with a group opened, the finding detail, the edit form and the report preview.
 3. Check that the link above still opens the file for anyone with the link.
 
 ## Reviewers

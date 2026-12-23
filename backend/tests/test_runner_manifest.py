@@ -23,11 +23,20 @@ def test_defaults_and_build_step():
     assert manifest.build == BuildStep(image="sieve-plugin-spotbugs-build:jdk25")
 
 
+def test_a_manifest_is_written_as_it_is_read():
+    for data in (SEMGREP, SEMGREP | {"build": {"image": "sieve-plugin-spotbugs-build:jdk25"}}):
+        assert PluginManifest.from_dict(data).to_dict() == data
+
+
 @pytest.mark.parametrize(
     "change",
     [
         {"name": "Semgrep"},
         {"name": ""},
+        # Docker takes no image name that ends in a hyphen, and POST /scans no longer name.
+        {"name": "semgrep-"},
+        {"name": "s" * 65},
+        {"name": "semgrep\n"},
         {"image": "sieve-plugin-semgrep"},
         {"image": "sieve-plugin-semgrep:latest"},
         {"languages": []},
@@ -43,6 +52,8 @@ def test_defaults_and_build_step():
         {"build": {"image": "builder:1", "network": "bridge"}},
         {"network": "bridge"},
         {"adapter": None},
+        {"versions": {"tool": "1.183.0\x00", "rules": "x"}},
+        {"versions": {"tool": "1.183.0", "rules": "x" * 201}},
     ],
 )
 def test_bad_manifests_are_refused(change):

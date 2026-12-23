@@ -76,6 +76,15 @@ def ui_origins() -> set[str]:
     return set(UI_ORIGINS)
 
 
+def _from_the_ui(request: Request, expected: str) -> None:
+    origin = request.headers.get("origin")
+    if origin is not None and origin.rstrip("/") not in ui_origins():
+        raise HTTPException(403, "requests from this origin can't change data")
+    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media_type != expected:
+        raise HTTPException(415, f"send the body as {expected}")
+
+
 def json_from_the_ui(request: Request) -> None:
     """For endpoints that change data. nginx adds the token to every request it forwards, so
     the token alone doesn't stop another web page the researcher has open from sending a
@@ -83,9 +92,10 @@ def json_from_the_ui(request: Request) -> None:
     another page is refused by its Origin. The body must be JSON, which a page on another
     origin can't send without the browser asking first, and the browser stops there because
     the API allows no other origin. Requests without Origin, such as the CLI's, pass."""
-    origin = request.headers.get("origin")
-    if origin is not None and origin.rstrip("/") not in ui_origins():
-        raise HTTPException(403, "requests from this origin can't change data")
-    media_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
-    if media_type != "application/json":
-        raise HTTPException(415, "send the body as application/json")
+    _from_the_ui(request, "application/json")
+
+
+def zip_from_the_ui(request: Request) -> None:
+    """json_from_the_ui for a body that is a zip file, which a page on another origin can't send
+    without the browser asking first either."""
+    _from_the_ui(request, "application/zip")

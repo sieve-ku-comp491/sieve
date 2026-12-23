@@ -169,9 +169,10 @@ ORDER BY f.file, f.start_line, f.rule_id, f.id
 """
 
 FLAGGED_LINES = """
-SELECT DISTINCT tool, start_line, end_line FROM findings
-WHERE scan_id = %(scan_id)s AND file = ANY(%(files)s::text[])
-ORDER BY tool, start_line, end_line
+SELECT DISTINCT r.adapter, f.start_line, f.end_line
+FROM findings f JOIN analyzer_runs r ON r.id = f.run_id
+WHERE f.scan_id = %(scan_id)s AND f.file = ANY(%(files)s::text[])
+ORDER BY r.adapter, f.start_line, f.end_line
 """
 
 
@@ -237,7 +238,7 @@ class FindingsReader:
         return row is not None
 
     def flagged_lines(self, scan_id: str, *files: str) -> list[dict]:
-        """The tool and lines of every finding of the scan in the files, hidden ones too, for
+        """The adapter and lines of every finding of the scan in the files, hidden ones too, for
         masking the code around one of them. Two names of one file, such as a link and its
         target, give the findings under either name."""
         with self._connect() as conn:

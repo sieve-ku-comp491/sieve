@@ -4,11 +4,12 @@ start_scan() runs in the API: it checks the repository against the scope file be
 is created, then stores the scan with its job. run_scan() runs in the worker: it checks the scope
 file again, exports the commit from the URL in the scope entry, finds the languages, runs the
 plug-ins for them, at most two at a time, turns each succeeded run's SARIF file into findings
-with the plug-in's adapter and stores them.
+with the plug-in's adapter and stores them. Both read the plug-ins again for every scan, so one
+that was added, removed or turned off needs no restart.
 """
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,7 +19,7 @@ from typing import Protocol
 from app.adapters import AdapterError, AdapterRegistry, AdapterResult
 from app.checkout import CheckoutReader
 from app.runner.languages import detect_languages
-from app.runner.manifest import PluginManifest, PluginRegistry
+from app.runner.manifest import ManifestError, PluginManifest, PluginRegistry
 from app.runner.runner import (
     PluginRun,
     PluginRunner,
@@ -43,7 +44,8 @@ class NoQueue(RuntimeError):
 
 
 class PluginChoiceError(ValueError):
-    """A scan request whose list of plug-ins is empty or names a plug-in that doesn't exist."""
+    """A scan whose list of plug-ins is empty, or names one that doesn't exist or is turned off,
+    or any scan while every plug-in is turned off."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ class ScanService:
         queue: ScanQueue | None = None,
         store: ScanStore | None = None,
         exporter: CheckoutExporter | None = None,
-        plugins: PluginRegistry | None = None,
+        plugins: Callable[[], PluginRegistry] | None = None,
         runner: PluginRunner | None = None,
         adapters: AdapterRegistry | None = None,
         data_dir: Path = Path("/data"),
@@ -112,31 +114,17 @@ class ScanService:
     ) -> StartedScan:
         """Checks the repository against the scope file and queues the scan. plugins, if given,
         are the names of the plug-ins to run, each once in the order given. Raises ScopeError,
-        UrlError, OutOfScope, RefError or PluginChoiceError, and then nothing has been
-        created."""
+        UrlError, OutOfScope, RefError, ManifestError or PluginChoiceError, and then nothing has
+        been created."""
         entry = ScopeFile.load(self.scope_path).allows(repo_url)
         commit_sha, requested_ref = split_ref(commit)
-        chosen = self._chosen(plugins)
+        registry = self.plugins() if self.plugins is not None else PluginRegistry([])
+        chosen = _chosen(plugins, registry)
         if self.queue is None:
             raise NoQueue("DATABASE_URL is not set")
         url = entry.normalized_url
         scan_id, job_id = self.queue.create_scan(url, commit_sha, requested_ref, chosen)
         return StartedScan(scan_id, job_id, url)
-
-    def _chosen(self, plugins: Sequence[str] | None) -> list[str] | None:
-        if plugins is None:
-            return None
-        chosen = list(dict.fromkeys(plugins))
-        if not chosen:
-            raise PluginChoiceError("choose at least one plug-in, or leave plugins out")
-        known = [plugin.name for plugin in self.plugins.all()] if self.plugins else []
-        unknown = [name for name in chosen if name not in known]
-        if unknown:
-            raise PluginChoiceError(
-                f"no plug-in named {', '.join(map(repr, unknown))}. "
-                f"The plug-ins are {', '.join(known) or 'none'}."
-            )
-        return chosen
 
     def run_scan(self, scan_id: str) -> str:
         """Runs a queued scan to its end and returns its final status."""
@@ -146,14 +134,24 @@ class ScanService:
         source = self.data_dir / "scans" / scan_id / "src"
         try:
             entry = ScopeFile.load(self.scope_path).allows(scan.repo_url)
+            registry = self._need(self.plugins)()
+            # A chosen plug-in can be removed or turned off while the scan waits.
+            _chosen(scan.plugins, registry)
             commit_sha = self.exporter.export(entry, scan.commit_sha or scan.requested_ref, source)
             languages = detect_languages(source)
-        except (ScopeError, UrlError, OutOfScope, ExportError) as error:
+        except (
+            ScopeError,
+            UrlError,
+            OutOfScope,
+            ManifestError,
+            PluginChoiceError,
+            ExportError,
+        ) as error:
             store.update_scan(scan_id, "failed", error=str(error))
             return "failed"
         store.update_scan(scan_id, "running", languages=languages, commit_sha=commit_sha)
 
-        plugins = self._need(self.plugins).for_languages(set(languages))
+        plugins = registry.for_languages(set(languages))
         if scan.plugins is not None:
             plugins = [plugin for plugin in plugins if plugin.name in scan.plugins]
             if not plugins:
@@ -234,3 +232,23 @@ class ScanService:
         if value is None:
             raise RuntimeError("the scan service was created without what run_scan needs")
         return value
+
+
+def _chosen(plugins: Sequence[str] | None, registry: PluginRegistry) -> list[str] | None:
+    """The plug-ins a scan asks for, each once, or None when it asks for none in particular."""
+    on = [plugin.name for plugin in registry.all()]
+    if not on:
+        # The scan would end as completed without findings, like one of clean code.
+        raise PluginChoiceError("no plug-in is turned on")
+    if plugins is None:
+        return None
+    chosen = list(dict.fromkeys(plugins))
+    if not chosen:
+        raise PluginChoiceError("choose at least one plug-in, or leave plugins out")
+    missing = [name for name in chosen if name not in on]
+    if missing:
+        raise PluginChoiceError(
+            f"not a plug-in that is turned on: {', '.join(map(repr, missing))}. "
+            f"Turned on are {', '.join(on)}."
+        )
+    return chosen

@@ -1,10 +1,12 @@
-"""Runs plug-in containers on the host's Docker Engine through the Docker SDK.
+"""Runs plug-in containers on the host's Docker Engine through the Docker SDK, and builds the
+images of uploaded plug-ins with the docker command.
 
 The worker reaches the engine through the socket in DOCKER_SOCKET (docs/architecture.md). Without
 that setting, the SDK's own defaults apply, which also covers Docker Desktop on Windows.
 """
 
 import os
+import subprocess
 import time
 from contextlib import suppress
 
@@ -13,9 +15,23 @@ import docker.errors
 import docker.types
 import requests.exceptions
 
-from app.runner.engine import ContainerEngine, ContainerResult, ContainerSpec, EngineError, Mount
+from app.runner.engine import (
+    BuildResult,
+    ContainerEngine,
+    ContainerResult,
+    ContainerSpec,
+    EngineError,
+    ImageEngine,
+    Mount,
+)
 
 MAX_LOG_BYTES = 5 * 1024 * 1024
+# How much of a build's output is kept, from its end, where the reason of a failure is.
+BUILD_LOG_BYTES = 20_000
+# What docker build needs from the environment: its programs, also those in the home folder, and
+# the engine's address, as the SDK reads it. Windows needs the last ones to start a program.
+BUILD_VARIABLES = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH")
+BUILD_VARIABLES += ("USERPROFILE", "SYSTEMROOT", "TEMP", "TMP")
 # How long a container that failed gets for Docker's OOMKilled flag to arrive.
 OOM_FLAG_WAIT_SECONDS = 2.0
 # The exit codes of a plug-in that finished: results written, or nothing to scan
@@ -41,7 +57,7 @@ exit "$status"
 """
 
 
-class DockerEngine(ContainerEngine):
+class DockerEngine(ContainerEngine, ImageEngine):
     def __init__(
         self,
         client: docker.DockerClient,
@@ -71,6 +87,45 @@ class DockerEngine(ContainerEngine):
             raise EngineError(f"the image {image} is not on this machine, build it first") from None
         except (docker.errors.DockerException, requests.exceptions.RequestException) as error:
             raise EngineError(f"can't reach the Docker Engine: {error}") from None
+
+    def build_image(self, context: bytes, image: str, timeout_seconds: float) -> BuildResult:
+        """docker build, with the tar file on its input. The SDK can only use Docker's old
+        builder, which knows neither COPY --chmod nor ADD --checksum, and the Dockerfiles of our
+        own plug-ins use both. The command gets only the BUILD_VARIABLES of the worker's
+        environment, which also holds the API keys. When it is stopped, at the time limit or
+        with the worker, the engine stops the build."""
+        env = {name: os.environ[name] for name in BUILD_VARIABLES if name in os.environ}
+        # Without buildx, docker build then fails instead of taking the old builder.
+        env["DOCKER_BUILDKIT"] = "1"
+        if socket := os.environ.get("DOCKER_SOCKET", "").strip():
+            env["DOCKER_HOST"] = f"unix://{socket}"
+        try:
+            done = subprocess.run(
+                ["docker", "build", "--progress", "plain", "--tag", image, "-"],
+                input=context,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                env=env,
+                timeout=timeout_seconds,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as error:
+            return BuildResult(None, _end_of(error.output or b""), timed_out=True)
+        except OSError as error:
+            raise EngineError(f"can't run docker build: {error}") from None
+        log = _end_of(done.stdout)
+        return BuildResult(self.image_digest(image) if done.returncode == 0 else None, log)
+
+    def remove_image(self, image: str, image_id: str) -> bool:
+        try:
+            if self._client.images.get(image).id != image_id:
+                return False
+            self._client.images.remove(image)
+        except docker.errors.ImageNotFound:
+            return False
+        except (docker.errors.DockerException, requests.exceptions.RequestException) as error:
+            raise EngineError(f"can't remove the image {image}: {error}") from None
+        return True
 
     def network_is_internal(self, name: str) -> bool:
         try:
@@ -173,6 +228,12 @@ class DockerEngine(ContainerEngine):
         if size >= self._max_log_bytes:
             text += f"\n[output cut at {self._max_log_bytes} bytes]\n"
         return text
+
+
+def _end_of(output: bytes) -> str:
+    """The last BUILD_LOG_BYTES of a build's output, from the start of a line."""
+    text = output[-BUILD_LOG_BYTES:].decode("utf-8", errors="replace")
+    return text.split("\n", 1)[-1] if len(output) > BUILD_LOG_BYTES else text
 
 
 def create_arguments(spec: ContainerSpec, command: list[str]) -> dict:

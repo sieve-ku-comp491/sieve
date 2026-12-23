@@ -48,6 +48,8 @@ If a result has more than one code flow, the finding keeps the first one, and th
 
 ## How the adapters map SARIF
 
+This mapping is the same for every tool, and each tool's adapter changes only what its tool does differently. A plug-in that is added while Sieve runs has no adapter of its own, so its findings get this mapping alone, under the adapter name `sarif` (docs/interfaces.md, Adding and removing a plug-in).
+
 ### Rules
 
 The adapter finds the result's rule in `tool.driver.rules`, by `ruleIndex` or else by `ruleId`. When `result.rule.toolComponent` points to an extension, it looks in that extension's `rules` instead. Semgrep, for example, gives no `ruleIndex`, so its adapter finds rules by ID.

@@ -45,6 +45,15 @@ export function postJson(path, body) {
   })
 }
 
+// Sends a File as it is, for the zip file of a plug-in.
+export function postZip(path, file) {
+  return request(path, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/zip', Accept: 'application/json' },
+    body: file,
+  })
+}
+
 export function patchJson(path, body) {
   return request(path, {
     method: 'PATCH',

@@ -36,6 +36,13 @@ UPDATE jobs SET status = %(status)s, error = %(error)s, finished_at = now()
 WHERE id = %(id)s AND status = 'running'
 """
 
+# The plug-in is already gone from the lists, so nobody can ask for the removal again, and
+# removing an image a second time does no harm.
+INTERRUPTED_REMOVALS = """
+UPDATE jobs SET status = 'queued', started_at = NULL
+WHERE status = 'running' AND kind = 'plugin_remove'
+"""
+
 INTERRUPTED_JOBS = """
 UPDATE jobs SET status = 'failed', error = 'interrupted', finished_at = now()
 WHERE status = 'running'
@@ -53,6 +60,9 @@ UPDATE triage_runs SET status = 'failed', error = 'interrupted', finished_at = n
     cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)
 WHERE id = %(id)s AND status = 'running'
 """
+
+# The zip file of an upload is kept only for its job.
+INTERRUPTED_UPLOAD = "UPDATE plugin_uploads SET archive = NULL WHERE id = %(id)s"
 
 INTERRUPTED_RUNS = """
 UPDATE analyzer_runs SET status = 'failed', reason = 'interrupted', finished_at = now()
@@ -98,6 +108,9 @@ class PostgresJobQueue:
 
     def finish(self, job_id: str, error: str | None = None) -> None:
         """Marks the job succeeded, or failed with error."""
+        if error:
+            # An error can quote a file, and PostgreSQL can't store a NUL character.
+            error = error.replace("\x00", "")
         with psycopg.connect(self._conninfo) as conn:
             conn.execute(
                 FINISH,
@@ -107,14 +120,18 @@ class PostgresJobQueue:
     def recover_interrupted(self) -> list[str]:
         """For a worker that is starting: every job still running was interrupted. Marks it
         failed, with its scan and the scan's unfinished plug-in runs, or with its triage run,
-        and returns the IDs of those scans so their leftover containers can be removed."""
+        drops the zip file of an upload, and returns the IDs of those scans so their leftover
+        containers can be removed. Only the removal of a plug-in's image is queued again."""
         scan_ids = []
         with psycopg.connect(self._conninfo) as conn:
+            conn.execute(INTERRUPTED_REMOVALS)
             for kind, payload in conn.execute(INTERRUPTED_JOBS).fetchall():
                 if kind == "scan" and payload.get("scan_id"):
                     scan_ids.append(payload["scan_id"])
                 elif kind == "triage" and payload.get("triage_run_id"):
                     conn.execute(INTERRUPTED_TRIAGE_RUN, {"id": payload["triage_run_id"]})
+                elif kind == "plugin_add" and payload.get("upload_id"):
+                    conn.execute(INTERRUPTED_UPLOAD, {"id": payload["upload_id"]})
             for scan_id in scan_ids:
                 conn.execute(INTERRUPTED_SCAN, {"id": scan_id})
                 conn.execute(INTERRUPTED_RUNS, {"id": scan_id})

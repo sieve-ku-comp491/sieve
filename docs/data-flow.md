@@ -128,6 +128,7 @@ During a scan and its triage:
 |---|---|---|---|---|---|
 | Clone request | out | worker to Git hosting | once per scan | the repository URL and commit | only repositories in the scope file, cloned from the URL in the scope file, without credentials, redirects or submodules, so only public repositories work (F2) |
 | Source code | in | Git hosting to worker | once per scan | the repository at that commit | exported without symbolic links, the .git folder or the tools' ignore files (docs/interfaces.md) |
+| Plug-in request | out | worker to GitHub or GitLab | once per plug-in added by URL | the repository URL and commit of the plug-in | only github.com and gitlab.com, without credentials or redirects, so only public repositories work (docs/interfaces.md) |
 | Requests from the Java build | out | Java build container to Maven Central, through `maven-proxy` | Java builds only | whatever the build sends. Maven sends the names and versions of the dependencies, but the build also runs code from the scanned project, such as Maven plug-ins named in its pom.xml, and that code can send any data it chooses, including the public source it was given. | only through a tunnel to `repo.maven.apache.org`: the build container is on an internal network, and the proxy allows no other host name. That host is on Cloudflare, so the tunnel can also reach other sites on Cloudflare (docs/interfaces.md). |
 | Dependencies | in | Maven Central to Java build container | Java builds only | JAR files | kept in the repository's own Maven cache volume |
 | Prompts for deduplication | out | provider interface to the LLM API | only for pairs of findings or groups whose text similarity is from 0.3 to 0.6, at most 50 a scan, and the same again with the run's second model when the first is unsure or its answer can't be used | for each finding in the pair: tool, rule, CWEs, message, file path, line numbers and the flagged code | code only in the marked data block |
@@ -142,11 +143,11 @@ During a scan and its triage:
 
 The LLM providers can keep prompts and responses for a while under their API terms, for example for abuse monitoring. That is one more reason Sieve sends only public code.
 
-When Sieve is installed or updated, never during a scan:
+When Sieve is installed or updated, or a plug-in is added, never during a scan:
 
 | Data | Direction | Between | What it contains |
 |---|---|---|---|
-| Image and package downloads | out and in | Docker and the image builds to Docker Hub, GitHub, PyPI, npm and Maven Central | requests for the pinned base images, the semgrep-rules repository, and the Python, JavaScript and Java packages the images install. No code or findings from a scan. |
+| Image and package downloads | out and in | Docker and the image builds to Docker Hub, GitHub, PyPI, npm and Maven Central | requests for the pinned base images, the semgrep-rules repository, and the Python, JavaScript and Java packages the images install. No code or findings from a scan. The image of an uploaded plug-in downloads whatever its Dockerfile names, from any host. |
 
 When the evaluation harness runs (`python -m app.eval`, docs/evaluation.md), from a developer's checkout and never during a scan:
 

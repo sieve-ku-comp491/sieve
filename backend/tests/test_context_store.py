@@ -125,14 +125,20 @@ def test_a_scan_that_has_not_ended_has_no_items_yet(database, tmp_path):
 
 
 def test_a_line_another_finding_masks_stays_masked(database, tmp_path):
-    """The result at line 57 stored as a Gitleaks one: every item whose code covers line 57,
-    the six findings in lab() without grouping, shows it masked."""
+    """The result at line 57 stored as one of a Gitleaks run: every item whose code covers line
+    57, the six findings in lab() without grouping, shows it masked."""
     scan_id = load(database, tmp_path, f"https://example.test/{uuid.uuid4().hex}")
     with psycopg.connect(database) as conn:
-        conn.execute(
-            "UPDATE findings SET tool = 'gitleaks' WHERE scan_id = %s AND start_line = 57"
-            " AND rule_id LIKE '%%formatted-sql-query'",
+        run_id = conn.execute(
+            "INSERT INTO analyzer_runs"
+            " (scan_id, plugin, adapter, image, tool_version, rules_version)"
+            " VALUES (%s, 'gitleaks', 'gitleaks', 'img:1', '1', 'r') RETURNING id",
             (scan_id,),
+        ).fetchone()[0]
+        conn.execute(
+            "UPDATE findings SET tool = 'gitleaks', run_id = %s WHERE scan_id = %s"
+            " AND start_line = 57 AND rule_id LIKE '%%formatted-sql-query'",
+            (run_id, scan_id),
         )
 
     covering = [

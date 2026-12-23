@@ -22,7 +22,7 @@ sequenceDiagram
     API-->>CL: the repositories of the scope file, and the analyzers with their languages
   end
   CL->>API: POST /scans with the repository, an optional commit and the ticked analyzers
-  API->>API: check the URL and the commit, the repository against the scope file, and a partial choice of analyzers against the plug-in manifests
+  API->>API: check the URL and the commit, the repository against the scope file, and a partial choice of analyzers against the plug-ins that are turned on
   break the request is refused
     API-->>CL: 403 or 422 with the reason, and no scan is created
   end

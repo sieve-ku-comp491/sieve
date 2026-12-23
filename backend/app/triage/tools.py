@@ -112,7 +112,7 @@ class Definition:
 
 class AgentTools:
     """The tools for the items of one scan. flagged lists every finding of the scan, hidden
-    ones too, with its tool and lines, so its adapter masks them in whatever a tool returns.
+    ones too, with its adapter and lines, so they are masked in whatever a tool returns.
     A run with several workers calls them from several threads at once."""
 
     def __init__(
@@ -124,10 +124,10 @@ class AgentTools:
         self._reader = reader
         self._adapters = adapters if adapters is not None else AdapterRegistry()
         self._flagged: dict[str, list[Flagged]] = defaultdict(list)
-        for tool, location in flagged:
+        for adapter, location in flagged:
             path = self.canonical(location.file)
             if path is not None:
-                self._flagged[path].append((tool, location))
+                self._flagged[path].append((adapter, location))
         self._injections = InjectionScanner(reader)
         self._files_by_name: dict[str, list[str]] | None = None
         self._index_lock = threading.Lock()
@@ -243,8 +243,8 @@ class AgentTools:
         lines = self._reader.read_lines(relative)
         if lines is None:
             return None
-        for tool, location in self._flagged.get(relative, ()):
-            lines = self._adapters.get(tool).mask(lines, location)
+        for adapter, location in self._flagged.get(relative, ()):
+            lines = self._adapters.get(adapter).mask(lines, location)
         return lines
 
     def line_count(self, relative: str) -> int | None:

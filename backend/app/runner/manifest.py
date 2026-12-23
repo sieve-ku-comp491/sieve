@@ -10,7 +10,8 @@ from app.runner.languages import EXTENSIONS
 DEFAULT_TIMEOUT_SECONDS = 600
 MAX_TIMEOUT_SECONDS = 3600
 
-NAME = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+NAME = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?")
+MAX_TEXT = 200
 TOP_LEVEL_KEYS = {"name", "image", "languages", "adapter", "timeout_seconds", "versions", "build"}
 
 
@@ -52,10 +53,13 @@ class PluginManifest:
             raise ManifestError(f"unknown keys {sorted(unknown)}")
 
         name = _text(data, "name")
-        if not NAME.match(name):
-            raise ManifestError(f"name {name!r} must be lowercase letters, digits and hyphens")
+        if not NAME.fullmatch(name):
+            raise ManifestError(
+                f"name {name!r} must be at most 64 lowercase letters, digits and hyphens, and "
+                "start and end with a letter or digit"
+            )
         image = _text(data, "image")
-        _check_image(image)
+        check_image(image)
 
         languages = data.get("languages")
         if (
@@ -89,7 +93,7 @@ class PluginManifest:
             if not isinstance(data["build"], dict) or set(data["build"]) != {"image"}:
                 raise ManifestError("[build] must have exactly image")
             build_image = _text(data["build"], "image")
-            _check_image(build_image)
+            check_image(build_image)
             build = BuildStep(image=build_image)
 
         return cls(
@@ -102,6 +106,18 @@ class PluginManifest:
             timeout_seconds=timeout,
             build=build,
         )
+
+    def to_dict(self) -> dict:
+        """What from_dict() reads, as in plugin.toml."""
+        data = {
+            "name": self.name,
+            "image": self.image,
+            "languages": list(self.languages),
+            "adapter": self.adapter,
+            "timeout_seconds": self.timeout_seconds,
+            "versions": {"tool": self.tool_version, "rules": self.rules_version},
+        }
+        return data if self.build is None else data | {"build": {"image": self.build.image}}
 
     def scans_every_file(self) -> bool:
         return self.languages == ("*",)
@@ -141,10 +157,12 @@ def _text(data: dict, key: str) -> str:
     value = data.get(key)
     if not isinstance(value, str) or not value.strip():
         raise ManifestError(f"{key} must be a non-empty string")
+    if len(value) > MAX_TEXT or not value.isprintable():
+        raise ManifestError(f"{key} must be one line of at most {MAX_TEXT} characters")
     return value
 
 
-def _check_image(image: str) -> None:
+def check_image(image: str) -> None:
     """The tag carries the tool and rules versions, so an image without one isn't allowed."""
     if "@sha256:" in image:
         return

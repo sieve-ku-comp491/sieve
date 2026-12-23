@@ -21,6 +21,7 @@ TYPES = {
     "int": "integer",
     "bigint": "bigint",
     "bool": "boolean",
+    "bytea": "bytea",
     "numeric": "numeric",
     "jsonb": "jsonb",
     "timestamptz": "timestamp with time zone",
@@ -43,7 +44,7 @@ def documented_tables() -> dict[str, dict[str, str]]:
 
 def test_the_er_diagram_is_read():
     tables = documented_tables()
-    assert len(tables) == 22
+    assert len(tables) == 24
     assert tables["locations"]["id"] == "bigint"
     assert tables["scans"]["languages"] == "ARRAY"
 
@@ -91,10 +92,10 @@ def insert_scan(conn) -> uuid.UUID:
 
 def insert_finding(conn, scan_id, fingerprint: str, group_id=None) -> uuid.UUID:
     run_id = conn.execute(
-        "INSERT INTO analyzer_runs (scan_id, plugin, image, tool_version, rules_version)"
-        " VALUES (%s, %s, 'img:1', '1', 'r') ON CONFLICT (scan_id, plugin) DO UPDATE"
-        " SET image = excluded.image RETURNING id",
-        (scan_id, "semgrep"),
+        "INSERT INTO analyzer_runs (scan_id, plugin, adapter, image, tool_version, rules_version)"
+        " VALUES (%s, 'semgrep', 'semgrep', 'img:1', '1', 'r') ON CONFLICT (scan_id, plugin)"
+        " DO UPDATE SET image = excluded.image RETURNING id",
+        (scan_id,),
     ).fetchone()[0]
     return conn.execute(
         "INSERT INTO findings (scan_id, run_id, group_id, tool, tool_version, rule_id, message,"

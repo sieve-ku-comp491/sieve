@@ -22,6 +22,7 @@ from app.api.models import (
 )
 from app.api.security import json_from_the_ui
 from app.checkout import CheckoutError, CheckoutReader
+from app.runner.manifest import ManifestError
 from app.scan import OutOfScope, RefError, ScanService, ScopeError, UrlError
 from app.scan.service import NoQueue, PluginChoiceError
 from app.store.queries import FindingFilter, FindingsReader
@@ -45,7 +46,8 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
         415: {"description": "the body is not application/json"},
         422: {
             "description": "the URL or the commit breaks the rules of requirement F2, or the "
-            "list of plug-ins is empty or names a plug-in that doesn't exist"
+            "list of plug-ins is empty or names one that doesn't exist or is turned off, or "
+            "every plug-in is turned off"
         },
         500: {"description": "the scope file or a plug-in manifest can't be loaded"},
     },
@@ -62,7 +64,7 @@ def start_scan(body: StartScan, service: Service):
         raise HTTPException(403, str(error)) from None
     except (UrlError, RefError, PluginChoiceError) as error:
         raise HTTPException(422, str(error)) from None
-    except ScopeError as error:
+    except (ScopeError, ManifestError) as error:
         raise HTTPException(500, str(error)) from None
     except NoQueue as error:
         raise HTTPException(503, str(error)) from None
@@ -151,7 +153,7 @@ def get_code(
     a longer range stops after 200, and an end past the file stops at its last line, so
     end_line tells where the lines stop. Every finding of the scan in the file is masked as in
     the code window, so a secret Gitleaks found reads REDACTED. A path outside the checkout,
-    a file that can't be read, and a file with a finding of a tool whose adapter is unknown
+    a file that can't be read, and a file with a finding whose adapter doesn't exist any more
     are not found."""
     if end < start:
         raise HTTPException(422, "end is before start")
