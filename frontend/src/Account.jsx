@@ -51,7 +51,9 @@ export default function Account({ account }) {
               <p>{whoTriages(data.triage_models)}</p>
               <p className="s-hint">
                 Triage sends the code around each finding to the provider whose key you connect, and
-                the provider bills you for it. A run spends at most US$0.02 for each finding.
+                the provider bills you for it. The two models of our evaluation cost less than
+                US$0.005 for each finding, and a run stops before it spends more than US$0.20 for
+                each.
               </p>
               <p className="s-hint">
                 Your key is encrypted before it is stored. Only the worker, which calls the provider,

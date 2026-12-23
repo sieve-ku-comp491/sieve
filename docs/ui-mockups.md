@@ -52,7 +52,7 @@ The progress page of a scan without triage offers to connect a key, or with a ke
 
 - One row per step, like the export check of the report preview: the queue, the checkout, the analyzers, triage and the review. Each says done, running, waiting or failed.
 - The analyzers row has a table with each plug-in run's status, files, results and time, and the reason of a run that failed or timed out.
-- The triage row shows the share of findings triaged and the run's spend against its budget of US$0.02 per finding (requirement N1). A run stopped at its budget or failed says so here, with its error.
+- The triage row shows the share of findings triaged and the run's spend against its budget of US$0.20 per finding (requirement N1). A run stopped at its budget or failed says so here, with its error.
 - The page reads the scan again every 2 seconds until the triage run ends.
 - Open the review queue is offered as soon as the scan has findings, so the review can start while triage is still going.
 - The panel on the right gives the repository, the ref asked for, the commit, the languages, the analyzers, the models and the budget.

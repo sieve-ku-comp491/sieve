@@ -56,7 +56,7 @@ def test_a_run_is_queued_once_with_the_models_of_the_setting(api, database, tmp_
     run = client.get(f"/scans/{scan}").json()["triage_run"]
     assert run["id"] == queued.json()["triage_run_id"]
     assert (run["model"], run["second_model"]) == ("deepseek-flash", "gpt-6-luna")
-    assert (run["status"], float(run["budget_usd"])) == ("running", pytest.approx(9 * 0.02))
+    assert (run["status"], float(run["budget_usd"])) == ("running", pytest.approx(9 * 0.2))
 
     again = ask(client, scan)
     assert again.status_code == 409 and "is being triaged already" in again.json()["detail"]

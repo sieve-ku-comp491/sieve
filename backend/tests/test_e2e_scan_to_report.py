@@ -161,9 +161,9 @@ def triaged(sieve: Sieve) -> None:
 def test_a_scan_goes_on_its_own_from_triage_to_an_exported_report(sieve):
     triaged(sieve)
     scan = sieve.client.get(f"/scans/{sieve.scan_id}").json()
-    # US$0.02 for each finding, set when the worker queued the run after the scan (N1).
+    # US$0.20 for each finding, set when the worker queued the run after the scan (N1).
     findings = sum(scan["state_counts"].values())
-    assert float(scan["triage_run"]["budget_usd"]) == pytest.approx(0.02 * findings)
+    assert float(scan["triage_run"]["budget_usd"]) == pytest.approx(0.2 * findings)
     assert 0 < float(scan["triage_run"]["cost_usd"]) <= float(scan["triage_run"]["budget_usd"])
 
     # Every finding reached the review queue with its verdict and severity (N7, test 1).

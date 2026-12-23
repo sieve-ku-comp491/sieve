@@ -5,8 +5,8 @@ triage run that app.triage.run.queue_triage() recorded, report_draft jobs, which
 through app.reports.jobs, poc_guide and poc_check jobs, which it queues through app.poc.jobs
 (docs/poc.md), and plugin_add and plugin_remove jobs, which it queues through app.plugins.store
 (docs/interfaces.md, "Adding and removing a plug-in"). When a scan job ends with the scan completed
-or partial, the worker queues the scan's triage run, with a budget of US$0.02 for each finding that
-isn't hidden (requirement N1), so a scan goes on to triage without a step outside Sieve (T5.2).
+or partial, the worker queues the scan's triage run, with a budget of US$0.20 for each finding that
+isn't hidden, so a scan goes on to triage without a step outside Sieve (T5.2).
 Sieve runs exactly one worker. When it starts, every job still marked as running was interrupted:
 the job is marked failed, with its scan and the scan's unfinished plug-in runs, or with its triage
 run, and the scan's containers are removed, together with the containers and networks of any PoC

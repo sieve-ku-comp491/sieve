@@ -600,7 +600,7 @@ Both models get weak hashing, weak random and insecure cookie cases wrong more t
 
 ### Budget per finding (N1, test 3)
 
-The budget of N1 is US$0.02 per finding for the whole triage of a finding, for both models: US$0.01 for the false-positive check, which the pilot measured, and US$0.01 for the severity call of T3.4 and the grouping questions of #83 together, which it didn't. A triage run's limit is US$0.02 times the number of findings it triages. T3.4 and #83 check that their calls fit in their share, and T6.4 checks the whole.
+The budget of N1 is US$0.02 per finding for the whole triage of a finding, for both models: US$0.01 for the false-positive check, which the pilot measured, and US$0.01 for the severity call of T3.4 and the grouping questions of #83 together, which it didn't. The limit of every triage run in this document is US$0.02 times the number of findings it triages. Since 23 Dec 2026, the worker gives a run US$0.20 times that number, so that a more expensive model isn't cut off, and the cost is still measured against US$0.02. T3.4 and #83 check that their calls fit in their share, and T6.4 checks the whole.
 
 The US$0.01 for the check is four times deepseek-flash's mean cost at peak price and nearly twice its most expensive finding, which leaves room for the `read_file` and `find_definition` tools of #61. Each tool call adds a turn that sends the conversation again. As an estimate, three turns of the pilot's size, with a tool result of about 1,000 tokens each, cost just under US$0.01 on deepseek-flash at peak price. gpt-6-luna stays far below the budget.
 

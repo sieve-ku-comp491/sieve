@@ -198,7 +198,7 @@ def loaded_scan(database, tmp_path) -> str:
     ).scan_id
 
 
-def test_a_scans_triage_is_queued_with_two_cents_per_finding(database, tmp_path):
+def test_a_scans_triage_is_queued_with_twenty_cents_per_finding(database, tmp_path):
     scan_id = loaded_scan(database, tmp_path)
 
     run_id, job_id = queue_scan_triage(database, scan_id, ("deepseek-flash", "gpt-6-luna"))
@@ -206,7 +206,7 @@ def test_a_scans_triage_is_queued_with_two_cents_per_finding(database, tmp_path)
     run = load_run(database, run_id)
     assert (run.scan_id, run.status) == (scan_id, "running")
     assert (run.model, run.second_model) == ("deepseek-flash", "gpt-6-luna")
-    assert run.budget_usd == Decimal("0.18")
+    assert run.budget_usd == Decimal("1.80")
     with psycopg.connect(database) as conn:
         job = conn.execute("SELECT kind, status, payload FROM jobs WHERE id = %s", (job_id,))
         assert job.fetchone() == ("triage", "queued", {"triage_run_id": run_id})

@@ -37,8 +37,8 @@ from app.store import load_sarif
 from app.store.jobs import PostgresJobQueue
 from app.triage.__main__ import main, write_verdicts
 from app.triage.run import (
-    BUDGET_PER_FINDING,
     DEFAULT_WORKERS,
+    LIMIT_PER_FINDING,
     MAX_WORKERS,
     ScanBusy,
     load_run,
@@ -469,7 +469,7 @@ def test_a_failed_run_needs_its_error(database, scan):
 
 
 def test_the_budget_of_a_scan_is_its_findings_times_the_budget_per_finding(database, scan):
-    assert scan_budget(database, scan) == 9 * BUDGET_PER_FINDING
+    assert scan_budget(database, scan) == 9 * LIMIT_PER_FINDING
 
 
 def test_the_budget_of_a_scan_leaves_out_its_hidden_findings(database, tmp_path, scan):
@@ -490,7 +490,7 @@ def test_the_budget_of_a_scan_leaves_out_its_hidden_findings(database, tmp_path,
             (review, scan),
         )
 
-    assert scan_budget(database, scan) == 8 * BUDGET_PER_FINDING
+    assert scan_budget(database, scan) == 8 * LIMIT_PER_FINDING
 
 
 def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_path, scan, models):
