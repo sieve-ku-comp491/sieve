@@ -275,6 +275,5 @@ Resources:
 
 Outputs:
   Url: {Value: !Sub "https://${Distribution.DomainName}"}
-  VpcId: {Value: !Ref Vpc}
   InstanceId: {Value: !Ref Instance}
   UserPoolId: {Value: !Ref Users}

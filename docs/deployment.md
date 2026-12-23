@@ -49,17 +49,18 @@ You need the AWS CLI with a profile that may create all of this, and the Session
 
         python3 deploy/keys.py
 
-3. Read the address and the IDs of the network, the instance and the user pool, which the next commands need:
+3. Read the address, the instance's ID and the user pool's ID, which the next commands need:
 
         aws cloudformation describe-stacks --stack-name sieve --query 'Stacks[0].Outputs' --output table
 
-4. Let CloudFront in. AWS made a security group for our distribution along with the stack, and nobody else's distribution can be in it:
+4. Let CloudFront in. AWS made a security group for our distribution along with the stack, and nobody else's distribution can be in it. Until the stack has its ID, nobody reaches the login.
 
+        VPC="$(aws cloudformation describe-stack-resource --stack-name sieve \
+          --logical-resource-id Vpc --query StackResourceDetail.PhysicalResourceId --output text)"
+        GROUP="$(aws ec2 describe-security-groups --query 'SecurityGroups[0].GroupId' --output text \
+          --filters Name=vpc-id,Values="$VPC" Name=group-name,Values=CloudFront-VPCOrigins-Service-SG)"
         aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
-          --capabilities CAPABILITY_IAM --parameter-overrides \
-          CloudFrontGroup="$(aws ec2 describe-security-groups --query 'SecurityGroups[0].GroupId' \
-            --output text --filters Name=vpc-id,Values=<VpcId> \
-            Name=group-name,Values=CloudFront-VPCOrigins-Service-SG)"
+          --capabilities CAPABILITY_IAM --parameter-overrides CloudFrontGroup="$GROUP"
 
 5. Add each person. Cognito emails them the address and a first password, which works for 7 days.
 
@@ -135,7 +136,7 @@ A new `ImageId` or `LoginPrefix` replaces the instance or the login page when th
 
 When the template, the secrets or the accounts have changed since the commit that the instance runs:
 
-1. Update the stack with the command of step 4 of Setting it up. It keeps the other values, and so the instance.
+1. Update the stack with the commands of step 4 of Setting it up. They keep the other values, and so the instance. Without `CloudFrontGroup`, a stack from before that step would shut everyone out.
 2. Run `python3 deploy/keys.py` again. It makes the secrets that are new, and keeps the others.
 3. When no scan is running, change to the new commit on the instance, as above.
 
