@@ -59,7 +59,7 @@ def test_every_table_keeps_its_rows_apart(database):
     owned = {name: (on, rule) for name, on, rule in tables if name not in SHARED}
     assert len(owned) >= 26
     for name, (on, rule) in owned.items():
-        assert on and "account_id = ( SELECT current_account()" in rule, name
+        assert on and "account_id = ( SELECT" in rule and "'sieve.account'" in rule, name
     views = rows(
         database,
         "SELECT relname, reloptions FROM pg_class"
@@ -83,6 +83,17 @@ def test_a_row_belongs_to_whoever_writes_it_and_nobody_else_finds_it(database, p
     ):
         assert rows(people.ben, query, scan) == []
     assert rows(people.ben, "SELECT email FROM accounts") == [("ben@example.test",)]
+
+
+def test_a_connection_that_names_no_account_finds_nothing(database, people):
+    """Not even the rows from before there were accounts."""
+    add = "INSERT INTO scans (repo_url, requested_ref) VALUES (%s, 'HEAD') RETURNING id"
+    rows(database, add, REPO)
+    nobody = re.sub(r" -c sieve\.account=[0-9a-f-]+", "", people.ada)
+    assert rows(nobody, "SELECT current_user, count(*) FROM scans") == [("sieve_account", 0)]
+    assert rows(nobody, "SELECT id FROM accounts") == []
+    with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
+        rows(nobody, add, REPO)
 
 
 def test_nobody_can_write_a_row_for_someone_else(people):
