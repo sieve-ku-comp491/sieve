@@ -212,7 +212,7 @@ class LLMClient:
             return self.providers[name]
         except KeyError:
             raise ProviderError(
-                f"no {name} provider is set up, check its API key in .env", retryable=False
+                f"no {name} provider is set up, check its API key", retryable=False
             ) from None
 
     def _log(

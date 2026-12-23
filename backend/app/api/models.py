@@ -26,6 +26,29 @@ POC_STATUS = (
 )
 
 
+def storable(value: str) -> str:
+    """PostgreSQL text can't hold NUL, and UTF-8 can't encode a lone surrogate, so both are
+    refused here as a 422 instead of failing in the database."""
+    if "\x00" in value:
+        raise ValueError("must not contain a NUL character")
+    if any("\ud800" <= char <= "\udfff" for char in value):
+        raise ValueError("must not contain a lone surrogate")
+    return value
+
+
+Name = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
+    AfterValidator(storable),
+]
+Text = Annotated[
+    str,
+    StringConstraints(strip_whitespace=True, min_length=1, max_length=20000),
+    AfterValidator(storable),
+]
+Vector = Annotated[str, StringConstraints(max_length=200), AfterValidator(storable)]
+
+
 class Health(BaseModel):
     status: str
 
@@ -126,7 +149,84 @@ class ScopeRepository(BaseModel):
         "takes as repo_url",
         examples=["https://github.com/adeyosemanputra/pygoat"],
     )
-    reason: str = Field(description="why Sieve may scan it, as the scope file gives it")
+    reason: str = Field(
+        description="why it may be scanned, as the scope file or the person who added it says"
+    )
+    added: bool = Field(
+        description="whether the account added it by its link, so that it can remove it again"
+    )
+
+
+class RepositoryLink(BaseModel):
+    link: str = Field(
+        max_length=2000,
+        description="a link to a public repository on GitHub, or to any page of it",
+        examples=["https://github.com/adeyosemanputra/pygoat"],
+    )
+    reason: Name = Field(
+        description="why the person may scan it (docs/requirements.md, F2)",
+        examples=["A deliberately vulnerable application"],
+    )
+
+
+class AddedRepository(BaseModel):
+    url: str = Field(description="the repository URL, which POST /scans takes as repo_url")
+    ref: str | None = Field(
+        description="the branch, tag or commit whose page the link was, which POST /scans takes "
+        "as commit"
+    )
+
+
+class RepositoryUrl(BaseModel):
+    url: str = Field(max_length=2000, description="the repository URL as GET /scope gives it")
+
+
+class SavedApiKey(BaseModel):
+    ending: str = Field(description="the last characters of the key, all that Sieve shows of it")
+    saved_at: datetime
+
+
+class ApiProvider(BaseModel):
+    name: str = Field(description="the provider's name, which POST /account/keys takes")
+    label: str = Field(description="what people call it", examples=["OpenAI"])
+    model: str = Field(description="the model that triages with a key of this provider")
+    evaluated: bool = Field(description="whether our evaluation measured the model")
+    key: SavedApiKey | None = Field(description="the account's key, or null without one")
+
+
+class AccountOut(BaseModel):
+    email: str | None = Field(description="the person's address at the login, or null without one")
+    accounts: bool = Field(
+        description="whether everyone who signs in has an account of their own. Otherwise there "
+        "is one, whose API keys are in .env"
+    )
+    sign_out_url: str | None
+    providers: list[ApiProvider] = Field(
+        description="the LLM providers whose API key the account can connect. Empty without "
+        "accounts"
+    )
+    triage_models: list[str] = Field(
+        description="the models that triage the account's scans now. Empty while none can"
+    )
+
+
+class ApiKeyIn(BaseModel):
+    provider: str = Field(max_length=50)
+    key: str = Field(
+        min_length=16,
+        max_length=500,
+        pattern=r"^[!-~]+$",
+        description="the API key, which no endpoint gives back",
+    )
+
+
+class ProviderName(BaseModel):
+    provider: str = Field(max_length=50)
+
+
+class TriageStarted(BaseModel):
+    triage_run_id: UUID
+    job_id: UUID
 
 
 class PluginInfo(BaseModel):
@@ -371,28 +471,6 @@ class FindingDetail(BaseModel):
     group: Group | None
     poc_status: PocStatus | None = Field(default=None, description=POC_STATUS)
 
-
-def storable(value: str) -> str:
-    """PostgreSQL text can't hold NUL, and UTF-8 can't encode a lone surrogate, so both are
-    refused here as a 422 instead of failing in the database."""
-    if "\x00" in value:
-        raise ValueError("must not contain a NUL character")
-    if any("\ud800" <= char <= "\udfff" for char in value):
-        raise ValueError("must not contain a lone surrogate")
-    return value
-
-
-Name = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=200),
-    AfterValidator(storable),
-]
-Text = Annotated[
-    str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=20000),
-    AfterValidator(storable),
-]
-Vector = Annotated[str, StringConstraints(max_length=200), AfterValidator(storable)]
 
 SEEN_EDIT = Field(
     description="the latest edit the reviewer saw, from latest_edit of the finding, or null if "

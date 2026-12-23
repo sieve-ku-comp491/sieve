@@ -105,6 +105,27 @@ def test_a_starting_worker_fails_the_triage_run_of_an_interrupted_job(database, 
     )
 
 
+def test_a_triage_job_that_fails_ends_its_run(database, queue):
+    """Also when it failed before the run began, such as while the providers were set up."""
+    scan_id, _ = queue.create_scan(f"https://example.test/{uuid.uuid4().hex}", None, "HEAD")
+    with psycopg.connect(database) as conn:
+        conn.execute("UPDATE scans SET status = 'completed' WHERE id = %s", (scan_id,))
+    left, _ = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    ended, _ = queue_triage(database, scan_id, Decimal("1.00"), ["deepseek-flash"])
+    run = "SELECT status, error, finished_at IS NOT NULL FROM triage_runs WHERE id = %s"
+
+    queue.finish(queue.claim(["triage"]).id, error="ProviderError: unset OPENAI_ORG_ID")
+    assert row(database, run, left.id) == ("failed", "ProviderError: unset OPENAI_ORG_ID", True)
+
+    # A run that ended by itself keeps what it says.
+    with psycopg.connect(database) as conn:
+        conn.execute(
+            "UPDATE triage_runs SET status = 'stopped_at_budget' WHERE id = %s", (ended.id,)
+        )
+    queue.finish(queue.claim(["triage"]).id, error="OSError: disk full")
+    assert row(database, run, ended.id) == ("stopped_at_budget", None, False)
+
+
 def test_an_interrupted_triage_run_gets_the_cost_of_its_calls(database, queue):
     scan_id, _ = queue.create_scan(f"https://example.test/{uuid.uuid4().hex}", None, "HEAD")
     with psycopg.connect(database) as conn:

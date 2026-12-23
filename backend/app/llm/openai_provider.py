@@ -36,9 +36,9 @@ class OpenAIProvider(LLMProvider):
     base_url = "https://api.openai.com/v1"
     refused_variables = OPENAI_SDK_VARIABLES
 
-    def __init__(self, client: openai.OpenAI | None = None):
+    def __init__(self, client: openai.OpenAI | None = None, api_key: str | None = None):
         if client is None:
-            api_key = api_key_from_env(self.api_key_variable)
+            api_key = api_key or api_key_from_env(self.api_key_variable)
             refuse_sdk_variables("openai", self.refused_variables)
             client = openai.OpenAI(api_key=api_key, base_url=self.base_url, timeout=TIMEOUT_SECONDS)
         self._client = client
@@ -60,9 +60,7 @@ class OpenAIProvider(LLMProvider):
         try:
             response = self._client.responses.create(**params)
         except openai.AuthenticationError as error:
-            raise ProviderError(
-                f"the OpenAI API rejected the key in {self.api_key_variable}", retryable=False
-            ) from error
+            raise ProviderError("the OpenAI API rejected the API key", retryable=False) from error
         except openai.APIStatusError as error:
             raise status_error("OpenAI", error.status_code, error.message) from error
         except openai.APIConnectionError as error:

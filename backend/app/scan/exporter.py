@@ -22,7 +22,9 @@ import shutil
 import stat
 import subprocess
 import tarfile
+from functools import partial
 from pathlib import Path, PurePosixPath
+from resource import RLIMIT_FSIZE, setrlimit
 
 from app.scan.scope import ScopeEntry
 
@@ -75,10 +77,27 @@ def split_ref(ref: str | None) -> tuple[str | None, str | None]:
     return None, ref
 
 
+# The most that the files of a commit may take, together and before Git packs them. Anyone can add
+# a repository by its link, and a few large ones would fill the disk.
+MAX_BYTES = 1 << 30
+# What a repository of that size takes while it is exported: what Git fetches, the archive and the
+# files. Without this much space, nothing is fetched. The checkouts of earlier scans are kept, so a
+# disk does fill up, and the database is on it too.
+MIN_FREE_BYTES = 3 * MAX_BYTES
+# What Git prints when it can't write a file any larger.
+TOO_LARGE = b": File too large\n"
+
+
 class CheckoutExporter:
-    def __init__(self, timeout_seconds: int = 600, protocols: tuple[str, ...] = ("https",)):
+    def __init__(
+        self,
+        timeout_seconds: int = 600,
+        protocols: tuple[str, ...] = ("https",),
+        max_bytes: int = MAX_BYTES,
+    ):
         self.timeout_seconds = timeout_seconds
         self.protocols = protocols
+        self.max_bytes = max_bytes
 
     def export(self, entry: ScopeEntry, ref: str, dest: Path) -> str:
         """Writes the files of the commit that ref names to dest, which must not exist yet, and
@@ -134,6 +153,11 @@ class CheckoutExporter:
         fetched with these options of git fetch."""
         commit_sha, requested = split_ref(ref)
         ref = commit_sha or requested or DEFAULT_REF
+        if shutil.disk_usage(work).free < MIN_FREE_BYTES:
+            raise ExportError(
+                f"less than {MIN_FREE_BYTES >> 30} GB of this Sieve's disk is free, so nothing "
+                "was fetched"
+            )
         refs = work / "refs.git"
         self._git(
             work,
@@ -226,12 +250,19 @@ class CheckoutExporter:
                 stderr=subprocess.PIPE,
                 timeout=self.timeout_seconds,
                 check=False,
+                # No file that Git writes gets larger: neither what it downloads nor the archive.
+                preexec_fn=partial(setrlimit, RLIMIT_FSIZE, (self.max_bytes, self.max_bytes)),
+                # Git keeps ignoring the signal of that limit, as Python does. The signal would end
+                # it without a word, and this way it says what is wrong.
+                restore_signals=False,
             )
         except subprocess.TimeoutExpired:
             raise ExportError(f"{failure}: no answer within {self.timeout_seconds} s") from None
         except OSError as error:
             raise ExportError(f"{failure}: can't run git: {error}") from None
         if completed.returncode != 0:
+            if TOO_LARGE in completed.stderr:
+                raise ExportError(f"the repository is larger than {self.max_bytes >> 20:,} MB")
             detail = _last_line(completed.stderr) if git_output else ""
             raise ExportError(f"{failure}: {detail}" if detail else failure)
         if stdout is not None:

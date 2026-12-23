@@ -127,7 +127,7 @@ class Sieve:
         )
         self.worker = Worker(
             PostgresJobQueue(database),
-            scans,
+            lambda job: scans,
             runner,
             plugin=partial(
                 run_plugin_job,
@@ -154,6 +154,10 @@ class Sieve:
 
     def latest(self) -> dict:
         return self.api.get("/plugins/uploads").json()[0]
+
+    def image(self) -> str:
+        """What Docker calls the image of the latest upload."""
+        return f"sieve-upload-{self.latest()['id']}:0.0.1"
 
     def scan(self, plugins: list[str] | None = None) -> dict:
         started = self.api.post("/scans", json={"repo_url": PYGOAT, "plugins": plugins})
@@ -202,7 +206,7 @@ def test_a_plugin_from_a_zip_file_is_built_and_runs_in_the_next_scan(sieve):
         "url": None,
     }
     # The image has the tag of plugin.toml, and Docker got the files of the zip file.
-    with tarfile.open(fileobj=io.BytesIO(sieve.engine.contexts[IMAGE])) as context:
+    with tarfile.open(fileobj=io.BytesIO(sieve.engine.contexts[sieve.image()])) as context:
         assert {m.name: context.extractfile(m).read() for m in context} == FILES
     with psycopg.connect(sieve.database) as conn:
         assert conn.execute("SELECT archive FROM plugin_uploads").fetchone() == (None,)
@@ -214,7 +218,7 @@ def test_a_plugin_from_a_zip_file_is_built_and_runs_in_the_next_scan(sieve):
         ("semgrep", "succeeded"),
     ]
     # It ran as every analyzer does: no network, a read-only root, not root, no capabilities.
-    (spec,) = [spec for spec in sieve.engine.specs if spec.image == IMAGE]
+    (spec,) = [spec for spec in sieve.engine.specs if spec.image == sieve.image()]
     assert (spec.network, spec.read_only, spec.user) == ("none", True, "10001:10001")
     assert (spec.cap_drop, spec.no_new_privileges, spec.memory) == (("ALL",), True, "4g")
     findings = sieve.api.get(f"/scans/{scan['id']}/findings", params={"tool": "fixture"}).json()
@@ -248,7 +252,7 @@ def test_the_worker_as_it_starts_runs_the_job(sieve, run_main):
     assert (sieve.latest()["status"], sieve.latest()["error"]) == ("added", None)
     sieve.api.post("/plugins/fixture/remove", json={})
     assert run_main() == 0
-    assert IMAGE not in sieve.engine.images
+    assert sieve.image() not in sieve.engine.images
 
 
 @pytest.mark.parametrize(
@@ -272,7 +276,7 @@ def test_a_plugin_from_github_or_gitlab_is_fetched_by_the_worker(sieve, url, clo
     assert sieve.github.asked == [(clone, SHA, "plugins/fixture")]
     assert (sieve.latest()["status"], sieve.latest()["name"]) == ("added", "fixture")
     assert sieve.plugins()["fixture"]["url"] == url
-    assert sieve.engine.images[IMAGE]
+    assert sieve.engine.images[sieve.image()]
 
 
 # Refusals --------------------------------------------------------------------------------
@@ -369,7 +373,7 @@ def test_a_second_plugin_of_the_same_name_is_refused_until_the_first_is_removed(
     assert sieve.add_url().status_code == 202
     sieve.work()
     assert sieve.latest()["status"] == "added"
-    assert sieve.engine.images[IMAGE] and sieve.plugins()["fixture"]["url"]
+    assert sieve.engine.images[sieve.image()] and sieve.plugins()["fixture"]["url"]
 
 
 def test_only_the_review_web_app_adds_plugins_and_only_while_that_is_on(sieve, database, tmp_path):
@@ -461,9 +465,9 @@ def test_a_removed_plugin_is_gone_and_earlier_scans_keep_its_runs_and_findings(s
 
     assert removed.status_code == 202
     assert list(sieve.plugins()) == ["semgrep"]
-    assert IMAGE in sieve.engine.images
+    assert sieve.image() in sieve.engine.images
     sieve.work()
-    assert IMAGE not in sieve.engine.images
+    assert sieve.image() not in sieve.engine.images
     assert sieve.latest()["status"] == "removed"
 
     earlier = sieve.api.get(f"/scans/{scan['id']}").json()
@@ -477,16 +481,17 @@ def test_a_removed_plugin_is_gone_and_earlier_scans_keep_its_runs_and_findings(s
     assert sieve.plugins()["fixture"]["enabled"] is True
 
 
-def test_an_image_that_the_plugin_uses_again_is_kept(sieve):
+def test_removing_a_plugin_leaves_the_image_of_the_one_that_took_its_place(sieve):
     """The same plug-in is asked for again before it is removed, so its image is built again
     before the job that removes the old one runs."""
     sieve.add_zip()
     sieve.work()
+    old = sieve.image()
     sieve.add_url()
     sieve.api.post("/plugins/fixture/remove", json={})
     sieve.work()
     assert sieve.plugins()["fixture"]["url"]
-    assert IMAGE in sieve.engine.images
+    assert sieve.image() in sieve.engine.images and old not in sieve.engine.images
 
 
 def test_a_scan_that_waited_while_its_plugin_was_removed_fails_naming_it(sieve):
@@ -517,7 +522,7 @@ def test_a_removal_that_was_interrupted_runs_again_after_the_worker_starts_again
     sieve.worker.queue.claim(["plugin_remove"])
     sieve.worker.queue.recover_interrupted()
     sieve.work()
-    assert IMAGE not in sieve.engine.images
+    assert sieve.image() not in sieve.engine.images
     assert sieve.latest()["status"] == "removed"
 
 

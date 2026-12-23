@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import './scan.css'
+import { postJson } from './api.js'
 import { UNDECIDED, classes, money, plural, repoName, toolName, when } from './format.js'
 import { Banner, Button, Empty, PageHead, Panel, Problem, Step, ToolMark } from './ui.jsx'
 
@@ -30,6 +31,10 @@ function duration(ms) {
   return `${Math.floor(m / 60)} h ${m % 60} min`
 }
 
+function sentence(text) {
+  return /[.!?]$/.test(text) ? text : `${text}.`
+}
+
 // How long from start to end, or to now while there is no end.
 function span(start, end, now) {
   if (!start) return ''
@@ -57,8 +62,10 @@ function asked(scan) {
   return scan.requested_ref ?? scan.commit_sha?.slice(0, 12) ?? 'the default branch'
 }
 
-function awaitsTriage(scan, now) {
+// With accounts, no run comes by itself while no AI key is connected.
+function awaitsTriage(scan, now, account) {
   return (
+    !(account?.accounts && account.triage_models.length === 0) &&
     scan.status !== 'failed' &&
     scan.finding_count > 0 &&
     !scan.triage_run &&
@@ -66,17 +73,17 @@ function awaitsTriage(scan, now) {
   )
 }
 
-function isLive(scan, now) {
+function isLive(scan, now, account) {
   if (!scan) return false
   if (!ENDED.includes(scan.status)) return true
   if (scan.triage_run) return scan.triage_run.status === 'running'
-  return awaitsTriage(scan, now)
+  return awaitsTriage(scan, now, account)
 }
 
-export default function ScanProgress({ scan, scanId }) {
+export default function ScanProgress({ scan, scanId, account }) {
   const data = scan.data
   const [now, setNow] = useState(() => Date.now())
-  const live = isLive(data, now)
+  const live = isLive(data, now, account)
   const reload = scan.reload
   useEffect(() => {
     if (!live) return undefined
@@ -101,7 +108,7 @@ export default function ScanProgress({ scan, scanId }) {
   const ended = ENDED.includes(data.status)
   const failed = data.status === 'failed'
   const checkedOut = runs.length > 0 || data.languages.length > 0 || (ended && !failed)
-  const waiting = awaitsTriage(data, now)
+  const waiting = awaitsTriage(data, now, account)
   const ready = ended && !failed && !waiting && (!triage || triage.status !== 'running')
   const facts = {
     data,
@@ -135,7 +142,14 @@ export default function ScanProgress({ scan, scanId }) {
       )}
       {triage?.status === 'failed' && (
         <Banner kind="err" title="Triage failed.">
-          {triage.error ?? 'No reason given.'} The findings can still be reviewed without verdicts.
+          {sentence(triage.error ?? 'No reason given')} The findings can still be reviewed without
+          verdicts.
+          {account?.accounts && (
+            <>
+              {' '}
+              <a href="#/account">Your AI keys</a>
+            </>
+          )}
         </Banner>
       )}
       {ready && total > 0 && (
@@ -163,7 +177,7 @@ export default function ScanProgress({ scan, scanId }) {
               <QueuedStep {...facts} />
               <CheckoutStep {...facts} />
               <AnalyzersStep {...facts} />
-              <TriageStep {...facts} />
+              <TriageStep {...facts} scanId={scanId} account={account} reload={reload} />
               <ReviewStep {...facts} ready={ready} queue={queue} />
             </ol>
           </Panel>
@@ -314,7 +328,19 @@ function Runs({ runs, now }) {
   )
 }
 
-function TriageStep({ data, triage, total, triaged, ended, failed, waiting, now }) {
+function TriageStep({
+  data,
+  triage,
+  total,
+  triaged,
+  ended,
+  failed,
+  waiting,
+  now,
+  scanId,
+  account,
+  reload,
+}) {
   let state
   let note
   if (failed) {
@@ -332,7 +358,11 @@ function TriageStep({ data, triage, total, triaged, ended, failed, waiting, now 
     note =
       data.finding_count === 0
         ? 'No findings to triage.'
-        : 'No triage run was queued: the worker may have SIEVE_TRIAGE_MODELS set to off. python -m app.triage can still triage this scan.'
+        : !account || account.triage_models.length > 0
+          ? 'This scan has not been triaged.'
+          : account.accounts
+            ? 'No AI key is connected, so the findings have no AI verdicts.'
+            : 'Triage is turned off with SIEVE_TRIAGE_MODELS.'
   } else if (triage.status === 'running') {
     state = 'now'
     note = `${triaged} of ${total} ${plural(total, 'finding', 'findings')} triaged, ${span(triage.created_at, null, now)} so far.`
@@ -346,6 +376,7 @@ function TriageStep({ data, triage, total, triaged, ended, failed, waiting, now 
     state = 'done'
     note = `${triaged} of ${total} ${plural(total, 'finding', 'findings')} triaged in ${span(triage.created_at, triage.finished_at, now)}.`
   }
+  const left = ended && !failed && !waiting && triage?.status !== 'running' && triaged < total
   const share = total > 0 ? Math.round((triaged / total) * 100) : 0
   const spent =
     triage?.budget_usd > 0 ? Math.min(100, (triage.cost_usd / triage.budget_usd) * 100) : 0
@@ -383,7 +414,54 @@ function TriageStep({ data, triage, total, triaged, ended, failed, waiting, now 
           </div>
         </div>
       )}
+      {left && (
+        <StartTriage scanId={scanId} account={account} reload={reload}>
+          {!triage ? 'Triage now' : triaged > 0 ? 'Triage the rest' : 'Try again'}
+        </StartTriage>
+      )}
     </Step>
+  )
+}
+
+// Triage that the worker didn't start by itself, or that ended before it was
+// through. Findings that have a verdict keep it.
+function StartTriage({ scanId, account, reload, children }) {
+  const [sending, setSending] = useState(false)
+  const [problem, setProblem] = useState(null)
+  if (!account) return null
+  if (account.triage_models.length === 0) {
+    if (!account.accounts) return null
+    return (
+      <span className="s-act">
+        <Button variant="primary" className="s-wide" href="#/account">
+          Connect an AI key
+        </Button>
+      </span>
+    )
+  }
+
+  async function start() {
+    setSending(true)
+    setProblem(null)
+    try {
+      await postJson(`/scans/${scanId}/triage`, {})
+      // The button goes away once the page has read the new run, so it stays off until then.
+      reload()
+    } catch (error) {
+      setProblem(error)
+      setSending(false)
+    }
+  }
+
+  return (
+    <>
+      {problem && <Problem error={problem} />}
+      <span className="s-act">
+        <Button className="s-wide" disabled={sending} busy={sending} onClick={start}>
+          {children}
+        </Button>
+      </span>
+    </>
   )
 }
 

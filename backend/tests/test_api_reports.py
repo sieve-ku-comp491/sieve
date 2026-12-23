@@ -166,6 +166,12 @@ def test_a_report_is_exported_once_in_each_format(api):
         f"{report_id}.hackerone.md",
         f"{report_id}.md",
     ]
+    names = [
+        api.client.get(f"/reports/{report_id}/exports/{format}").headers["content-disposition"]
+        for format in ("bugcrowd", "hackerone", "markdown")
+    ]
+    start = f'attachment; filename="sieve-report-{report_id[:8]}'
+    assert names == [f'{start}.bugcrowd.md"', f'{start}.hackerone.md"', f'{start}.md"']
 
     saved = api.client.get(f"/reports/{report_id}").json()
     assert saved["status"] == "exported"

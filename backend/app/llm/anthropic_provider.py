@@ -42,9 +42,9 @@ class AnthropicProvider(LLMProvider):
     # The SDK adds these headers to every request, and one of them can be another API key.
     refused_variables = ("ANTHROPIC_CUSTOM_HEADERS",)
 
-    def __init__(self, client: anthropic.Anthropic | None = None):
+    def __init__(self, client: anthropic.Anthropic | None = None, api_key: str | None = None):
         if client is None:
-            api_key = api_key_from_env(self.api_key_variable)
+            api_key = api_key or api_key_from_env(self.api_key_variable)
             refuse_sdk_variables("anthropic", self.refused_variables)
             client = anthropic.Anthropic(
                 api_key=api_key, base_url=self.base_url, timeout=TIMEOUT_SECONDS
@@ -71,7 +71,7 @@ class AnthropicProvider(LLMProvider):
                 message = self._client.messages.create(**params)
         except anthropic.AuthenticationError as error:
             raise ProviderError(
-                f"the Anthropic API rejected the key in {self.api_key_variable}", retryable=False
+                "the Anthropic API rejected the API key", retryable=False
             ) from error
         except anthropic.APIStatusError as error:
             raise status_error("Anthropic", error.status_code, error.message) from error

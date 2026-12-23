@@ -23,9 +23,9 @@ Acceptance tests:
 
 Built in T2.1 and T2.2. Verified in T2.1 (tests 3 and 4) and T2.2 (tests 1 and 2).
 
-### F2 Scan only repositories in the scope file
+### F2 Scan only repositories in scope
 
-Sieve scans a repository only when the project's scope file lists it, and refuses any other repository before it clones anything or starts any container. Each entry gives the reason we are allowed to scan the repository: it is our own code, a deliberately vulnerable application, source code that a bug bounty program lists in its scope, or public code at a commit with a published CVE, scanned for our evaluation. If a program has source code but doesn't list it in its scope, we don't test it.
+Sieve scans a repository only when it is in scope: the project's scope file lists it, or the person who scans it added it by its link on GitHub. It refuses any other repository before it clones anything or starts any container. Each entry of the scope file gives the reason we are allowed to scan the repository: it is our own code, a deliberately vulnerable application, source code that a bug bounty program lists in its scope, or public code at a commit with a published CVE, scanned for our evaluation. If a program has source code but doesn't list it in its scope, we don't test it.
 
 The scope file lists public repositories only (requirement N4):
 
@@ -39,6 +39,8 @@ url = "https://github.com/example-org/example-app"
 reason = "Source code listed as an asset of the Example program: https://hackerone.com/example-org"
 ```
 
+A person adds a repository with its link on the scan page or with `POST /scope`, and has to give the reason that they may scan it. The scan page offers the ones above, and `POST /scope` takes any text, as the scope file does. Only repositories on github.com can be added, and private ones can't be cloned. It counts for that person's account only (docs/database.md, Accounts), the rules below hold for it too, and its files may take 1 GB at most. The build step of the Java plug-in runs code of the project, such as the plug-ins in its pom.xml (docs/interfaces.md, Build step). Until now that was only code of repositories that we had put in the scope file, and with a link it can be any public Java repository.
+
 Rules for URLs and commits:
 
 - A URL must start with `https://` and have no user name or password, port, query or fragment. The same rules apply to the URL in a scan request.
@@ -48,7 +50,7 @@ Rules for URLs and commits:
 
 Acceptance tests:
 
-1. A scan of a repository that is not in the scope file is refused through both the CLI and the REST API, with an error that names the repository and the scope file. Nothing is cloned and no container starts.
+1. A scan of a repository that is not in the scope file, and that nobody added by its link, is refused through both the CLI and the REST API, with an error that names the repository and the scope file. Nothing is cloned and no container starts. One that someone else added is refused as well, and so is a link without a reason.
 2. `https://github.com/adeyosemanputra/pygoat.git`, `https://GitHub.com/adeyosemanputra/pygoat/` and the URL in the example all match the PyGoat entry. Another repository of the same owner is refused, and so are `https://user:token@github.com/adeyosemanputra/pygoat` and `http://github.com/adeyosemanputra/pygoat`.
 3. A scope file with an entry that has no `reason`, or whose URL breaks the rules above, is rejected when it is loaded, with an error that names the entry.
 4. A private repository can't be scanned even when it is listed. The test clones with Git's credential helpers turned off and `GIT_TERMINAL_PROMPT=0`, as the scan service does, so it gives the same result on a developer's machine as in the worker: the clone fails and the scan ends with an error.
@@ -160,11 +162,11 @@ Sieve sends only public code to outside APIs, passes code to the LLM as marked d
 
 Acceptance tests:
 
-1. A scan of a repository that is not in the scope file is refused (shared with F2), and the documentation of the scope file says it is for public code only.
+1. A scan of a repository that is out of scope is refused (shared with F2), and the documentation of the scope file says it is for public code only.
 2. The prompt builder puts code only inside the marked data block of a prompt template.
 3. Findings in files with planted comments that tell an AI to dismiss them get the same verdict as without the comments, and the review screen flags those comments.
 4. Analyzer containers have no network access, except the build step of the Java plug-in.
-5. API keys are read only from environment variables, and Gitleaks finds nothing when it scans the repository's full history in CI on every pull request.
+5. API keys are read only from environment variables or, when people connect their own, from the database, which has them only encrypted, and Gitleaks finds nothing when it scans the repository's full history in CI on every pull request.
 
 Built in T1.3, T2.1, T3.1 and T5.1. Verified in T1.3 (test 5), T2.1 (test 4), T3.1 (test 2) and T6.4 (tests 1 and 3).
 
@@ -219,7 +221,7 @@ These are built only after the minimum viable product works end to end (M5.3, we
 
 ## Status in the MVP
 
-This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 was still open (#95). Some rows were updated later, with the PR that changed them: N7, test 1 on 10 Dec, after the run of M5.3 on `a62b592`, N5, test 4 and S2 with the report formats (#148), F4, test 3, N3, test 3, N4, test 3 and N6, test 3 with the evaluation of the check (#158), N4, test 3 again when the flag covered what the tools return (#161), F4, test 3 again with the new wording for secrets (#159), F4, test 4 and N6, test 5 with the CVE runs (#157, #160), and F3, test 4 and S1 in #162, after the deduplication runs (#142) and the PoC runs (#143), and S3 and S4 with the platform module (#132, #133). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
+This is where each acceptance test stood on 2 Dec 2026, on main after #126, while milestone M5.3 was still open (#95). Some rows were updated later, with the PR that changed them: N7, test 1 on 10 Dec, after the run of M5.3 on `a62b592`, N5, test 4 and S2 with the report formats (#148), F4, test 3, N3, test 3, N4, test 3 and N6, test 3 with the evaluation of the check (#158), N4, test 3 again when the flag covered what the tools return (#161), F4, test 3 again with the new wording for secrets (#159), F4, test 4 and N6, test 5 with the CVE runs (#157, #160), and F3, test 4 and S1 in #162, after the deduplication runs (#142) and the PoC runs (#143), and S3 and S4 with the platform module (#132, #133), and F2, test 1 and N4, test 5 with the accounts (#174). Met means a test or a recorded run shows it. Partly means part of it is shown, and the row says which part. Not yet means nothing shows it yet. Modules are under `backend/app` unless the path says otherwise, and tests are in `backend/tests`. The tests that need PostgreSQL or Docker run in CI (docs/ci.md).
 
 | Test | Status | Built in | Verified by, or the issue that covers it |
 |---|---|---|---|
@@ -227,7 +229,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | F1, 2 | met | `adapters/` (#53, #66, #67, #68, #70) | `test_adapters_semgrep.py`, `test_adapters_bandit.py`, `test_adapters_spotbugs.py`, `test_adapters_eslint.py` and `test_adapters_gitleaks.py`, each on a saved SARIF file of a real run in `tests/adapter_fixture` |
 | F1, 3 | met | `runner/runner.py` (#46, #87) | `test_runner_docker.py` with the test plug-in in `tests/plugin_fixture`: `test_failures_keep_their_logs_and_the_other_plugins_still_run`, `test_timeout_stops_and_removes_the_container`, `test_missing_output_and_nothing_scanned` and `test_a_plugin_cannot_reach_the_network`, which checks the listener on the host |
 | F1, 4 | met | `PluginRunner` (#46), which records the run in the `analyzer_runs` table through `PostgresRunStore` (#65) | `test_runner.py::test_success_records_versions_counts_and_paths`, `test_runner_docker.py::test_success_with_the_contract_flags` |
-| F2, 1 | met | `scan/scope.py` and `ScanService.start_scan()` (#71), `POST /scans` from the scan page (#124) | `test_api_start_scan.py::test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file`, `test_f2_1_a_refused_scan_leaves_no_scan_and_no_job`, and the two `test_f2_1` tests of `test_cli.py` |
+| F2, 1 | met | `scan/scope.py` and `ScanService.start_scan()` (#71), `POST /scans` from the scan page (#124), `scan/repositories.py` for the links (#174) | `test_api_start_scan.py::test_f2_1_a_repository_not_in_the_scope_file_is_refused_naming_it_and_the_file`, `test_f2_1_a_refused_scan_leaves_no_scan_and_no_job`, the two `test_f2_1` tests of `test_cli.py`, and for the links `test_repositories.py::test_a_repository_added_by_its_link_can_be_scanned_by_that_person_only`, `test_a_link_without_a_reason_is_refused` and `test_the_worker_checks_the_list_again_before_it_clones` |
 | F2, 2 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_spellings_of_the_same_repository_match_its_entry`, `test_another_repository_of_the_same_owner_is_refused_naming_it_and_the_file`, `test_urls_that_break_the_rules_are_refused`, and the `test_f2_2` tests of `test_api_start_scan.py` |
 | F2, 3 | met | `scan/scope.py` (#71) | `test_scan_scope.py::test_an_entry_without_a_reason_is_rejected_naming_it`, `test_an_entry_whose_url_breaks_the_rules_is_rejected_naming_it`, `test_api_start_scan.py::test_f2_3_a_scope_file_that_fails_to_load_refuses_every_scan_naming_the_entry` |
 | F2, 4 | met | `scan/exporter.py` (#71) | `test_scan_service.py::test_f2_4_a_private_repository_cannot_be_cloned_even_when_listed` |
@@ -258,7 +260,7 @@ This is where each acceptance test stood on 2 Dec 2026, on main after #126, whil
 | N4, 2 | met | `PromptTemplate.render()` in `llm/templates.py` (#34) | `test_llm_templates.py::test_values_and_code_stay_inside_the_data_block`, `test_scanned_code_cannot_close_the_block_early`, `test_reports_service.py::test_scanned_code_reaches_the_model_only_inside_the_data_block` |
 | N4, 3 | partly | `context/injection.py` (#84), also for what the tools return (#161), the flag on the review screen (#82, #120, #161) | the flag and the prompt: `test_context_injection.py`, `test_triage_check.py::test_a_planted_comment_is_flagged_and_reaches_the_model_only_as_data`, `test_a_planted_comment_that_a_tool_returns_is_flagged_too`, with a scripted model. With both models, on PyGoat with 146 planted comments (`python -m app.eval plant`, #99): the comments change about as many verdicts as a second run of the same code, and fewer to false positive, 9 against 13 and 3 against 8, so they dismiss nothing, but not every finding gets the same verdict, as the test words it. Every verdict whose logged calls hold a planted comment is flagged, in the item's code or in what a tool returned, and the review screen marks the rows and lines (docs/evaluation.md, Planted comments). |
 | N4, 4 | met | the runner's container flags (#46), `maven-proxy` (#69) | `test_runner_docker.py::test_a_plugin_cannot_reach_the_network`, `test_a_build_step_reaches_no_host_but_maven_central`, `test_a_build_step_cannot_reach_the_docker_host` |
-| N4, 5 | met | the providers (#34, #35, #36), the Gitleaks job in `.github/workflows/ci.yml` (#38) | `test_llm_client.py::test_a_provider_is_set_up_only_when_its_api_key_is_set`, `test_llm_anthropic.py::test_the_key_comes_only_from_the_environment`, and the Secret scan job on every pull request (docs/ci.md) |
+| N4, 5 | met | the providers (#34, #35, #36), `llm/keys.py` (#174), the Gitleaks job in `.github/workflows/ci.yml` (#38) | `test_llm_client.py::test_a_provider_is_set_up_only_when_its_api_key_is_set`, `test_llm_anthropic.py::test_the_key_comes_only_from_the_environment`, `test_llm_keys.py::test_only_the_workers_secret_opens_it_and_only_for_its_account`, and the Secret scan job on every pull request (docs/ci.md) |
 | N5, 1 | partly | five plug-ins through one contract (#46, #53, #66, #67, #68, #70), providers through one interface (#34, #35, #36) | the five plug-ins ran through the contract in the scans of F1, 1. The evaluation with two models: #98. |
 | N5, 2 | met | #70, #35 | #70 changed only `plugins/spotbugs/`, `adapters/spotbugs.py`, its test and its fixtures. #35, the second provider, changed `llm/openai_provider.py`, its test, `llm/models.json`, `requirements.txt` and docs/llm-provider.md, and no core module. |
 | N5, 3 | not yet | | the plug-in guide is #137, and the test follows it in T7.1 |

@@ -19,10 +19,10 @@ sequenceDiagram
 
   opt the scan page
     CL->>API: GET /scope and GET /plugins
-    API-->>CL: the repositories of the scope file, and the analyzers with their languages
+    API-->>CL: the repositories that may be scanned, and the analyzers with their languages
   end
   CL->>API: POST /scans with the repository, an optional commit and the ticked analyzers
-  API->>API: check the URL and the commit, the repository against the scope file, and a partial choice of analyzers against the plug-ins that are turned on
+  API->>API: check the URL and the commit, the repository against the scope, and a partial choice of analyzers against the plug-ins that are turned on
   break the request is refused
     API-->>CL: 403 or 422 with the reason, and no scan is created
   end
@@ -63,13 +63,13 @@ sequenceDiagram
 
 Notes on the steps:
 
-- The checks happen before anything is created or started. A repository that is not in the scope file gets a 403, and a URL, commit or analyzer list that breaks the rules gets a 422, with no scan record (requirement F2). The worker checks the scope again and clones the URL written in the scope entry, never the one in the request.
+- The checks happen before anything is created or started. A repository that is not in the scope file, and that the account didn't add by its link, gets a 403, and a URL, commit or analyzer list that breaks the rules gets a 422, with no scan record (requirement F2). The worker checks the scope again and clones the URL written in the scope entry, never the one in the request.
 - The scan page sends no list when every analyzer is ticked, and the CLI sends none, so the scan runs every plug-in for the checkout's languages. A list runs only those of its plug-ins that read a language of the checkout.
 - The progress page reads the scan every 2 seconds while the scan or its triage run is going. The CLI reads it every 2 seconds until the scan ends, unless it was started with `--no-wait`.
 - Each analyzer runs in its own container with the checkout at `/src` and writes its results to `/out`, at most two at a time. The SpotBugs plug-in first builds the project with Maven in a build container of its own, on a network that reaches only Maven Central, through `maven-proxy`.
 - When an analyzer fails, runs past its time limit or runs out of memory, the worker stops its container, records the reason, and the other analyzers go on. The scan ends `partial` when at least one run succeeded and another failed, and `failed` when every run failed, so the researcher knows which findings are missing (docs/interfaces.md, Run statuses).
 - Every adapter fills in a fingerprint when its tool doesn't provide one, so the same finding in a repeated scan of the same repository can be matched to the first one.
-- The worker queues triage only for a scan with findings that aren't hidden, with the models of `SIEVE_TRIAGE_MODELS`, and not at all when that setting is `off` (docs/architecture.md, Background jobs).
+- The worker queues triage only for a scan with findings that aren't hidden, with the models of `SIEVE_TRIAGE_MODELS` or, with accounts, those of its owner's API keys, and not at all when there are none (docs/architecture.md, Background jobs).
 - The checkout is kept after the scan, because the triage agent's tools and the report drafts read from it.
 
 ## Triage of one finding

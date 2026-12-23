@@ -183,9 +183,17 @@ Some things differ from Claude and GPT:
 
 ## API keys
 
-API keys are read only from environment variables, such as `ANTHROPIC_API_KEY`, and never from a file in the repository (N4 test 5). `.env.example` lists every key variable. Docker Compose passes them in from `.env`. A provider whose key isn't set is not set up, and a call to one of its models fails with "no anthropic provider is set up, check its API key in .env".
+Without accounts, API keys are read only from environment variables, such as `ANTHROPIC_API_KEY`, and never from a file in the repository (N4 test 5). `.env.example` lists every key variable. Docker Compose passes them in from `.env`. A provider whose key isn't set is not set up, and a call to one of its models fails with "no anthropic provider is set up, check its API key".
 
 The SDKs also read other settings from the environment, which another tool may have set in the same shell. Each provider passes its API's address to the SDK, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` can't send the key and the prompts to another host. A provider refuses to start while a variable is set that its SDK would still add to every request: `ANTHROPIC_CUSTOM_HEADERS` for Claude, and `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` for GPT and for the four providers below, which use the openai SDK too. A custom header could be another API key, and the ids would send requests to whatever OpenAI organization and project another tool set them for, or reach DeepSeek, Qwen, GLM or Kimi with them.
+
+### Keys of an account
+
+On a Sieve with accounts (docs/database.md, Accounts), the keys of the environment aren't used. Each person connects their own on the account page, and the provider bills them for the triage of their scans, their report drafts and their PoC guides. Someone without a key can scan, and their findings get no AI verdicts.
+
+- `app/llm/keys.py` lists the providers a person can connect and the model that triages with each one's key: deepseek-flash and gpt-6-luna, the two models of our evaluation, and otherwise the provider's cheapest model in models.json, which we haven't evaluated. With keys for both of the first two, deepseek-flash checks every finding and gpt-6-luna decides what it leaves unsure, as in the evaluation. Kimi isn't among them: at the price of its only model there, a run would reach its budget before it is through.
+- The API encrypts a key as soon as it arrives, with the worker's public key (`SealedBox` of PyNaCl). It can't decrypt it, no endpoint gives it back, and a refused key isn't repeated in the error. Only its last four characters are kept as text, so that its owner can tell which one it is.
+- The worker opens the keys of an account only for that account's jobs, with `SIEVE_KEYS_SECRET`: 32 random bytes that no other service gets. When it starts, it writes the public key that goes with it to the database. With another secret, the saved keys can't be opened any more, and people have to connect them again.
 
 ## Adding a provider
 

@@ -16,22 +16,35 @@ The mockups of the design review (D1.1), which T5.1 built the first version of t
 
 New scan in the header opens it (`#/scan`).
 
-- The repositories of the scope file from `GET /scope`, each with the reason it may be scanned (requirement F2). Sieve offers no other repository.
+- A field for the link of any public repository on GitHub, and with a link the reason that the person may scan it. A link to a branch, tag or commit scans that one. Its repository then stays in the list with the reason, where it can be removed.
+- The repositories from `GET /scope`, the person's own and those of the scope file, each with the reason it may be scanned (requirement F2). Sieve scans no other repository.
 - A checkbox for each analyzer from `GET /plugins` that is turned on, with its version and the languages it reads, all ticked at first. The worker runs the ticked analyzers that read the repository's languages. Add or remove opens the analyzers page.
 - A field for a branch, tag or commit. Empty scans the default branch.
-- Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until a repository is picked and an analyzer ticked.
+- Start scan calls `POST /scans` and opens the scan's progress page. It stays disabled until there is a link with a reason or a picked repository, and an analyzer is ticked.
 - The latest scans are listed under the analyzers, each a link to its progress page.
 
 ## Analyzers
 
 ![Analyzers](../frontend/screenshots/plugins.png)
 
-Add or remove on the scan page opens it (`#/plugins`). The screenshot shows njsscan, added from a zip file, next to the analyzers that come with Sieve.
+Analyzers in the header opens it (`#/plugins`), as does Add or remove on the scan page. The screenshot shows njsscan, added from a zip file, next to the analyzers that come with Sieve.
 
 - Every plug-in from `GET /plugins`, with its version, its languages and where an uploaded one comes from. Its tick turns it off and on, and no scan runs one that is off.
 - Remove, only for an uploaded one, asks first. Earlier scans keep its findings.
 - Add an analyzer takes the page of its folder at a commit on GitHub or GitLab, or a zip file. A line under the forms says that its Dockerfile runs on this machine with internet access.
 - The latest uploads from `GET /plugins/uploads`, read again every 2 seconds while one is waiting or being built. One that wasn't added says why, with the end of the build's output when its image couldn't be built.
+
+## Account
+
+![Account](../frontend/screenshots/account.png)
+
+On a Sieve with accounts, the header shows the person's email address in place of the field for a name, and it opens this page (`#/account`).
+
+- The LLM providers from `GET /account`, each with the model that triages with its key and whether our evaluation measured it. Connect takes a key, and from then on only its last four characters are shown. Replace and Remove do what they say.
+- Which models triage the person's scans now, what triage sends to the provider, and what a run may cost.
+- Sign out, which ends the login of the browser.
+
+The progress page of a scan without triage offers to connect a key, or with a key to triage it now.
 
 ## Scan progress
 

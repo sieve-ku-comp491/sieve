@@ -18,14 +18,17 @@ from app.api.models import (
     StartScan,
     State,
     ToolSeverity,
+    TriageStarted,
     Verdict,
 )
 from app.api.security import json_from_the_ui
 from app.checkout import CheckoutError, CheckoutReader
+from app.llm.keys import KeyStore, models_for
 from app.runner.manifest import ManifestError
 from app.scan import OutOfScope, RefError, ScanService, ScopeError, UrlError
 from app.scan.service import NoQueue, PluginChoiceError
 from app.store.queries import FindingFilter, FindingsReader
+from app.triage.run import ask_triage
 
 router = APIRouter(prefix="/scans", tags=["scans"])
 
@@ -40,7 +43,7 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
     dependencies=[Depends(json_from_the_ui)],
     responses={
         403: {
-            "description": "the repository is not in the scope file, or the request comes from"
+            "description": "the repository is not in the scope, or the request comes from"
             " a web page other than the review web app"
         },
         415: {"description": "the body is not application/json"},
@@ -53,7 +56,7 @@ Service = Annotated[ScanService, Depends(get_scan_service)]
     },
 )
 def start_scan(body: StartScan, service: Service):
-    """Starts a scan of a repository in the scope file (requirement F2). Like every endpoint
+    """Starts a scan of a repository in GET /scope (requirement F2). Like every endpoint
     that changes data, it takes only a JSON body and refuses other web pages by their Origin
     (json_from_the_ui). The scope check runs next, and a refused repository gets an error with
     nothing created. Otherwise the scan is
@@ -90,6 +93,40 @@ def get_scan(scan_id: UUID, reader: Reader):
     if scan is None:
         raise HTTPException(404, "no such scan")
     return scan
+
+
+@router.post(
+    "/{scan_id}/triage",
+    status_code=202,
+    response_model=TriageStarted,
+    dependencies=[Depends(json_from_the_ui)],
+    responses={
+        404: {"description": "no such scan"},
+        409: {
+            "description": "no API key is connected, triage is off, the scan hasn't ended as "
+            "completed or partial, has no findings, or is being triaged already"
+        },
+    },
+)
+def start_triage(
+    scan_id: UUID, reader: Reader, settings: Annotated[Settings, Depends(get_settings)]
+):
+    """Queues a triage run of the scan, as the worker does by itself after a scan: for one that
+    ended before its account connected an API key, or whose last run failed or stopped at its
+    budget. Findings that have a verdict keep it."""
+    if not reader.scan_exists(str(scan_id)):
+        raise HTTPException(404, "no such scan")
+    models = settings.models
+    if settings.accounts:
+        models = models_for([key.provider for key in KeyStore(settings.database_url).saved()])
+    if not models:
+        missing = "connect an API key first" if settings.accounts else "triage is turned off"
+        raise HTTPException(409, missing)
+    try:
+        run_id, job_id = ask_triage(settings.database_url, str(scan_id), models)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from None
+    return {"triage_run_id": run_id, "job_id": job_id}
 
 
 @router.get("/{scan_id}/findings", response_model=FindingPage)

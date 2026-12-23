@@ -71,13 +71,13 @@ def run_cli(*argv: str, token: str = TOKEN) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-def test_f2_1_the_cli_shows_the_refusal_naming_the_repository_and_scope_file(serve):
-    api, scope_file = serve(NO_DATABASE)
+def test_f2_1_the_cli_shows_the_refusal_naming_the_repository_and_scope_file(database, serve):
+    api, scope_file = serve(database)
     code, out, err = run_cli("--api", api, "scan", "https://github.com/OWASP/NodeGoat")
     assert code == 1 and out == ""
     assert err == (
         f"error: https://github.com/OWASP/NodeGoat is not in the scope file {scope_file}. "
-        "Sieve scans only the repositories listed there.\n"
+        "Sieve scans only the repositories listed there and those you added by their link.\n"
     )
 
 

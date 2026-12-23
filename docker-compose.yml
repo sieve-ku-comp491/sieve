@@ -10,6 +10,8 @@ services:
       SIEVE_EXPORTS_DIR: /exports
       SIEVE_PLUGINS_DIR: /plugins
       SIEVE_PLUGIN_UPLOADS: ${SIEVE_PLUGIN_UPLOADS:-}
+      # The models of a triage run that someone asks for in the web app.
+      SIEVE_TRIAGE_MODELS: ${SIEVE_TRIAGE_MODELS:-}
     ports:
       - "127.0.0.1:8000:8000"
     # The API reads the checkouts and SARIF files that the worker writes (docs/architecture.md,
@@ -29,7 +31,7 @@ services:
       db:
         condition: service_healthy
 
-  # Runs the scan jobs: clones the repository from the scope file and starts one analyzer
+  # Runs the scan jobs: clones the repository from its scope entry and starts one analyzer
   # container per plug-in through the host's Docker Engine (docs/architecture.md, "How the
   # worker starts analyzer containers"). It also builds the images of uploaded plug-ins.
   worker:

@@ -1,15 +1,16 @@
 """The scan service (docs/class-diagrams.md, docs/sequences.md "Scan and import").
 
-start_scan() runs in the API: it checks the repository against the scope file before anything
-is created, then stores the scan with its job. run_scan() runs in the worker: it checks the scope
-file again, exports the commit from the URL in the scope entry, finds the languages, runs the
-plug-ins for them, at most two at a time, turns each succeeded run's SARIF file into findings
-with the plug-in's adapter and stores them. Both read the plug-ins again for every scan, so one
-that was added, removed or turned off needs no restart.
+start_scan() runs in the API: it checks the repository against the scope before anything is
+created, then stores the scan with its job. The scope is the scope file, together with the
+repositories that the account added by their link. run_scan() runs in the worker: it checks the
+scope again, exports the commit from the URL in the scope entry, finds the languages, runs the
+plug-ins for them, at most two at a time, turns each succeeded run's SARIF file into findings with
+the plug-in's adapter and stores them. Both read the plug-ins again for every scan, so one that
+was added, removed or turned off needs no restart.
 """
 
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -31,7 +32,14 @@ from app.runner.runner import (
 )
 from app.runner.sarif import SarifValidator
 from app.scan.exporter import CheckoutExporter, ExportError, split_ref
-from app.scan.scope import OutOfScope, ScopeError, ScopeFile, UrlError
+from app.scan.scope import (
+    OutOfScope,
+    ScopeEntry,
+    ScopeError,
+    ScopeFile,
+    UrlError,
+    normalize_url,
+)
 from app.store.runs import ScanRequest
 
 log = logging.getLogger(__name__)
@@ -97,8 +105,10 @@ class ScanService:
         runner: PluginRunner | None = None,
         adapters: AdapterRegistry | None = None,
         data_dir: Path = Path("/data"),
+        repositories: Callable[[], Mapping[str, str]] | None = None,
     ):
         self.scope_path = scope_path
+        self.repositories = repositories
         self.queue = queue
         self.store = store
         self.exporter = exporter or CheckoutExporter()
@@ -112,11 +122,11 @@ class ScanService:
     def start_scan(
         self, repo_url: str, commit: str | None = None, plugins: Sequence[str] | None = None
     ) -> StartedScan:
-        """Checks the repository against the scope file and queues the scan. plugins, if given,
+        """Checks the repository against the scope and queues the scan. plugins, if given,
         are the names of the plug-ins to run, each once in the order given. Raises ScopeError,
         UrlError, OutOfScope, RefError, ManifestError or PluginChoiceError, and then nothing has
         been created."""
-        entry = ScopeFile.load(self.scope_path).allows(repo_url)
+        entry = self._allows(repo_url)
         commit_sha, requested_ref = split_ref(commit)
         registry = self.plugins() if self.plugins is not None else PluginRegistry([])
         chosen = _chosen(plugins, registry)
@@ -126,6 +136,21 @@ class ScanService:
         scan_id, job_id = self.queue.create_scan(url, commit_sha, requested_ref, chosen)
         return StartedScan(scan_id, job_id, url)
 
+    def _allows(self, repo_url: str) -> ScopeEntry:
+        """The scope file's entry for the repository, or one for a repository that the account
+        added itself. Raises what ScopeFile.load() and allows() do."""
+        scope = ScopeFile.load(self.scope_path)
+        try:
+            return scope.allows(repo_url)
+        except OutOfScope:
+            if self.repositories is None:
+                raise
+            url = normalize_url(repo_url)
+            reason = self.repositories().get(url)
+            if reason is None:
+                raise OutOfScope(url, self.scope_path, links=True) from None
+            return ScopeEntry(url, reason)
+
     def run_scan(self, scan_id: str) -> str:
         """Runs a queued scan to its end and returns its final status."""
         store = self._need(self.store)
@@ -133,7 +158,7 @@ class ScanService:
         store.update_scan(scan_id, "running")
         source = self.data_dir / "scans" / scan_id / "src"
         try:
-            entry = ScopeFile.load(self.scope_path).allows(scan.repo_url)
+            entry = self._allows(scan.repo_url)
             registry = self._need(self.plugins)()
             # A chosen plug-in can be removed or turned off while the scan waits.
             _chosen(scan.plugins, registry)

@@ -1,30 +1,25 @@
-"""Puts Sieve's secrets into AWS Parameter Store, encrypted, where its instance reads them
-(docs/deployment.md). Run it on the machine whose .env has the LLM API keys, with the AWS profile
-and region of the stack:
+"""Makes Sieve's secrets and saves them in AWS Parameter Store, encrypted, where its instance reads
+them (docs/deployment.md). Run it with the AWS profile and region of the stack:
 
-    AWS_PROFILE=<profile> AWS_REGION=eu-central-1 python3 deploy/keys.py [path of the .env file]
+    AWS_PROFILE=<profile> AWS_REGION=eu-central-1 python3 deploy/keys.py
 
-The API keys come from .env. The database password, the API token and the login's cookie secret
-are made here the first time and then kept, because the database is created with its password.
-It prints names, never values."""
+These are the database password, the API token, the secret that opens the API keys people connect
+and the key of the login's cookie. One that is there already is kept, because the database was
+created with its password and the API keys were sealed for their secret. It prints names, never
+values."""
 
 import json
 import secrets
 import subprocess
 import sys
-from pathlib import Path
 
-API_KEYS = ("DEEPSEEK_API_KEY", "OPENAI_API_KEY")
-MADE_HERE = ("POSTGRES_PASSWORD", "SIEVE_API_TOKEN", "LOGIN_COOKIE_SECRET")
-
-
-def read_env(path: Path) -> dict[str, str]:
-    values = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        name, separator, value = line.strip().removeprefix("export ").partition("=")
-        if separator and not name.startswith("#"):
-            values[name.strip()] = value.strip().strip("'\"")
-    return values
+# How many random bytes each one has. Two hexadecimal characters stand for a byte.
+MADE_HERE = {
+    "POSTGRES_PASSWORD": 16,
+    "SIEVE_API_TOKEN": 16,
+    "SIEVE_KEYS_SECRET": 32,
+    "LOGIN_COOKIE_SECRET": 16,
+}
 
 
 def aws(*args: str, stdin: str = "") -> str:
@@ -34,28 +29,18 @@ def aws(*args: str, stdin: str = "") -> str:
     return done.stdout
 
 
-def put(name: str, value: str) -> None:
-    # The value goes through standard input, because other programs can list the command line.
-    parameter = ("--name", f"/sieve/{name}", "--type", "SecureString", "--overwrite")
-    aws("ssm", "put-parameter", *parameter, "--value", "file:///dev/stdin", stdin=value)
-    print(f"saved /sieve/{name}")
-
-
 def main() -> None:
-    env = read_env(Path(sys.argv[1] if len(sys.argv) > 1 else ".env"))
-    missing = [name for name in API_KEYS if not env.get(name)]
-    if missing:
-        sys.exit(f"not in the .env file: {', '.join(missing)}")
     by_path = ("ssm", "get-parameters-by-path", "--path", "/sieve", "--output", "json")
-    listed = aws(*by_path, "--query", "Parameters[].Name")
-    saved = {name.removeprefix("/sieve/") for name in json.loads(listed)}
-    for name in API_KEYS:
-        put(name, env[name])
-    for name in MADE_HERE:
-        if name in saved:
+    saved = json.loads(aws(*by_path, "--query", "Parameters[].Name"))
+    for name, size in MADE_HERE.items():
+        if f"/sieve/{name}" in saved:
             print(f"kept  /sieve/{name}")
-        else:
-            put(name, secrets.token_hex(16))
+            continue
+        # The value goes through standard input, because other programs can list command lines.
+        parameter = ("--name", f"/sieve/{name}", "--type", "SecureString")
+        value = secrets.token_hex(size)
+        aws("ssm", "put-parameter", *parameter, "--value", "file:///dev/stdin", stdin=value)
+        print(f"saved /sieve/{name}")
 
 
 if __name__ == "__main__":

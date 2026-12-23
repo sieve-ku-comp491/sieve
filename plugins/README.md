@@ -33,7 +33,7 @@ The plug-ins in this folder come with Sieve. Another one can be added without ch
 The folder has a `plugin.toml`, a `Dockerfile` and whatever the Dockerfile copies, by the same contract as the folders here, with five more rules:
 
 - `adapter` is `sarif`. An upload can't bring an adapter, so its results are read with the mapping that all adapters share (docs/finding-format.md).
-- `image` is `sieve-plugin-<name>:<version>`, and `name` isn't one of the plug-ins here.
+- `image` is `sieve-plugin-<name>:<version>`, and `name` isn't one of the plug-ins here. Docker gets the image as `sieve-upload-<ID>:<version>`.
 - There is no `[build]` step.
 - Every `FROM`, `COPY --from` and `RUN --mount` with `from=` in the Dockerfile writes out an image with its version or digest.
 - The Dockerfile has no parser directive at its top, such as `# syntax=`, no here-document (`<<`) and no control characters. They change how Docker reads the lines after them.

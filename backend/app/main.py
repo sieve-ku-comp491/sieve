@@ -5,7 +5,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.openapi.utils import get_openapi
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.api import findings, plugins, poc, reports, reviews, scans, scope
+from app.api import account, findings, plugins, poc, reports, reviews, scans, scope
 from app.api.deps import Settings
 from app.api.errors import validation_failed
 from app.api.models import Health
@@ -18,12 +18,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     app = FastAPI(title="Sieve", version=VERSION)
     app.state.settings = settings
+    # The accounts of the people seen since the start, so that not every request looks one up.
+    app.state.known_accounts = {}
     app.add_exception_handler(RequestValidationError, validation_failed)
 
     @app.get("/health", response_model=Health, tags=["health"])
     def health():
         return {"status": "ok"}
 
+    app.include_router(account.router)
     app.include_router(scans.router)
     app.include_router(scope.router)
     app.include_router(plugins.router)

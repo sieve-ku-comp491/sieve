@@ -224,6 +224,7 @@ Resources:
       AllowedOAuthFlows: [code]
       AllowedOAuthScopes: [openid, email]
       CallbackURLs: [!Sub "https://${Distribution.DomainName}/oauth2/callback"]
+      LogoutURLs: [!Sub "https://${Distribution.DomainName}/"]
       PreventUserExistenceErrors: ENABLED
 
   # What the instance has to know about the rest of the stack. deploy/keys.py adds the secrets.
@@ -231,6 +232,19 @@ Resources:
     Type: AWS::SSM::Parameter
     Properties:
       {Name: /sieve/SIEVE_URL, Type: String, Value: !Sub "https://${Distribution.DomainName}"}
+  HostSetting:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /sieve/LOGIN_HOST
+      Type: String
+      Value: !Sub "${LoginPage}.auth.${AWS::Region}.amazoncognito.com"
+  SignOutSetting:
+    Type: AWS::SSM::Parameter
+    Properties:
+      Name: /sieve/SIEVE_SIGN_OUT_URL
+      Type: String
+      # Ends the login of the proxy, and then that of Cognito, which goes back to Sieve.
+      Value: !Sub "/oauth2/sign_out?rd=https%3A%2F%2F${LoginPage}.auth.${AWS::Region}.amazoncognito.com%2Flogout%3Fclient_id%3D${LoginClient}%26logout_uri%3Dhttps%3A%2F%2F${Distribution.DomainName}%2F"
   PoolSetting:
     Type: AWS::SSM::Parameter
     Properties: {Name: /sieve/LOGIN_POOL_ID, Type: String, Value: !Ref Users}

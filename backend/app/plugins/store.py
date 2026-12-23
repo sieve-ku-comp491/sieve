@@ -64,6 +64,16 @@ class Upload:
     manifest: PluginManifest | None
     image_id: str | None
 
+    @property
+    def image(self) -> str:
+        return image_name(self.id, self.manifest)
+
+
+def image_name(upload_id: str, manifest: PluginManifest) -> str:
+    """What Docker calls the image of an upload. The name in plugin.toml could also be that of a
+    plug-in someone else added, and each would then run or remove the other's image."""
+    return f"sieve-upload-{upload_id}:{manifest.image.rpartition(':')[2]}"
+
 
 class PluginStore:
     def __init__(self, conninfo: str):
