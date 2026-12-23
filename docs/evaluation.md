@@ -1424,7 +1424,22 @@ The gpt-6-luna drafts were made on 23 Dec in a copy of the database, as The thre
 
 The findings, and the deepseek-flash texts, were approved through the API by a script, and nobody read the texts before approving them, so these runs check that the steps work and say nothing about the quality of the drafts.
 
-Still open for F6, test 3: the hand-written reports of the three new findings, and the ratings. There is no time for the manual baseline yet either. The writing time of the first six hand-written reports wasn't measured, so the baseline takes the time of the three new ones, and one run of each application's analyzers from the command line.
+Still open for F6, test 3: the hand-written reports of the three new findings, and the ratings. The manual baseline has the analyzer times below, but no writing time yet. The writing time of the first six hand-written reports wasn't measured, so the baseline takes the time of the three new ones.
+
+### Analyzer times of the manual baseline
+
+On 24 Dec 2026 each analyzer was run once from the command line on the same source copies as the scans of 16 Dec, one after another, with the plug-in images and the flags of docs/interfaces.md, on the same Mac, plugged in and with Low Power Mode off. A time covers the whole `docker run`, and every run ended with exit code 0.
+
+| Application | Analyzers | Total |
+|---|---|---|
+| PyGoat | Bandit 0.8 s, Gitleaks 1.6 s, Semgrep 78.1 s | 80.5 s |
+| WebGoat | Gitleaks 6.4 s, Semgrep 133.1 s, SpotBugs 21.8 s (build 11.9 s, scan 9.9 s) | 161.3 s |
+| Juice Shop | ESLint 4.9 s, Gitleaks 41.9 s, Semgrep 100.8 s | 147.6 s |
+
+- The WebGoat build found its libraries in the Maven cache of an earlier scan. A first build also has to download them.
+- Bandit wasn't timed on Juice Shop, where it had found nothing in the scan.
+- Gitleaks ran under emulation, as in the scans.
+- PyGoat and Juice Shop gave as many results as in the scans, 293 and 1,681. WebGoat gave 741 instead of 702. Compared by rule and file with the 702 findings of the duplicate labels (The scans, above), Semgrep has 41 more in `ace.js` and 2 fewer in `underscore-min.js`, both bundled libraries. Two Semgrep rules timed out on `ace.js` in this run, so the cause may be that other rules time out from run to run. We haven't checked that for the earlier scans.
 
 ## Planted comments (requirement N4, test 3)
 
