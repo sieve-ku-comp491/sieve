@@ -4,6 +4,14 @@
 # another site can't reach the API through DNS rebinding. nginx takes the
 # token from SIEVE_API_TOKEN when the container starts, so it never gets into
 # the image.
+#
+# Behind a login, SIEVE_FRONT_PAGE is the landing page. Whoever isn't signed in
+# gets it at /, and the login names everyone else in X-Forwarded-User.
+
+map $http_x_forwarded_user $front_page {
+    ""      ${SIEVE_FRONT_PAGE};
+    default /index.html;
+}
 
 server {
     listen 8080 default_server;
@@ -31,6 +39,12 @@ server {
         proxy_read_timeout 60s;
         # The largest zip file of a plug-in the API takes (POST /plugins/zip).
         client_max_body_size 5m;
+    }
+
+    location = / {
+        try_files $front_page =404;
+        # The same address shows another page after signing in or out.
+        add_header Cache-Control no-cache;
     }
 
     location / {

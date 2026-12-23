@@ -267,7 +267,7 @@ flowchart LR
   person -->|password, HTTPS| cognito
   cloudfront -->|HTTP inside the VPC, port 4180| login
   login -->|checks the login, HTTPS| cognito
-  login -->|only with a login| web
+  login -->|the landing page, or with a login everything| web
   web -->|REST with token| rest
   start -->|reads settings and secrets, HTTPS| store
   start -->|docker compose up| compose
@@ -276,7 +276,7 @@ flowchart LR
 Who can reach what:
 
 - The instance's security group lets in one port, that of `login`, and only from the group that AWS keeps for our own CloudFront distribution. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
-- `login` sends everyone without a login to the Cognito page and answers their API requests with 401. nginx adds the API token to every request that reaches it, so `login` is what keeps other people out. Nobody can sign up, because only we can add people to the user pool. A login lasts 12 hours.
+- Someone without a login gets the landing page at `/` (`frontend/landing.html`) with its fonts and styles, and nothing else: for any other page, `login` sends them to the Cognito page, and it answers their API requests with 401. With a login, `/` is the app. nginx adds the API token to every request that reaches it, so `login` is what keeps other people out. Nobody can sign up, because only we can add people to the user pool. A login lasts 12 hours.
 - `login` names the person in two headers of each request, `X-Forwarded-User` and `X-Forwarded-Email`, in place of whatever the browser sent. The API works for the account of that person, answers 401 when a request names nobody, and reaches the database only with a connection that sees nothing of the other accounts (docs/database.md, Accounts).
 - The service `migrate` creates and updates the tables as their owner and ends before `backend` and `worker` start. Those two log in to the database as a role that owns nothing. `backend` has no way to the owner. The worker isn't given the owner's password, but it could still get at the owner through the Docker socket, as at everything else on the instance.
 - `web` and `backend` publish no port there, so every request comes through `login`. Requests that change data are accepted only from the CloudFront address (`SIEVE_UI_ORIGINS`).

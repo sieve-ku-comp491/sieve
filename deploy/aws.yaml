@@ -227,10 +227,59 @@ Resources:
   LoginPage:
     Type: AWS::Cognito::UserPoolDomain
     Properties: {UserPoolId: !Ref Users, Domain: !Ref LoginPrefix, ManagedLoginVersion: 2}
+  # The look of the landing page: its colors and square corners, and its lanes, which run into the
+  # form on the right. They are cut to cover the window, so the line ends behind the form.
   LoginStyle:
     Type: AWS::Cognito::ManagedLoginBranding
     Properties:
-      {UserPoolId: !Ref Users, ClientId: !Ref LoginClient, UseCognitoProvidedValues: true}
+      UserPoolId: !Ref Users
+      ClientId: !Ref LoginClient
+      Settings:
+        categories:
+          global: {colorSchemeMode: DARK}
+          form: {location: {horizontal: END, vertical: CENTER}}
+        components:
+          pageBackground: {image: {enabled: true}, darkMode: {color: "090b0eff"}}
+          form:
+            borderRadius: 0
+            darkMode: {backgroundColor: "151920ff", borderColor: "262c36ff"}
+          pageText:
+            darkMode:
+              {headingColor: "f2f5f8ff", bodyColor: "c9d0d9ff", descriptionColor: "c9d0d9ff"}
+          primaryButton:
+            darkMode:
+              defaults: {backgroundColor: "58c6dcff", textColor: "061317ff"}
+              hover: {backgroundColor: "84d7e8ff", textColor: "061317ff"}
+              active: {backgroundColor: "3ea5baff", textColor: "061317ff"}
+        componentClasses:
+          buttons: {borderRadius: 0}
+          input:
+            borderRadius: 0
+            darkMode:
+              defaults: {backgroundColor: "1e232cff", borderColor: "3a4250ff"}
+              placeholderColor: "a0a9b5ff"
+          inputLabel: {darkMode: {textColor: "c9d0d9ff"}}
+          focusState: {darkMode: {borderColor: "58c6dcff"}}
+          link:
+            darkMode:
+              defaults: {textColor: "a0a9b5ff"}
+              hover: {textColor: "f2f5f8ff"}
+      Assets:
+        - Category: PAGE_BACKGROUND
+          ColorMode: DARK
+          Extension: SVG
+          Bytes:
+            Fn::Base64: |
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900">
+              <path fill="#090b0e" d="M0 0h1440v900H0z"/>
+              <g fill="none" stroke-width="18">
+              <path stroke="#86cec1" d="M0 230H300C540 230 560 450 780 450"/>
+              <path stroke="#bcc48c" d="M0 340H300C540 340 560 450 780 450"/>
+              <path stroke="#c1b5ea" d="M0 450H780"/>
+              <path stroke="#90c5e9" d="M0 560H300C540 560 560 450 780 450"/>
+              <path stroke="#e5b191" d="M0 670H300C540 670 560 450 780 450"/>
+              <path stroke="#58c6dc" stroke-width="24" d="M768 450H1220"/>
+              </g></svg>
   LoginClient:
     Type: AWS::Cognito::UserPoolClient
     Properties:

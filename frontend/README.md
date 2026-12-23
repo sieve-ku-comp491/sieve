@@ -12,6 +12,10 @@ The app is at http://localhost:8080. The header shows a plain square while the b
 
 A scan started from the CLI goes on to triage when it ends, and the review queue follows both: the rail on the left shows the error of a triage run that failed, and its Scan details section shows the scan's latest triage run with its models, its cost against its budget and per finding (requirement N1). While the scan or the run is still going, the queue reads the scan and its findings again every 5 seconds, so the counts, the cost and the verdicts appear as triage saves them.
 
+## Landing page
+
+`landing.html` is a page of its own beside the app: what Sieve does, the results and the team. The shared Sieve on AWS shows it to people who aren't signed in (docs/architecture.md, On AWS). On a laptop it is at http://localhost:8080/landing.html. Its styles and scripts are in the page itself, and only its fonts come from `src/landing.css`.
+
 ## Screens
 
 The screens started from the mockups in docs/ui-mockups.md. The PNGs in screenshots/ show them now, at 1440 by 900, most of them against a mock API with PyGoat's findings: the queue, a group opened in it, the finding detail, its edit form, a group's report preview, the scan page, the analyzers page and a scan's progress page.
