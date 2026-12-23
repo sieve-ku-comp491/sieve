@@ -80,6 +80,10 @@ def split_ref(ref: str | None) -> tuple[str | None, str | None]:
 # The most that the files of a commit may take, together and before Git packs them. Anyone can add
 # a repository by its link, and a few large ones would fill the disk.
 MAX_BYTES = 1 << 30
+# What a repository of that size takes while it is exported: what Git fetches, the archive and the
+# files. Without this much space, nothing is fetched. The checkouts of earlier scans are kept, so a
+# disk does fill up, and the database is on it too.
+MIN_FREE_BYTES = 3 * MAX_BYTES
 # What Git prints when it can't write a file any larger.
 TOO_LARGE = b": File too large\n"
 
@@ -149,6 +153,11 @@ class CheckoutExporter:
         fetched with these options of git fetch."""
         commit_sha, requested = split_ref(ref)
         ref = commit_sha or requested or DEFAULT_REF
+        if shutil.disk_usage(work).free < MIN_FREE_BYTES:
+            raise ExportError(
+                f"less than {MIN_FREE_BYTES >> 30} GB of this Sieve's disk is free, so nothing "
+                "was fetched"
+            )
         refs = work / "refs.git"
         self._git(
             work,

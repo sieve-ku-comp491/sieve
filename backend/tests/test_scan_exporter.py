@@ -7,6 +7,7 @@ would convert its files."""
 import os
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -258,6 +259,15 @@ def test_a_repository_over_the_size_limit_is_refused(tmp_path, content):
 
     CheckoutExporter(protocols=("file",)).export(entry, "main", tmp_path / "whole")
     assert (tmp_path / "whole" / "big.bin").read_bytes() == content
+
+
+def test_nothing_is_fetched_when_the_disk_is_nearly_full(origin, tmp_path, monkeypatch):
+    usage = SimpleNamespace(free=(3 << 30) - 1)
+    monkeypatch.setattr("app.scan.exporter.shutil.disk_usage", lambda path: usage)
+    monkeypatch.setattr(CheckoutExporter, "_git", lambda *args, **options: pytest.fail("fetched"))
+    with pytest.raises(ExportError, match="^less than 3 GB of this Sieve's disk is free"):
+        export(origin, "main", tmp_path / "out")
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_only_the_allowed_protocols_are_used(origin, tmp_path):
