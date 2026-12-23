@@ -1160,9 +1160,9 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
     const io = new IntersectionObserver((entries) => {
       const e = entries[entries.length - 1];
       inView = e.isIntersecting;
-      if (!started && e.intersectionRatio >= 0.5) play();
+      if (!started && e.intersectionRatio >= 0.2) play();
       sync();
-    }, { threshold: [0, 0.5] });
+    }, { threshold: [0, 0.2] });
     io.observe(nums);
   } else started = true;
   document.addEventListener('visibilitychange', sync);
