@@ -77,6 +77,26 @@ On 22 Dec 2026 the instance scanned the three apps at the commits and with the a
 
 All the missing findings are Semgrep's. It gives a rule 5 seconds for a file, and leaves the file when three rules took longer. On the instance that happened with two large libraries, `ace.js` in WebGoat and `three.js` in Juice Shop. With 30 seconds, no rule ran out of time there, and Semgrep found 153, 498 and 72. The laptop had 153, 459 and 72, so it had left files of WebGoat early too.
 
+### With triage and a report
+
+On 23 Dec 2026 the three apps went through Sieve on the instance from the scan page to an exported report: scanned with every analyzer that reads their languages and triaged with gpt-6-luna, 32 items at a time. Then a person approved one finding of each, and its report was drafted, approved and exported. WebGoat and Juice Shop were scanned at their newest commits, so they have more findings than in the table above.
+
+| | PyGoat | WebGoat | Juice Shop |
+|---|---|---|---|
+| Commit | `2aa4cc1` | `06a8609` | `2ce4a9b` |
+| Findings | 294 | 2,384 | 1,687 |
+| Items to triage, after grouping | 259 | 1,716 | 1,427 |
+| Scan | 1 min 5 s | 2 min 29 s | 1 min 31 s |
+| Triage | 2 min 23 s | 11 min 46 s | 10 min 8 s |
+| Items with a verdict | 259 | 1,711 | 1,424 |
+| True positive | 182 | 122 | 78 |
+| False positive | 42 | 1,358 | 1,196 |
+| Unsure | 35 | 231 | 150 |
+| Cost | US$0.25 | US$2.00 | US$1.73 |
+| Draft of the report | 4 s | 8 s | 9 s |
+
+On the laptop, scan and triage took 4 min 41 s, 12 min 29 s and 16 min 18 s together (docs/evaluation.md, End-to-end runs, first numbers), but with deepseek-flash and at the pinned commits. PyGoat's triage took two runs here: OpenAI blocked a harmless request and the first run ended, which #178 has fixed since. A blocked request in WebGoat's triage was answered when it was sent again. Each draft of a report cost less than US$0.001.
+
 ## Looking inside
 
     aws ssm start-session --target <InstanceId>
