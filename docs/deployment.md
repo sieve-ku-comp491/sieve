@@ -79,7 +79,7 @@ All the missing findings are Semgrep's. It gives a rule 5 seconds for a file, an
 
 ### With triage and a report
 
-On 23 Dec 2026 the three apps went through Sieve on the instance from the scan page to an exported report: scanned with every analyzer that reads their languages and triaged with gpt-6-luna, 32 items at a time. Then a person approved one finding of each, and its report was drafted, approved and exported. WebGoat and Juice Shop were scanned at their newest commits, so they have more findings than in the table above.
+On 23 Dec 2026 the three apps went through Sieve on the instance from the scan page to an exported report: scanned with every analyzer that reads their languages and triaged with gpt-6-luna, 32 items at a time. Then a person approved one finding of each, and its report was drafted, approved and exported. WebGoat and Juice Shop were scanned at their newest commits. WebGoat has three times as many findings as in the table above because ESLint was ticked this time, which reported 1,634 of them.
 
 | | PyGoat | WebGoat | Juice Shop |
 |---|---|---|---|
