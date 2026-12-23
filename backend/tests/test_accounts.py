@@ -165,6 +165,7 @@ def shared(database, tmp_path) -> SimpleNamespace:
         accounts=True,
     )
     return SimpleNamespace(
+        name=ada,
         ada=client(settings, ada),
         ben=client(settings, ben),
         settings=settings,
@@ -230,6 +231,31 @@ def test_nobodys_lists_show_what_someone_else_has(shared, database):
     assert shared.ben.get("/plugins/uploads").json() == []
     draft = shared.ben.post("/reports", json={"finding_id": shared.ids["finding_id"]}, headers=UI)
     assert draft.status_code == 404
+
+
+def test_nobody_changes_someone_elses_plugin_or_link(shared):
+    ada = for_account(
+        shared.settings.database_url, sign_in(shared.settings.database_url, shared.name, None).id
+    )
+    plugins, links = PluginStore(ada), RepositoryStore(ada)
+    upload = plugins.queue(
+        archive=b"zip",
+        manifest=replace(PluginManifest.load(PLUGINS / "eslint" / "plugin.toml"), name="hers"),
+    )
+    plugins.set_added(str(upload["id"]), "sha256:1")
+    links.add(REPO, "my own code")
+    assert "hers" in {plugin["name"] for plugin in shared.ada.get("/plugins").json()}
+
+    for method, path, body in (
+        ("PATCH", "/plugins/hers", {"enabled": False}),
+        ("POST", "/plugins/hers/remove", {}),
+    ):
+        answer = shared.ben.request(method, path, json=body, headers=UI)
+        assert answer.status_code == 404, f"{path}: {answer.status_code} {answer.text}"
+    # Taking a link off the list says nothing about whether it was on it.
+    assert shared.ben.post("/scope/remove", json={"url": REPO}, headers=UI).status_code == 204
+    assert [upload.manifest.name for upload in plugins.added()] == ["hers"]
+    assert plugins.off() == set() and links.reasons() == {REPO: "my own code"}
 
 
 def test_a_request_without_a_person_is_refused(shared):
