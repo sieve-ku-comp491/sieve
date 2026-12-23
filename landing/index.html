@@ -365,7 +365,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <g class="tl" data-tool="es" tabindex="0">
           <path class="lane" stroke="#c1b5ea" d="M-3000 200H540"/>
           <path class="hit" d="M0 188H540"/>
-          <text class="lb" x="0" y="178">ESLint <tspan class="ct" dx="6">0</tspan></text>
+          <text class="lb" x="0" y="178">ESLint <tspan class="ct" dx="6">not run</tspan></text>
         </g>
         <g class="tl" data-tool="gl" tabindex="0">
           <path class="lane" stroke="#90c5e9" d="M-3000 272H250C400 272 400 200 540 200"/>
@@ -375,7 +375,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <g class="tl" data-tool="sb" tabindex="0">
           <path class="lane" stroke="#e5b191" d="M-3000 344H250C400 344 400 200 540 200"/>
           <path class="hit" d="M0 332H250C400 332 400 200 540 200"/>
-          <text class="lb" x="0" y="322">SpotBugs <tspan class="ct" dx="6">0</tspan></text>
+          <text class="lb" x="0" y="322">SpotBugs <tspan class="ct" dx="6">not run</tspan></text>
         </g>
         <path class="lane one" d="M530 200H1090"/>
         <g text-anchor="middle">
@@ -405,7 +405,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <g class="tl" data-tool="es" tabindex="0" text-anchor="middle">
           <path class="lane" stroke="#c1b5ea" d="M200 66V286"/>
           <path class="hit" d="M200 30V286"/>
-          <text class="lb" x="200" y="20">ESLint</text><text class="ct" x="200" y="46">0</text>
+          <text class="lb" x="200" y="20">ESLint</text><text class="ct" x="200" y="46">not run</text>
         </g>
         <g class="tl" data-tool="gl" tabindex="0" text-anchor="middle">
           <path class="lane" stroke="#90c5e9" d="M280 66V136C280 216 200 206 200 286"/>
@@ -415,7 +415,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <g class="tl" data-tool="sb" tabindex="0" text-anchor="middle">
           <path class="lane" stroke="#e5b191" d="M360 66V136C360 216 200 206 200 286"/>
           <path class="hit" d="M360 30V136C360 216 200 206 200 286"/>
-          <text class="lb" x="360" y="20">SpotBugs</text><text class="ct" x="360" y="46">0</text>
+          <text class="lb" x="360" y="20">SpotBugs</text><text class="ct" x="360" y="46">not run</text>
         </g>
         <path class="lane one" d="M200 276V550"/>
         <a href="#triage"><rect class="fr" x="160" y="310" width="140" height="56"/><rect class="mk" x="187" y="325" width="26" height="26"/><text x="234" y="344">Group</text></a>
@@ -446,9 +446,9 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <ul class="scan">
           <li class="sg" data-n="153"><span class="chip">SG</span><span class="nm">Semgrep</span><span class="bar"><b style="width:100%"></b></span><span class="n">153</span></li>
           <li class="bn" data-n="130"><span class="chip">BN</span><span class="nm">Bandit</span><span class="bar"><b style="width:85%"></b></span><span class="n">130</span></li>
-          <li class="es zero" data-n="0"><span class="chip">ES</span><span class="nm">ESLint</span><span class="bar"><b style="width:0%"></b></span><span class="n">0</span></li>
+          <li class="es zero skip" data-n="0"><span class="chip">ES</span><span class="nm">ESLint</span><span class="bar"><b style="width:0%"></b></span><span class="n">not run</span></li>
           <li class="gl" data-n="10"><span class="chip">GL</span><span class="nm">Gitleaks</span><span class="bar"><b style="width:6.5%"></b></span><span class="n">10</span></li>
-          <li class="sb zero" data-n="0"><span class="chip">SB</span><span class="nm">SpotBugs</span><span class="bar"><b style="width:0%"></b></span><span class="n">0</span></li>
+          <li class="sb zero skip" data-n="0"><span class="chip">SB</span><span class="nm">SpotBugs</span><span class="bar"><b style="width:0%"></b></span><span class="n">not run</span></li>
         </ul>
         <div class="scan-foot">
           <button class="b2" type="button" id="rescan">Scan again</button>
@@ -542,7 +542,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         <div><div class="viz"><canvas data-n="1375" data-off="16" data-on="--accent" tabindex="0" role="button" aria-label="1,375 real findings: 1,359 kept, 16 lost"></canvas></div><b>98.8%</b><span>real findings kept</span></div>
         <div><div class="viz" aria-hidden="true"><i></i></div><b>$0.002</b><span>per finding</span></div>
       </div>
-      <p class="src">OWASP Benchmark, Java. Cost from the PyGoat run.</p>
+      <p class="src">deepseek-flash on the OWASP Benchmark, Java. Cost from the PyGoat run.</p>
     </div>
   </section>
 
@@ -678,7 +678,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
   // Scan panel: bars fill and counts tick up, one analyzer after another.
   {
     const rows = $$('.scan li').map((li) => ({
-      li, n: +li.dataset.n, bar: $('.bar b', li), out: $('.n', li), w: parseFloat($('.bar b', li).style.width),
+      li, n: +li.dataset.n, skip: li.classList.contains('skip'), bar: $('.bar b', li), out: $('.n', li), w: parseFloat($('.bar b', li).style.width),
     }));
     const total = $('#total');
     const STEP = 230, RUN = 1000;
@@ -690,7 +690,7 @@ footer a { display: inline-flex; align-items: center; min-height: 44px; }
         const n = Math.round(r.n * easeOut(p));
         sum += n;
         r.bar.style.width = r.w * easeOut(p) + '%';
-        r.out.textContent = n;
+        if (!r.skip) r.out.textContent = n;
         r.li.classList.toggle('wait', p === 0);
         r.li.classList.toggle('zero', p === 1 && r.n === 0);
       }
