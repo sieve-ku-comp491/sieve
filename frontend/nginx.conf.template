@@ -1,8 +1,9 @@
 # Serves the built React app and forwards /api to the back end with the API
-# token (docs/architecture.md, service web). Only requests for localhost or
-# 127.0.0.1 are answered, so another site can't reach the API through
-# DNS rebinding. nginx fills in the token from SIEVE_API_TOKEN when
-# the container starts, so the token never gets into the image.
+# token (docs/architecture.md, service web). Only requests for the host names
+# in SIEVE_WEB_HOSTS are answered, localhost and 127.0.0.1 if it isn't set, so
+# another site can't reach the API through DNS rebinding. nginx takes the
+# token from SIEVE_API_TOKEN when the container starts, so it never gets into
+# the image.
 
 server {
     listen 8080 default_server;
@@ -12,7 +13,7 @@ server {
 
 server {
     listen 8080;
-    server_name localhost 127.0.0.1;
+    server_name ${SIEVE_WEB_HOSTS};
 
     root /usr/share/nginx/html;
     index index.html;

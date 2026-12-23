@@ -12,7 +12,7 @@ Each folder here is one analyzer, run by the plug-in runner in `backend/app/runn
 
 ## Building the images
 
-The images of the plug-ins in this folder are built by hand. A scan never builds or pulls an image. It runs the one named in each `plugin.toml`, and a run whose image is missing fails with the reason `runner_error`. Build each image once, with the tag from its manifest:
+`python3 scripts/build_images.py` in the repo root builds the images of the plug-ins in this folder, and gets those of the PoC sandbox (docs/poc.md). A scan never builds or pulls an image. It runs the one named in each `plugin.toml`, and a run whose image is missing fails with the reason `runner_error`. These are the commands for one image at a time, each with the tag from its manifest:
 
     docker build -t sieve-plugin-semgrep:1.183.0-16b9e6d plugins/semgrep
     docker build -t sieve-plugin-bandit:1.9.4 plugins/bandit

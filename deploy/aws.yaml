@@ -1,0 +1,247 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sieve on one EC2 instance, behind CloudFront and a Cognito login (docs/deployment.md)
+
+Parameters:
+  Commit:
+    Type: String
+    AllowedPattern: "[0-9a-f]{40}"
+    Description: The full hash of the commit of sieve-ku-comp491/sieve to run
+  ImageId:
+    Type: AWS::EC2::Image::Id
+    Description: Ubuntu 24.04 for Arm. docs/deployment.md has the command that finds the latest one.
+  InstanceType:
+    Type: String
+    Default: m7g.xlarge
+    AllowedValues: [t4g.xlarge, m7g.xlarge, m7g.2xlarge]
+    Description: At least 4 vCPUs and 16 GB, for two analyzers at 2 CPUs and 4 GB each
+  LoginPrefix:
+    Type: String
+    Default: sieve-ku-comp491
+    Description: The start of the login page's address, which nobody else may use in the region
+  CloudFrontPrefixList:
+    Type: String
+    Default: pl-a3a144ca
+    Description: com.amazonaws.global.cloudfront.origin-facing in the region, here eu-central-1
+
+Resources:
+  # The network: one public subnet, because the instance clones repositories and calls the LLM
+  # APIs. Nothing outside reaches it except CloudFront.
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.49.0.0/24
+      EnableDnsHostnames: true
+      Tags: [{Key: Name, Value: sieve}]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: {VpcId: !Ref Vpc, InternetGatewayId: !Ref Gateway}
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.49.0.0/24
+      Tags: [{Key: Name, Value: sieve}]
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties: {VpcId: !Ref Vpc}
+  DefaultRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref Routes
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref Gateway
+  SubnetRoutes:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: {SubnetId: !Ref Subnet, RouteTableId: !Ref Routes}
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only CloudFront reaches the login, and there is no SSH
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 4180
+          ToPort: 4180
+          SourcePrefixListId: !Ref CloudFrontPrefixList
+          Description: The login proxy, from CloudFront
+
+  # The instance. Its role lets start.py read the settings and secrets of Sieve, and lets us open a
+  # shell through Session Manager.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: ec2.amazonaws.com}, Action: "sts:AssumeRole"}
+      ManagedPolicyArns: ["arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+  InstancePolicy:
+    Type: AWS::IAM::Policy
+    Properties:
+      PolicyName: settings
+      Roles: [!Ref InstanceRole]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Action: "ssm:GetParametersByPath"
+            Resource:
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve"
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve/*"
+          - Effect: Allow
+            Action: "cognito-idp:DescribeUserPoolClient"
+            Resource: !GetAtt Users.Arn
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: {Roles: [!Ref InstanceRole]}
+  Instance:
+    Type: AWS::EC2::Instance
+    DependsOn: [DefaultRoute, SubnetRoutes]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      # One hop, so a container on a Docker network can't get the credentials of the role.
+      MetadataOptions: {HttpTokens: required, HttpPutResponseHopLimit: 1}
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: {VolumeSize: 60, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true}
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref Subnet
+          AssociatePublicIpAddress: true
+          GroupSet: [!Ref SecurityGroup]
+      Tags: [{Key: Name, Value: sieve}]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          # Runs once, on the first boot. Its output is in /var/log/cloud-init-output.log.
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update
+          apt-get install -y ca-certificates curl git python3-boto3
+          curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+          echo "deb [arch=arm64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
+            > /etc/apt/sources.list.d/docker.list
+          apt-get update
+          apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+          git clone --quiet https://github.com/sieve-ku-comp491/sieve.git /opt/sieve
+          git -C /opt/sieve checkout --quiet ${Commit}
+          AWS_DEFAULT_REGION=${AWS::Region} /opt/sieve/deploy/install.sh
+
+  # Stops a forgotten instance every night. A stopped instance costs only its disk.
+  StopRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - {Effect: Allow, Principal: {Service: scheduler.amazonaws.com}, Action: "sts:AssumeRole"}
+      Policies:
+        - PolicyName: stop
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: "ec2:StopInstances"
+                Resource: !Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+  NightlyStop:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      ScheduleExpression: cron(0 2 * * ? *)
+      ScheduleExpressionTimezone: Europe/Istanbul
+      FlexibleTimeWindow: {Mode: "OFF"}
+      Target:
+        Arn: arn:aws:scheduler:::aws-sdk:ec2:stopInstances
+        RoleArn: !GetAtt StopRole.Arn
+        Input: !Sub '{"InstanceIds": ["${Instance}"]}'
+
+  # The address people open: HTTPS on a cloudfront.net name. CloudFront reaches the instance
+  # inside the VPC and caches nothing.
+  VpcOrigin:
+    Type: AWS::CloudFront::VpcOrigin
+    Properties:
+      VpcOriginEndpointConfig:
+        Name: sieve
+        Arn: !Sub "arn:aws:ec2:${AWS::Region}:${AWS::AccountId}:instance/${Instance}"
+        HTTPPort: 4180
+        OriginProtocolPolicy: http-only
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Sieve
+        HttpVersion: http2
+        PriceClass: PriceClass_100
+        Origins:
+          - Id: sieve
+            DomainName: !GetAtt Instance.PrivateDnsName
+            VpcOriginConfig: {VpcOriginId: !GetAtt VpcOrigin.Id, OriginReadTimeout: 60}
+        DefaultCacheBehavior:
+          TargetOriginId: sieve
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          # AWS's own policies CachingDisabled and AllViewer.
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+
+  # The login. Nobody can sign up: we add each person (docs/deployment.md).
+  Users:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: sieve
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: true
+        InviteMessageTemplate:
+          EmailSubject: Your login for Sieve (COMP491)
+          EmailMessage: !Sub |
+            <p>You can now use the Sieve that our COMP491 team shares:
+            <a href="https://${Distribution.DomainName}">https://${Distribution.DomainName}</a></p>
+            <p>Email: {username}<br>First password: {####}</p>
+            <p>After signing in you choose your own password. The first one works for 7 days.</p>
+      Policies: {PasswordPolicy: {MinimumLength: 12}}
+  LoginPage:
+    Type: AWS::Cognito::UserPoolDomain
+    Properties: {UserPoolId: !Ref Users, Domain: !Ref LoginPrefix, ManagedLoginVersion: 2}
+  LoginStyle:
+    Type: AWS::Cognito::ManagedLoginBranding
+    Properties:
+      {UserPoolId: !Ref Users, ClientId: !Ref LoginClient, UseCognitoProvidedValues: true}
+  LoginClient:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      ClientName: sieve
+      UserPoolId: !Ref Users
+      GenerateSecret: true
+      SupportedIdentityProviders: [COGNITO]
+      AllowedOAuthFlowsUserPoolClient: true
+      AllowedOAuthFlows: [code]
+      AllowedOAuthScopes: [openid, email]
+      CallbackURLs: [!Sub "https://${Distribution.DomainName}/oauth2/callback"]
+      PreventUserExistenceErrors: ENABLED
+
+  # What the instance has to know about the rest of the stack. deploy/keys.py adds the secrets.
+  UrlSetting:
+    Type: AWS::SSM::Parameter
+    Properties:
+      {Name: /sieve/SIEVE_URL, Type: String, Value: !Sub "https://${Distribution.DomainName}"}
+  PoolSetting:
+    Type: AWS::SSM::Parameter
+    Properties: {Name: /sieve/LOGIN_POOL_ID, Type: String, Value: !Ref Users}
+  IssuerSetting:
+    Type: AWS::SSM::Parameter
+    Properties: {Name: /sieve/LOGIN_ISSUER, Type: String, Value: !GetAtt Users.ProviderURL}
+  ClientSetting:
+    Type: AWS::SSM::Parameter
+    Properties: {Name: /sieve/LOGIN_CLIENT_ID, Type: String, Value: !Ref LoginClient}
+
+Outputs:
+  Url: {Value: !Sub "https://${Distribution.DomainName}"}
+  InstanceId: {Value: !Ref Instance}
+  UserPoolId: {Value: !Ref Users}

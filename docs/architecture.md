@@ -153,14 +153,14 @@ The evaluation harness, `python -m app.store load-sarif` and `python -m app.tria
 
 | Service | What runs in it | Ports | Networks | Volumes and secrets |
 |---|---|---|---|---|
-| `web` | the React app, built at image build time and served by nginx. nginx forwards `/api` to `backend` and adds the API token. It answers only requests whose `Host` is `localhost` or `127.0.0.1`. | 8080, bound to 127.0.0.1 | `frontend` | the API token from `.env` |
+| `web` | the React app, built at image build time and served by nginx. nginx forwards `/api` to `backend` and adds the API token. It answers only requests whose `Host` is in `SIEVE_WEB_HOSTS`, which is `localhost` and `127.0.0.1` unless Compose sets it. | 8080, bound to 127.0.0.1 | `frontend` | the API token from `.env` |
 | `backend` | the FastAPI back end: the REST API, the scope check, the list of plug-ins, the review workflow, report edits and approvals, and the Markdown export. It reads and writes the database, puts long tasks in the job queue, and reads checkouts to show cited code on the review screen. | 8000, bound to 127.0.0.1 | `frontend`, `backend` | `./exports` on the host, the `./scope` folder, the `./plugins` folder and `sieve-data` read-only, and from `.env` only `DATABASE_URL` and the API token |
 | `worker` | the same image as `backend`, started with a different command. It takes jobs from the queue and runs scans, triage runs, report drafts, PoC guides and PoC checks, and builds and removes the images of uploaded plug-ins. | none | `backend`, `egress` | `sieve-data`, the Docker socket, the `./scope` and `./plugins` folders read-only, and the whole `.env`, with the LLM API keys |
 | `maven-proxy` | Squid, a forward proxy that allows only tunnels to `repo.maven.apache.org`, Maven Central's host name, for the Java build step (docs/interfaces.md). Built from `maven-proxy/`. | none | `sieve-build`, `egress` | none |
 | `db` | PostgreSQL 17 (`postgres:17`). | none | `backend` | `db-data` |
 | `mock-platform` (stretch) | the mock platform server (T5.4, #133, docs/platform.md), from the back end's image with `python -m app.platform.mock_server`. It answers the report endpoints of the HackerOne Hacker API and keeps what it receives in memory. Started only with the `stretch` Compose profile, read-only and without capabilities. | none | `backend` | none |
 
-Ports are bound to 127.0.0.1, so Sieve can't be reached from other machines on the network.
+Ports are bound to 127.0.0.1, so Sieve can't be reached from other machines on the network. The shared Sieve of the team is reached through a login (On AWS, below).
 
 Secrets come from an `.env` file that Git ignores (requirement N4). For now the researcher makes it from `.env.example`, as the README says, with a random API token. The installation guide of T7.1 (#137) will cover it.
 
@@ -239,4 +239,45 @@ The trade-off: access to the Docker socket is the same as root access on the hos
 - Cloning can't run code from the repository either. Git doesn't run hooks from a cloned repository, the worker clones without submodules, and the worker image pins a Git release that fixes the known clone-time attacks through submodules (CVE-2024-32002, CVE-2025-48384): 2.50.1 or later, or a maintenance release with the same fixes. The image has Debian 13's Git 2.47.3, released together with 2.50.1, because Debian 13 has no newer Git package.
 - The worker starts only images named in plug-in manifests, with the flags fixed in the runner's code, and for a PoC check the images of `backend/app/poc/targets.toml` and the PoC image fixed in `app/poc/sandbox.py`. A PoC is data, a list of HTTP requests to paths on the target, never code that the worker runs. Requests from the API pass only IDs, never image names, paths or flags. A scan that chooses its analyzers stores their plug-in names, which the API checks against the manifests, and the worker runs only plug-ins whose names are on that list, from its own manifests and from those of uploads that passed the checks.
 - An uploaded plug-in is built by Docker, not in the worker, and its image can only be called `sieve-plugin-<name>`, so it can't take the place of another image. Its Dockerfile runs with internet access and can be harmful, which docs/interfaces.md explains under Adding and removing a plug-in. Adding one takes the API token, and `SIEVE_PLUGIN_UPLOADS=off` refuses it.
-- Sieve runs on the researcher's own machine, listens only on 127.0.0.1, and its API requires a token.
+- Sieve runs on the researcher's own machine, listens only on 127.0.0.1, and its API requires a token. The team's Sieve on AWS is reached only through CloudFront and a login (Deployment view, On AWS).
+
+### On AWS
+
+The team also shares one Sieve on AWS (docs/deployment.md). It is the same Compose project on one EC2 instance, with `deploy/docker-compose.aws.yml` added to `docker-compose.yml`. That file adds the service `login` and changes a few settings of the others. `deploy/aws.yaml` creates everything around the instance.
+
+```mermaid
+flowchart LR
+  person[Team member's browser]
+
+  subgraph aws [AWS, eu-central-1]
+    cloudfront[CloudFront]
+    cognito[Cognito user pool]
+    store[Parameter Store]
+    subgraph instance [EC2 instance]
+      start["start.py, run by systemd"]
+      subgraph compose [Docker Compose project]
+        login["login: OAuth2 Proxy"]
+        web["web: nginx, adds the API token"]
+        rest["backend, worker, db and maven-proxy, as above"]
+      end
+    end
+  end
+
+  person -->|HTTPS| cloudfront
+  person -->|password, HTTPS| cognito
+  cloudfront -->|HTTP inside the VPC, port 4180| login
+  login -->|checks the login, HTTPS| cognito
+  login -->|only with a login| web
+  web -->|REST with token| rest
+  start -->|reads settings and secrets, HTTPS| store
+  start -->|docker compose up| compose
+```
+
+Who can reach what:
+
+- The instance's security group lets in one port, that of `login`, and only from CloudFront. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
+- `login` sends everyone without a login to the Cognito page and answers their API requests with 401. nginx adds the API token to every request that reaches it, so `login` is what keeps other people out. Nobody can sign up, because only we can add people to the user pool. A login lasts 12 hours.
+- The ports of `web` and `backend` stay bound to 127.0.0.1, there of the instance. Requests that change data are accepted only from the CloudFront address and from a tunnel through Session Manager (`SIEVE_UI_ORIGINS`).
+- The analyzer and PoC containers are started as on a laptop, so they have no network there either. No container on a Docker network can get the AWS credentials of the instance, because AWS sends the token for them only one network hop far (`HttpPutResponseHopLimit: 1`). The worker could still take over the instance through the Docker socket, as it could a laptop.
+
+The LLM API keys, the database password, the API token and the key of the login's cookie are encrypted in Parameter Store. `deploy/start.py` reads them on every boot and passes them to Docker Compose in its environment, so they are in no image and in no file of the checkout. Docker keeps the environment of each container in its own files, which only root can read, on the instance's encrypted disk.

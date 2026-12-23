@@ -1,0 +1,65 @@
+# What is different when Sieve runs on AWS (docs/deployment.md). deploy/start.py adds this file to
+# docker-compose.yml. The login's port is the only one that isn't bound to 127.0.0.1.
+services:
+  # Asks for the Cognito login and passes on only the requests that have it, because web adds the
+  # API token for whoever reaches it.
+  login:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    ports:
+      - "4180:4180"
+    environment:
+      OAUTH2_PROXY_HTTP_ADDRESS: 0.0.0.0:4180
+      OAUTH2_PROXY_UPSTREAMS: http://web:8080/
+      # nginx gets the host name web, the one that it answers here.
+      OAUTH2_PROXY_PASS_HOST_HEADER: "false"
+      OAUTH2_PROXY_PROVIDER: oidc
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${LOGIN_ISSUER:?}
+      OAUTH2_PROXY_CLIENT_ID: ${LOGIN_CLIENT_ID:?}
+      OAUTH2_PROXY_CLIENT_SECRET: ${LOGIN_CLIENT_SECRET:?}
+      OAUTH2_PROXY_REDIRECT_URL: ${SIEVE_URL:?}/oauth2/callback
+      OAUTH2_PROXY_SCOPE: openid email
+      # Everyone in the user pool, to which only we add people.
+      OAUTH2_PROXY_EMAIL_DOMAINS: "*"
+      OAUTH2_PROXY_SKIP_PROVIDER_BUTTON: "true"
+      # A page left open gets an error that it can show once the login has ended, not a redirect.
+      OAUTH2_PROXY_API_ROUTES: ^/api/
+      OAUTH2_PROXY_COOKIE_SECRET: ${LOGIN_COOKIE_SECRET:?}
+      # Someone who is taken out of the user pool is out of Sieve at most this much later.
+      OAUTH2_PROXY_COOKIE_EXPIRE: 12h
+      OAUTH2_PROXY_COOKIE_SAMESITE: lax
+      OAUTH2_PROXY_SESSION_COOKIE_MINIMAL: "true"
+    networks:
+      - frontend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    depends_on:
+      - web
+
+  web:
+    environment:
+      SIEVE_WEB_HOSTS: web localhost
+    restart: unless-stopped
+
+  backend:
+    environment:
+      # The pages whose requests may change data: the address on CloudFront, and the tunnel of
+      # docs/deployment.md.
+      SIEVE_UI_ORIGINS: ${SIEVE_URL:?},http://localhost:8080
+    restart: unless-stopped
+
+  worker:
+    # There is no .env on the instance. The worker gets only the settings it uses.
+    env_file: !reset []
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      SIEVE_TRIAGE_MODELS: ${SIEVE_TRIAGE_MODELS:-}
+
+  db:
+    restart: unless-stopped
+
+  maven-proxy:
+    restart: unless-stopped

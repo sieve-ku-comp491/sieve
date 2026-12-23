@@ -50,7 +50,11 @@ More analyzers can be added from the web app while Sieve runs, from GitHub, GitL
 
 Never commit `.env`.
 
-Build the plug-in images once, as plugins/README.md describes. Then start the back end, the worker and PostgreSQL with one command:
+Build the images of the plug-ins, and get the ones of the PoC sandbox, once:
+
+    python3 scripts/build_images.py
+
+Then start the back end, the worker and PostgreSQL with one command:
 
     docker compose up --build
 
@@ -58,7 +62,7 @@ The back end is at http://localhost:8000. Before it starts, it creates or update
 
     curl -H "Authorization: Bearer <your SIEVE_API_TOKEN>" http://localhost:8000/health
 
-It should answer `{"status":"ok"}`. Without the token, or with a `Host` other than `localhost` or `127.0.0.1`, the API refuses the request (docs/architecture.md). The web app at http://localhost:8080 adds the token itself. The API specification is in docs/openapi.json. The database lives in a Docker volume named `db-data`, so it survives restarts. To stop everything, press Ctrl+C, or run `docker compose down` from another terminal. To delete the database too, run `docker compose down -v`.
+It should answer `{"status":"ok"}`. Without the token, or with a `Host` other than `localhost` or `127.0.0.1`, the API refuses the request (docs/architecture.md). The web app at http://localhost:8080 adds the token itself. The API specification is in docs/openapi.json. The database lives in a Docker volume named `db-data`, so it survives restarts. To stop everything, press Ctrl+C, or run `docker compose down` from another terminal. To delete the database too, run `docker compose down -v`. docs/deployment.md says how the team runs Sieve on AWS.
 
 Reports exported through the API are written to `./exports` in the repo root, which Git ignores.
 

@@ -16,7 +16,9 @@ function describe(status, detail) {
     return detail.map((item) => `${item.loc?.slice(1).join('.') || 'body'}: ${item.msg}`).join('; ')
   }
   if (typeof detail === 'string') return detail
-  if (status === 401) return 'The API refused the token. Check SIEVE_API_TOKEN in .env.'
+  if (status === 401) {
+    return 'The API refused the request. Reload the page to sign in again, or check SIEVE_API_TOKEN in .env.'
+  }
   if (status === 503) return 'The back end is not ready: check SIEVE_API_TOKEN and DATABASE_URL in .env.'
   return `The API answered ${status}.`
 }
