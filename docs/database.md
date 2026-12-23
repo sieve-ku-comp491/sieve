@@ -413,7 +413,7 @@ Several people can share one Sieve, such as the team's on AWS (docs/deployment.m
 - The `finding_states` and `poc_status` views have `security_invoker` set. Otherwise a view reads its tables with the rights of its owner, which no policy holds back.
 - The user in `DATABASE_URL` owns the tables, so the policies don't hold it back. The migrations, the worker's queue and the commands such as `python -m app.triage` use it. What they write without an account belongs to the account with the ID `00000000-0000-0000-0000-000000000000`.
 
-Without a login (`SIEVE_ACCOUNTS` isn't `on`), that one is the only account, and everything works as before there were accounts. A Sieve that gets a login later can give everything it has to one person: `python -m app.store adopt <ID at the login> --email <address>`.
+Without a login (`SIEVE_ACCOUNTS` isn't `on`), that one is the only account, and everything works as before there were accounts. A Sieve that gets a login later can give everything it has to one person: `python -m app.store adopt <ID at the login> --email <address>`. What the person has of the same already, such as a plug-in with the same name, stays as it is. docs/deployment.md, Upgrading to accounts, has the steps for the instance on AWS.
 
 `tests/test_accounts.py` checks that every table and view follows these rules, also one that a later migration adds, and asks every endpoint for what belongs to someone else.
 

@@ -11,6 +11,9 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import Settings
 from app.main import create_app
+from app.plugins.store import PluginStore
+from app.runner.manifest import PluginManifest
+from app.scan.repositories import RepositoryStore
 from app.store.__main__ import main as store_command
 from app.store.accounts import LOCAL, adopt, for_account, sign_in
 from tests.test_api_reviews import UI, decide
@@ -120,10 +123,9 @@ def client(settings: Settings, name: str | None) -> TestClient:
     )
 
 
-@pytest.fixture
-def shared(database, tmp_path) -> SimpleNamespace:
-    """Ada has a scan that was triaged, reviewed, reported and exported, from before there were
-    accounts. Ben has nothing."""
+def with_report(database, tmp_path) -> tuple[Sieve, str, str]:
+    """A Sieve without accounts and its scan, triaged, reviewed, reported and exported, with the
+    IDs of the finding and its report."""
     sieve = Sieve(database, tmp_path)
     triaged(sieve)
     finding = sieve.single("debug-enabled")
@@ -133,7 +135,13 @@ def shared(database, tmp_path) -> SimpleNamespace:
     report = sieve.report_of(finding)["report"]["id"]
     assert sieve.post(f"/reports/{report}/approve", {"approver": "Ada", "version": 1}).is_success
     assert sieve.post(f"/reports/{report}/export", {"exported_by": "Ada"}).is_success
+    return sieve, finding, report
 
+
+@pytest.fixture
+def shared(database, tmp_path) -> SimpleNamespace:
+    """Ada has the scan from before there were accounts. Ben has nothing."""
+    sieve, finding, report = with_report(database, tmp_path)
     ada, ben = f"ada-{uuid.uuid4().hex[:8]}", f"ben-{uuid.uuid4().hex[:8]}"
     moved = adopt(database, ada, f"{ada}@x.test")
     assert moved["scans"] >= 1 and moved["findings"] >= 9 and moved["report_exports"] >= 1
@@ -267,3 +275,40 @@ def test_the_adopt_command_moves_everything_to_one_person(database, monkeypatch,
     account = sign_in(database, name, "first@example.test")
     assert (scan,) in rows(for_account(database, account.id), "SELECT id FROM scans")
     assert rows(for_account(database, LOCAL), "SELECT id FROM scans") == []
+
+
+def test_what_the_person_has_already_stays_when_they_get_the_rest(database, tmp_path):
+    """They can sign in first, and turn off the same plug-in, add the same one and the same link,
+    and import the same program."""
+    sieve, _, report = with_report(database, tmp_path)
+    name = f"early-{uuid.uuid4().hex[:8]}"
+    own = for_account(database, sign_in(database, name, None).id)
+    manifest = PluginManifest.load(PLUGINS / "eslint" / "plugin.toml")
+    uploads, programs = [], []
+    for conninfo in (for_account(database, LOCAL), own):
+        plugins = PluginStore(conninfo)
+        uploads.append(str(plugins.queue(archive=b"zip", manifest=manifest)["id"]))
+        plugins.set_added(uploads[-1], "sha256:1")
+        plugins.turn("bandit", on=False)
+        RepositoryStore(conninfo).add(REPO)
+        scope = "INSERT INTO program_scopes (platform, handle) VALUES ('hackerone', 'example')"
+        programs.append(rows(conninfo, f"{scope} RETURNING id")[0][0])
+    PluginStore(for_account(database, LOCAL)).turn("eslint", on=False)
+    submission = (
+        "INSERT INTO submissions (report_id, scope_id, asset_remote_id, platform_url, remote_id,"
+        " submitted_by) VALUES (%s, %s, '1', 'http://127.0.0.1', '7', 'Ada') RETURNING id"
+    )
+    rows(database, submission, report, programs[0])
+
+    adopt(database, name, None)
+
+    assert (uuid.UUID(sieve.scan_id),) in rows(own, "SELECT id FROM scans")
+    plugins = PluginStore(own)
+    assert [upload.id for upload in plugins.added()] == [uploads[1]]
+    assert plugins.off() == {"bandit"}
+    # The image of the other one goes, as when someone removes a plug-in.
+    removal = "SELECT payload ->> 'upload_id' FROM jobs WHERE kind = 'plugin_remove'"
+    assert (uploads[0],) in rows(own, removal)
+    assert RepositoryStore(own).urls() == [REPO]
+    assert rows(own, "SELECT id FROM program_scopes") == [(programs[1],)]
+    assert rows(own, "SELECT scope_id FROM submissions") == [(programs[1],)]

@@ -123,6 +123,28 @@ This opens a shell without SSH or an open port. In it:
 
 A new `ImageId` or `LoginPrefix` replaces the instance or the login page when the stack is deployed again, and a new instance starts with an empty database. So keep the same values.
 
+## Upgrading to accounts
+
+An instance from before there were accounts (docs/database.md, Accounts) needs these steps once. Its scans stay, but nobody sees them until the last step, so agree first on who gets them.
+
+1. Update the stack. Without `--parameter-overrides` it keeps the values it has, and so the instance.
+
+        aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
+          --capabilities CAPABILITY_IAM
+
+2. Run `python3 deploy/keys.py` again. It makes the secret that opens people's API keys, and keeps the others.
+3. When no scan is running, change to the new commit on the instance, as above.
+4. Find the ID that the person has at the login, their `sub`:
+
+        aws cognito-idp admin-get-user --user-pool-id <UserPoolId> --username <email> \
+          --query "UserAttributes[?Name=='sub'].Value" --output text
+
+5. Give them everything from before, in a shell on the instance. It prints how many rows of each table that was. What they have of the same already, such as a plug-in with the same name, stays as it is.
+
+        sudo docker exec sieve-worker-1 python -m app.store adopt <sub> --email <email>
+
+The two LLM API keys that older versions kept in Parameter Store, `/sieve/DEEPSEEK_API_KEY` and `/sieve/OPENAI_API_KEY`, aren't read any more and can be deleted.
+
 ## Deleting it
 
 This deletes the instance with its database, the login and the address:
