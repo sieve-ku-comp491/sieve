@@ -32,7 +32,7 @@ export default function Account({ account }) {
       <PageHead
         crumbs={[{ href: '#/', text: 'Review queue' }]}
         title="Your account"
-        meta={`${data.email}. Only you see your scans, findings, reports, repositories and analyzers.`}
+        meta={`${data.email ? `${data.email}. ` : ''}Only you see your scans, findings, reports, repositories and analyzers.`}
         right={data.sign_out_url && <Button href={data.sign_out_url}>Sign out</Button>}
       />
       <div className="s-cols">
@@ -126,13 +126,21 @@ function Provider({ provider, reload }) {
         {!open && (
           <ToolButton
             aria-label={`${provider.key ? 'Replace' : 'Connect'} the ${provider.label} key`}
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              setProblem(null)
+              setOpen(true)
+            }}
           >
             {provider.key ? 'Replace' : 'Connect'}
           </ToolButton>
         )}
       </div>
-      {(open || problem) && (
+      {problem && !open && (
+        <div className="s-keyform">
+          <Problem error={problem} />
+        </div>
+      )}
+      {open && (
         <form className="s-start s-keyform" onSubmit={save}>
           <Field label={`${provider.label} API key`}>
             {/* The browser must not offer to save it as this site's password. */}
