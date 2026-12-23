@@ -62,7 +62,7 @@ Steps 1 and 2 can run at the same time. The instance builds the images of the pl
     aws ec2 stop-instances --instance-ids <InstanceId>
     aws ec2 start-instances --instance-ids <InstanceId>
 
-Sieve is up within a minute of a start, at the same address and with its data.
+Sieve is up within a minute of a start, at the same address and with its data. After the nightly stop, the instance stays off until someone starts it.
 
 ## Compared with a laptop
 
