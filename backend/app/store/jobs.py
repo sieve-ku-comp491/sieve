@@ -36,6 +36,7 @@ RETURNING id, kind, payload, account_id
 FINISH = """
 UPDATE jobs SET status = %(status)s, error = %(error)s, finished_at = now()
 WHERE id = %(id)s AND status = 'running'
+RETURNING kind, payload
 """
 
 # The plug-in is already gone from the lists, so nobody can ask for the removal again, and
@@ -57,8 +58,8 @@ WHERE id = %(id)s AND status IN ('queued', 'running')
 """
 
 # A triage run's cost is the sum of its calls, as when it ends (app.triage.run).
-INTERRUPTED_TRIAGE_RUN = """
-UPDATE triage_runs SET status = 'failed', error = 'interrupted', finished_at = now(),
+FAIL_TRIAGE_RUN = """
+UPDATE triage_runs SET status = 'failed', error = %(error)s, finished_at = now(),
     cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)
 WHERE id = %(id)s AND status = 'running'
 """
@@ -112,15 +113,22 @@ class PostgresJobQueue:
         return Job(id=str(row[0]), kind=row[1], payload=row[2], account_id=str(row[3]))
 
     def finish(self, job_id: str, error: str | None = None) -> None:
-        """Marks the job succeeded, or failed with error."""
+        """Marks the job succeeded, or failed with error. A triage run that a failed job leaves
+        running ends with it, whatever stopped the job. Otherwise its scan could never be triaged
+        again."""
         if error:
             # An error can quote a file, and PostgreSQL can't store a NUL character.
             error = error.replace("\x00", "")
         with psycopg.connect(self._conninfo) as conn:
-            conn.execute(
+            ended = conn.execute(
                 FINISH,
                 {"id": job_id, "status": "failed" if error else "succeeded", "error": error},
-            )
+            ).fetchone()
+            if error and ended is not None:
+                kind, payload = ended
+                if kind == "triage" and payload.get("triage_run_id"):
+                    run = {"id": payload["triage_run_id"], "error": error}
+                    conn.execute(FAIL_TRIAGE_RUN, run)
 
     def recover_interrupted(self) -> list[str]:
         """For a worker that is starting: every job still running was interrupted. Marks it
@@ -134,7 +142,8 @@ class PostgresJobQueue:
                 if kind == "scan" and payload.get("scan_id"):
                     scan_ids.append(payload["scan_id"])
                 elif kind == "triage" and payload.get("triage_run_id"):
-                    conn.execute(INTERRUPTED_TRIAGE_RUN, {"id": payload["triage_run_id"]})
+                    run = {"id": payload["triage_run_id"], "error": "interrupted"}
+                    conn.execute(FAIL_TRIAGE_RUN, run)
                 elif kind == "plugin_add" and payload.get("upload_id"):
                     conn.execute(INTERRUPTED_UPLOAD, {"id": payload["upload_id"]})
             for scan_id in scan_ids:

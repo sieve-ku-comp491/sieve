@@ -1,6 +1,7 @@
 """Triage on request, POST /scans/{id}/triage: for a scan that ended without verdicts."""
 
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from app.api.deps import Settings
 from app.main import create_app
 from app.store.load import load_sarif
+from app.triage.run import start_run
 from tests.test_api_reviews import UI
 from tests.test_triage_run import COMMIT, FIXTURE, MANIFEST
 
@@ -54,6 +56,14 @@ def test_a_run_is_queued_once_with_the_models_of_the_setting(api, database, tmp_
 
     again = ask(client, scan)
     assert again.status_code == 409 and "is being triaged already" in again.json()["detail"]
+
+
+def test_a_run_whose_process_died_doesnt_block_the_next_one(api, database, tmp_path):
+    """Such as a python -m app.triage that was killed: its run has no job and stays running."""
+    client, scan = api("deepseek-flash"), loaded_scan(database, tmp_path)
+    start_run(database, scan, Decimal("0.1"), ["gpt-6-luna"])
+    assert client.get(f"/scans/{scan}").json()["triage_run"]["status"] == "running"
+    assert ask(client, scan).status_code == 202
 
 
 def test_nothing_is_queued_while_triage_is_turned_off(api, database, tmp_path):

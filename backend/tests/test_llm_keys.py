@@ -241,6 +241,21 @@ def test_a_scan_of_someone_without_a_key_costs_nobody_anything(shared, run_worke
     assert shared.ada.get(f"/scans/{scan}").json()["triage_run"] is None
 
 
+def test_a_run_that_fails_before_it_starts_can_be_asked_for_again(shared, run_worker, monkeypatch):
+    connect(shared.ada, "openai")
+    scan = scan_of(shared, shared.ada_id)
+    assert ask(shared.ada, scan).status_code == 202
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-of-another-tool")
+
+    assert run_worker() == []
+    run = shared.ada.get(f"/scans/{scan}").json()["triage_run"]
+    assert run["status"] == "failed" and "unset OPENAI_ORG_ID" in run["error"]
+
+    monkeypatch.delenv("OPENAI_ORG_ID")
+    assert ask(shared.ada, scan).status_code == 202
+    assert len(run_worker()) == 1
+
+
 def test_a_worker_with_accounts_doesnt_start_without_its_secret(database, monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", database)
     monkeypatch.setenv("SIEVE_ACCOUNTS", "on")

@@ -83,23 +83,29 @@ RETURNING id::text
 # takes it before it records its run.
 LOCK_SCAN = "SELECT pg_try_advisory_lock(hashtextextended(%(scan_id)s, 491))"
 
+# Whether the worker has the run t in its queue or is running it.
+HAS_JOB = """EXISTS (
+        SELECT 1 FROM jobs j
+        WHERE j.payload ->> 'triage_run_id' = t.id::text AND j.status IN ('queued', 'running')
+    )"""
+
 # With the scan's lock held, a running run of the scan with no queued or running job is one
 # whose process died, such as a python -m app.triage that was killed, since triage_scan()
 # records a run only with the lock held. A run that start_run() recorded for a later
 # run_triage() without a job would be ended too, which is why the worker's runs are recorded
 # with their job by queue_triage().
-INTERRUPTED_RUNS = """
+INTERRUPTED_RUNS = f"""
 UPDATE triage_runs t
 SET status = 'failed', error = 'interrupted', finished_at = now(),
     cost_usd = (SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = t.id)
 WHERE t.scan_id = %(scan_id)s AND t.status = 'running' AND t.id <> %(run_id)s
-    AND NOT EXISTS (
-        SELECT 1 FROM jobs j
-        WHERE j.payload ->> 'triage_run_id' = t.id::text AND j.status IN ('queued', 'running')
-    )
+    AND NOT {HAS_JOB}
 """
 
-RUNNING = "SELECT 1 FROM triage_runs WHERE scan_id = %(scan_id)s AND status = 'running' LIMIT 1"
+RUNNING = f"""
+SELECT 1 FROM triage_runs t
+WHERE t.scan_id = %(scan_id)s AND t.status = 'running' AND {HAS_JOB} LIMIT 1
+"""
 
 RUN_COST = "(SELECT coalesce(sum(cost_usd), 0) FROM llm_calls WHERE triage_run_id = %(id)s)"
 
@@ -275,8 +281,9 @@ def queue_triage(
 
 def ask_triage(conninfo: str, scan_id: str, models: Sequence[str]) -> tuple[str, str]:
     """Queues a triage run of the scan with scan_budget(), and returns the run's and the job's
-    IDs. A second request while a run waits or runs raises ScanBusy, and a scan without a finding
-    to triage NothingToTriage. The other errors are those of insert_run()."""
+    IDs. A second request while the worker has a run of the scan raises ScanBusy, and a scan
+    without a finding to triage NothingToTriage. A run whose process died doesn't count, and the
+    new one ends it. The other errors are those of insert_run()."""
     with psycopg.connect(conninfo) as conn:
         # Held until the transaction ends, so two requests at once queue one run.
         conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"ask_triage:{scan_id}",))
