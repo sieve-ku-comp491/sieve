@@ -8,7 +8,7 @@ import pytest
 
 from app.llm.catalog import load_catalog
 from app.llm.openai_provider import OPENAI_SDK_VARIABLES, OpenAIProvider
-from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError
+from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError, RequestBlocked
 from app.llm.types import Attempt, LLMRequest, Message, StopReason, Usage
 
 REQUEST = LLMRequest(
@@ -137,6 +137,16 @@ def test_api_errors_say_whether_a_retry_can_help(status, retryable):
         provider_answering(status, error, []).complete(REQUEST)
 
     assert raised.value.retryable is retryable
+
+
+def test_a_blocked_request_is_told_apart_from_a_wrong_one():
+    """With the message that a harmless request got on 23 Dec 2026."""
+    error = {"message": "Request blocked.", "type": "some_error", "code": None, "param": None}
+
+    with pytest.raises(RequestBlocked, match="400 - Request blocked") as raised:
+        provider_answering(400, {"error": error}, []).complete(REQUEST)
+
+    assert raised.value.retryable
 
 
 def test_the_key_comes_only_from_the_environment(monkeypatch):

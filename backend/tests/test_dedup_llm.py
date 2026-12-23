@@ -30,7 +30,7 @@ from app.llm.call_log import InMemoryCallLog
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.client import LLMClient
 from app.llm.fake import FakeProvider
-from app.llm.provider import ProviderError
+from app.llm.provider import ProviderError, RequestBlocked
 from app.llm.types import StopReason
 
 PRICE = Price(
@@ -184,6 +184,32 @@ def test_a_provider_error_reaches_the_caller(unclear):
 
     with pytest.raises(ProviderError, match="the API is down"):
         step.group(unclear, [])
+
+
+def test_a_question_that_stays_blocked_keeps_its_pair_apart(monkeypatch):
+    """The pairs after it are still asked. As an error, it would fail every run of the scan."""
+    monkeypatch.setattr("app.llm.client.BLOCKED_WAITS", (0, 0))
+
+    class Blocking(FakeProvider):
+        def complete(self, request):
+            if "a1-rule" in request.messages[-1].content:
+                raise RequestBlocked("OpenAI API error 400: Request blocked.")
+            return super().complete(request)
+
+    sql = "SQL query built from the request"
+    findings = [
+        made("a1", "a.py", "semgrep", sql),
+        made("a2", "a.py", "bandit", sql),
+        made("b1", "b.py", "semgrep", sql),
+        made("b2", "b.py", "bandit", sql),
+    ]
+    client, log = make_client(Blocking(replies=[answer("yes")]))
+
+    (group,) = LLMStep(client, "first", **EVERY).group(findings, [])
+
+    assert sorted(m.finding_id for m in group.members) == ["b1", "b2"]
+    # The call log says why the other two are apart.
+    assert [bool(record.error) for record in log.records] == [True, True, True, False]
 
 
 def test_at_most_max_questions_are_asked(unclear):

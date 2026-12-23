@@ -9,7 +9,7 @@ import json
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 
-from app.llm import LLMClient, StopReason, load_template
+from app.llm import LLMClient, load_template
 from app.poc.guide import TEMPLATE, parse_guide, prompt_values
 from app.poc.models import NoGuide, PocCheck, PocDraftError, PocGuide, PocInvalid, problems
 from app.poc.sandbox import Sandbox
@@ -168,8 +168,8 @@ class PocService:
                 model=self.model,
                 max_tokens=self.max_tokens,
             )
-            if response.stop_reason != StopReason.COMPLETE:
-                raise PocDraftError(f"the model's answer ended with {response.stop_reason.value}")
+            if response.problem:
+                raise PocDraftError(response.problem)
             if response.call_id is None:
                 # Every AI decision must link to its logged call (requirement N3).
                 raise PocDraftError("the model's call was not logged, so its guide can't be kept")

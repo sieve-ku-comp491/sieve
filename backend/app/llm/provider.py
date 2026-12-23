@@ -4,7 +4,7 @@ import os
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
-from app.llm.types import LLMRequest, LLMResponse, Message
+from app.llm.types import BLOCKED_PHRASE, LLMRequest, LLMResponse, Message
 
 
 class ProviderError(Exception):
@@ -13,6 +13,14 @@ class ProviderError(Exception):
     def __init__(self, message: str, *, retryable: bool):
         super().__init__(message)
         self.retryable = retryable
+
+
+class RequestBlocked(ProviderError):
+    """The API's filter stopped this one request, which says little about it: OpenAI blocked a
+    harmless one and answered the same one 50 seconds later (docs/llm-provider.md)."""
+
+    def __init__(self, message: str):
+        super().__init__(message, retryable=True)
 
 
 class MissingAPIKey(ProviderError):
@@ -72,6 +80,8 @@ def status_error(label: str, status: int, message: str) -> ProviderError:
         return ProviderError(f"the {label} account is out of credit: {message}", retryable=False)
     if status == 429:
         return ProviderError(f"rate limited by the {label} API: {message}", retryable=True)
+    if BLOCKED_PHRASE in message.lower():
+        return RequestBlocked(f"{label} API error {status}: {message}")
     return ProviderError(f"{label} API error {status}: {message}", retryable=status >= 500)
 
 
