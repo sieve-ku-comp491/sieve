@@ -99,6 +99,16 @@ Resources:
             Resource:
               - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve"
               - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve/*"
+          # The managed policy above would let it read every parameter of the account.
+          - Effect: Deny
+            Action:
+              - "ssm:GetParameter"
+              - "ssm:GetParameters"
+              - "ssm:GetParameterHistory"
+              - "ssm:GetParametersByPath"
+            NotResource:
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve"
+              - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/sieve/*"
           - Effect: Allow
             Action: "cognito-idp:DescribeUserPoolClient"
             Resource: !GetAtt Users.Arn
