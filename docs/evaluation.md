@@ -983,7 +983,7 @@ A draft is written with the model of the scan's latest triage run (`LATEST_RUN` 
 
 deepseek-flash is a name that DeepSeek moves to its newest snapshot, and `llm_calls.model_version` records only the name. It has meant DeepSeek-V4.1-Flash-1214 since 14 Dec 2026 (api-docs.deepseek.com/updates), so the triage and the drafts of this experiment, run on 16 Dec and after, use that snapshot. Runs before 14 Dec used DeepSeek-V4.1-Flash-1017.
 
-The hand-written report is by Furkan, who doesn't rate. The plan first named Daniyal. It is written before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
+The hand-written report is by Daniyal, who doesn't rate. The plan is to write it before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. We have no record that shows whether each report was written that way. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
 
 ### Rating
 
@@ -1424,20 +1424,7 @@ The gpt-6-luna drafts were made on 23 Dec in a copy of the database, as The thre
 
 The findings, and the deepseek-flash texts, were approved through the API by a script, and nobody read the texts before approving them, so these runs check that the steps work and say nothing about the quality of the drafts.
 
-Still open for F6, test 3: the hand-written reports of the three new findings, and the ratings. The manual baseline has the analyzer times and the writing times of the first six hand-written reports, below. The writing times of the three new ones are missing.
-
-### Writing times of the manual baseline
-
-The start and finish times are the ones noted in the hand-written reports, as posted on #101 on 24 Dec, in Turkish time. The six reports took 3 h 48 min in total, 38 min on average.
-
-| Application | Finding | Written | Time |
-|---|---|---|---|
-| PyGoat | `challenge/labs/bopla_lab/app.py:48` | 18 Dec, 09:12 to 09:31 | 19 min |
-| PyGoat | `dockerized_labs/sec_misconfig/app.py:135` | 18 Dec, 09:40 to 10:11 | 31 min |
-| PyGoat | `dockerized_labs/insec_des_lab/main.py:40` | 18 Dec, 10:25 to 11:08 | 43 min |
-| WebGoat | `HijackSessionAuthenticationProvider.java:25` | 18 Dec, 14:25 to 15:12 | 47 min |
-| WebGoat | `JWTRefreshEndpoint.java:46` | 19 Dec, 09:30 to 10:11 | 41 min |
-| Juice Shop | `routes/search.ts:23` | 19 Dec, 10:20 to 11:07 | 47 min |
+Still open for F6, test 3: the ratings. All nine hand-written reports are in. Their writing time wasn't measured, so the manual baseline has only the analyzer times below, and the time to write reports by hand can't be compared with Sieve's.
 
 ### Analyzer times of the manual baseline
 
