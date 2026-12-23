@@ -9,6 +9,7 @@ is there already is kept, because the database was created with its password and
 sealed for their secret. It prints names, never values."""
 
 import json
+import os
 import secrets
 import subprocess
 import sys
@@ -31,6 +32,8 @@ def aws(*args: str, stdin: str = "") -> str:
 
 
 def main() -> None:
+    if os.name == "nt":
+        sys.exit("Windows has no /dev/stdin: run this in WSL or AWS CloudShell (docs/deployment.md)")
     by_path = ("ssm", "get-parameters-by-path", "--path", "/sieve", "--output", "json")
     saved = json.loads(aws(*by_path, "--query", "Parameters[].Name"))
     for name, size in MADE_HERE.items():

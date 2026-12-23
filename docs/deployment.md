@@ -45,7 +45,7 @@ You need the AWS CLI with a profile that may create all of this, and the Session
           ImageId="$(aws ssm get-parameter --query Parameter.Value --output text --name \
             /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id)"
 
-2. Make the secrets. `deploy/keys.py` saves the two passwords of the database, the API token, the secret that opens people's API keys and the key of the login's cookie in Parameter Store. It prints no values, and keeps the ones that are there.
+2. Make the secrets. `deploy/keys.py` saves the two passwords of the database, the API token, the secret that opens people's API keys and the key of the login's cookie in Parameter Store. It prints no values, and keeps the ones that are there. It doesn't work on Windows itself, which has no `/dev/stdin`: run it in WSL there, or in AWS CloudShell.
 
         python3 deploy/keys.py
 
