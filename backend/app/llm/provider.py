@@ -15,6 +15,14 @@ class ProviderError(Exception):
         self.retryable = retryable
 
 
+class RequestBlocked(ProviderError):
+    """The API's filter stopped this one request, which says little about it: OpenAI blocked a
+    harmless one and answered the same one 50 seconds later (docs/llm-provider.md)."""
+
+    def __init__(self, message: str):
+        super().__init__(message, retryable=True)
+
+
 class MissingAPIKey(ProviderError):
     def __init__(self, variable: str):
         super().__init__(
@@ -66,12 +74,18 @@ OUT_OF_CREDIT_PHRASES = (
 )
 
 
+# What OpenAI answers, with HTTP 400, to a request that its filter stopped.
+BLOCKED_PHRASE = "request blocked"
+
+
 def status_error(label: str, status: int, message: str) -> ProviderError:
     """The ProviderError for an HTTP error from the API that `label` names."""
     if any(phrase in message.lower() for phrase in OUT_OF_CREDIT_PHRASES):
         return ProviderError(f"the {label} account is out of credit: {message}", retryable=False)
     if status == 429:
         return ProviderError(f"rate limited by the {label} API: {message}", retryable=True)
+    if BLOCKED_PHRASE in message.lower():
+        return RequestBlocked(f"{label} API error {status}: {message}")
     return ProviderError(f"{label} API error {status}: {message}", retryable=status >= 500)
 
 

@@ -3,6 +3,7 @@
 import importlib
 import logging
 import os
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
@@ -12,12 +13,18 @@ from decimal import Decimal
 from app.llm.budget import Budget
 from app.llm.cache import ResponseCache, cache_key
 from app.llm.call_log import CallLog, CallRecord
-from app.llm.catalog import Catalog
-from app.llm.provider import LLMProvider, ProviderError
+from app.llm.catalog import Catalog, ModelInfo
+from app.llm.provider import BLOCKED_PHRASE, LLMProvider, ProviderError, RequestBlocked
 from app.llm.templates import PromptTemplate, is_data_block
 from app.llm.types import CodeBlock, LLMRequest, LLMResponse, Message, StopReason
 
 DEFAULT_MAX_TOKENS = 16000
+# How many seconds to wait before a request that the API blocked is sent again. One that is
+# blocked every time counts as refused, so that a run goes on without that answer.
+BLOCKED_WAITS = (5, 20)
+# After this many of those in a row, with no answer in between, the API blocks everything, and a
+# run should fail and say so instead of ending without answers.
+MAX_BLOCKED = 10
 
 log = logging.getLogger(__name__)
 
@@ -47,6 +54,9 @@ class LLMClient:
         self.cache = cache
         self.job_id = job_id
         self.triage_run_id = triage_run_id
+        # How many requests in a row stayed blocked. Several threads can ask at once.
+        self._blocked = 0
+        self._counting = threading.Lock()
 
     def build_request(
         self,
@@ -105,7 +115,9 @@ class LLMClient:
         asks of a request that is asked more than once, so that each gets an answer of its own
         and not the cached answer of another, and sample 0 is the request asked once. Raises
         BudgetExceeded, before anything is sent, when the worst-case cost doesn't fit in the
-        budget, and ProviderError when the call fails.
+        budget, and ProviderError when the call fails. A request that the API blocks is sent
+        again after BLOCKED_WAITS, and one that stays blocked gets an answer without text that
+        ended in REFUSAL.
         """
         model = self._model_or_default(model)
         request = self.build_request(
@@ -126,6 +138,35 @@ class LLMClient:
             hit = replace(cached, cost_usd=Decimal(0), duration_ms=0, cached=True, call_id=None)
             return self._log(provider, request, key, template, hit)
 
+        for wait in BLOCKED_WAITS:
+            try:
+                return self._send(provider, info, request, key, template)
+            except RequestBlocked:
+                time.sleep(wait)
+        try:
+            return self._send(provider, info, request, key, template)
+        except RequestBlocked:
+            with self._counting:
+                self._blocked += 1
+                if self._blocked >= MAX_BLOCKED:
+                    raise
+        return LLMResponse(
+            text="",
+            model_version=request.model,
+            stop_reason=StopReason.REFUSAL,
+            raw_stop_reason=BLOCKED_PHRASE,
+            attempts=(),
+        )
+
+    def _send(
+        self,
+        provider: LLMProvider,
+        info: ModelInfo,
+        request: LLMRequest,
+        key: str,
+        template: PromptTemplate,
+    ) -> LLMResponse:
+        """Sends the request once, within the budget, and logs and caches what came back."""
         reservation = self.budget.reserve(self.catalog.worst_case_cost(info, request))
         started_at = _utc_now()
         started = time.monotonic()
@@ -135,6 +176,8 @@ class LLMClient:
             reservation.release()
             self._log_failure(provider, request, key, template, error, _elapsed_ms(started))
             raise
+        with self._counting:
+            self._blocked = 0
         cost = self.catalog.cost(provider.name, response.attempts, (started_at, _utc_now()))
         reservation.charge(cost)
 

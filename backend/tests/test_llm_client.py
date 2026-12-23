@@ -8,9 +8,9 @@ from app.llm.budget import Budget, BudgetExceeded
 from app.llm.cache import InMemoryResponseCache
 from app.llm.call_log import InMemoryCallLog
 from app.llm.catalog import Catalog, ModelInfo, OffPeak, Price, load_catalog
-from app.llm.client import LLMClient, load_provider_class, providers_from_env
+from app.llm.client import MAX_BLOCKED, LLMClient, load_provider_class, providers_from_env
 from app.llm.fake import FakeProvider
-from app.llm.provider import ProviderError
+from app.llm.provider import ProviderError, RequestBlocked
 from app.llm.templates import PromptTemplate, data_block
 from app.llm.types import Attempt, CodeBlock, Message, StopReason, Usage
 
@@ -207,6 +207,68 @@ def test_a_failed_call_is_logged_and_costs_nothing():
     [record] = log.records
     assert record.error == "ProviderError: Anthropic API error 529: overloaded"
     assert record.response_text is None
+
+
+class Blocking(FakeProvider):
+    """Blocks as many requests as it is told to and answers the ones after that."""
+
+    def __init__(self, times: int):
+        super().__init__()
+        self.left = times
+
+    def complete(self, request):
+        if self.left == 0:
+            return super().complete(request)
+        self.left -= 1
+        self.requests.append(request)
+        raise RequestBlocked("OpenAI API error 400: Request blocked.")
+
+
+@pytest.fixture
+def waits(monkeypatch) -> list[int]:
+    """The seconds that the client would have waited."""
+    seconds = []
+    monkeypatch.setattr("app.llm.client.time.sleep", seconds.append)
+    return seconds
+
+
+def test_a_blocked_request_is_sent_again(waits):
+    client, provider, log = make_client(Blocking(times=2))
+
+    response = ask(client)
+
+    assert (response.text, response.stop_reason) == ("ok", StopReason.COMPLETE)
+    assert waits == [5, 20]
+    first, second, third = provider.requests
+    assert first == second == third
+    blocked = "RequestBlocked: OpenAI API error 400: Request blocked."
+    assert [record.error for record in log.records] == [blocked, blocked, None]
+    assert client.budget.spent_usd == response.cost_usd > 0
+
+
+def test_a_request_that_stays_blocked_counts_as_refused_and_is_not_cached(waits):
+    client, provider, log = make_client(Blocking(times=3))
+
+    refused = ask(client)
+
+    assert (refused.text, refused.stop_reason) == ("", StopReason.REFUSAL)
+    assert refused.cost_usd == client.budget.spent_usd == 0
+    assert len(log.records) == 3 and all(record.error for record in log.records)
+    assert ask(client).text == "ok"
+
+
+def test_an_api_that_blocks_everything_is_an_error(waits):
+    client, provider, _ = make_client(Blocking(times=3 * (MAX_BLOCKED - 1)))
+    for number in range(MAX_BLOCKED - 1):
+        assert ask(client, rule=f"rule {number}").stop_reason is StopReason.REFUSAL
+    # An answer in between starts the count again.
+    assert ask(client).text == "ok"
+
+    provider.left = 3 * MAX_BLOCKED
+    for number in range(MAX_BLOCKED - 1):
+        assert ask(client, rule=f"other {number}").stop_reason is StopReason.REFUSAL
+    with pytest.raises(RequestBlocked, match="Request blocked"):
+        ask(client, rule="one too many")
 
 
 class BrokenCallLog:

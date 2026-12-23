@@ -31,7 +31,7 @@ from app.dedup.llm import LLMStep
 from app.eval.metrics import read_findings
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.fake import FakeProvider
-from app.llm.provider import ProviderError
+from app.llm.provider import ProviderError, RequestBlocked
 from app.llm.types import StopReason, Usage
 from app.store import load_sarif
 from app.store.jobs import PostgresJobQueue
@@ -510,6 +510,34 @@ def test_the_verdicts_csv_is_what_the_false_positive_metric_reads(database, tmp_
             conn.execute("SELECT id::text, fingerprint FROM findings WHERE scan_id = %s", (scan,))
         )
     assert {r["finding_id"]: r["fingerprint"] for r in rows} == fingerprints
+
+
+class Blocking(Judge):
+    """Blocks every request about the first finding that it is asked to check."""
+
+    blocked: dict | None = None
+
+    def complete(self, request):
+        values = data(request)
+        if "findings" in values and "verdict" not in values:
+            self.blocked = self.blocked or values
+            if values == self.blocked:
+                raise RequestBlocked("OpenAI API error 400: Request blocked.")
+        return super().complete(request)
+
+
+def test_a_finding_whose_request_stays_blocked_waits_for_the_next_run(
+    database, tmp_path, scan, models, monkeypatch
+):
+    monkeypatch.setattr("app.llm.client.BLOCKED_WAITS", (0, 0))
+
+    first = run(database, tmp_path, scan, models[:1], provider=Blocking())
+    second = run(database, tmp_path, scan, models[:1])
+
+    assert (first.run.status, first.run.error) == ("finished", None)
+    assert len(saved(database, first.run.id)) == len(first.items) - 1 >= 3
+    assert second.run.status == "finished"
+    assert len(saved(database, second.run.id)) == 1
 
 
 class Down(Judge):
