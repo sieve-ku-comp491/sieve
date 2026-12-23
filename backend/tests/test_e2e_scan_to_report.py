@@ -21,6 +21,7 @@ from app.llm.fake import FakeProvider
 from app.main import create_app
 from app.reports.jobs import run_draft_job
 from app.store import load_sarif
+from app.store.accounts import for_account
 from app.store.jobs import INSERT_JOB, PostgresJobQueue
 from app.triage.run import load_run, run_triage
 from app.worker import Worker, queue_scan_triage
@@ -42,10 +43,11 @@ class ScanEnded:
 
 class Sieve:
     """One scan of the fixture under a repository URL of its own, the worker that runs its
-    jobs with scripted models, and the API a reviewer's browser talks to."""
+    jobs with scripted models, and the API a reviewer's browser talks to. login is what the
+    worker and the API connect with, if it isn't the owner of the tables."""
 
-    def __init__(self, database, tmp_path):
-        self.database = database
+    def __init__(self, database, tmp_path, login=None):
+        self.login = login or database
         self.data = tmp_path / "data"
         self.exports = tmp_path / "exports"
         tag = uuid.uuid4().hex[:8]
@@ -62,7 +64,7 @@ class Sieve:
             COMMIT,
         ).scan_id
         settings = Settings(
-            token=TOKEN, database_url=database, data_dir=self.data, exports_dir=self.exports
+            token=TOKEN, database_url=self.login, data_dir=self.data, exports_dir=self.exports
         )
         self.client = TestClient(
             create_app(settings),
@@ -76,10 +78,13 @@ class Sieve:
             conn.execute(INSERT_JOB, ("scan", Jsonb({"scan_id": self.scan_id})))
 
     def worker(self) -> Worker:
+        def database(job):
+            return for_account(self.login, job.account_id)
+
         def triage(job):
-            run = load_run(self.database, str(job.payload["triage_run_id"]))
+            run = load_run(database(job), str(job.payload["triage_run_id"]))
             result = run_triage(
-                self.database,
+                database(job),
                 run,
                 data_dir=self.data,
                 providers={"fake": Judge()},
@@ -90,7 +95,7 @@ class Sieve:
 
         def draft(job):
             return run_draft_job(
-                self.database,
+                database(job),
                 job.id,
                 job.payload,
                 data_dir=self.data,
@@ -100,10 +105,10 @@ class Sieve:
             )
 
         def after_scan(job):
-            queue_scan_triage(self.database, job.payload["scan_id"], self.models)
+            queue_scan_triage(database(job), job.payload["scan_id"], self.models)
 
         return Worker(
-            PostgresJobQueue(self.database),
+            PostgresJobQueue(self.login),
             lambda job: ScanEnded(),
             None,
             triage,
@@ -145,9 +150,9 @@ class Sieve:
         return sorted(p.name for p in self.exports.iterdir()) if self.exports.exists() else []
 
 
-@pytest.fixture
-def sieve(database, tmp_path) -> Sieve:
-    return Sieve(database, tmp_path)
+@pytest.fixture(params=["database", "app_database"])
+def sieve(request, database, tmp_path) -> Sieve:
+    return Sieve(database, tmp_path, request.getfixturevalue(request.param))
 
 
 def triaged(sieve: Sieve) -> None:

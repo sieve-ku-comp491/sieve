@@ -45,7 +45,7 @@ You need the AWS CLI with a profile that may create all of this, and the Session
           ImageId="$(aws ssm get-parameter --query Parameter.Value --output text --name \
             /aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id)"
 
-2. Make the secrets. `deploy/keys.py` saves the database password, the API token, the secret that opens people's API keys and the key of the login's cookie in Parameter Store. It prints no values, and keeps the ones that are there.
+2. Make the secrets. `deploy/keys.py` saves the two passwords of the database, the API token, the secret that opens people's API keys and the key of the login's cookie in Parameter Store. It prints no values, and keeps the ones that are there. It doesn't work on Windows itself, which has no `/dev/stdin`: run it in WSL there, or in AWS CloudShell.
 
         python3 deploy/keys.py
 
@@ -53,12 +53,21 @@ You need the AWS CLI with a profile that may create all of this, and the Session
 
         aws cloudformation describe-stacks --stack-name sieve --query 'Stacks[0].Outputs' --output table
 
-4. Add each person. Cognito emails them the address and a first password, which works for 7 days.
+4. Let CloudFront in. AWS made a security group for our distribution along with the stack, and nobody else's distribution can be in it. Until the stack has its ID, nobody reaches the login.
+
+        VPC="$(aws cloudformation describe-stack-resource --stack-name sieve \
+          --logical-resource-id Vpc --query StackResourceDetail.PhysicalResourceId --output text)"
+        GROUP="$(aws ec2 describe-security-groups --query 'SecurityGroups[0].GroupId' --output text \
+          --filters Name=vpc-id,Values="$VPC" Name=group-name,Values=CloudFront-VPCOrigins-Service-SG)"
+        aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
+          --capabilities CAPABILITY_IAM --parameter-overrides CloudFrontGroup="$GROUP"
+
+5. Add each person. Cognito emails them the address and a first password, which works for 7 days.
 
         aws cognito-idp admin-create-user --user-pool-id <UserPoolId> --username <email> \
           --user-attributes Name=email,Value=<email> Name=email_verified,Value=true
 
-Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. Then the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
+Steps 1 and 2 can run at the same time. The instance builds the images of the plug-ins while the stack is still being created, and starts Sieve within two minutes once both steps are done. After step 4, the address asks for the login and shows the review queue. Each person connects an API key on their account page, or scans without AI verdicts.
 
 ## Stopping and starting
 
@@ -123,17 +132,16 @@ This opens a shell without SSH or an open port. In it:
 
 A new `ImageId` or `LoginPrefix` replaces the instance or the login page when the stack is deployed again, and a new instance starts with an empty database. So keep the same values.
 
-## Upgrading to accounts
+## Upgrading an older instance
 
-An instance from before there were accounts (docs/database.md, Accounts) needs these steps once. Its scans stay, but nobody sees them until the last step, so agree first on who gets them.
+When the template, the secrets or the accounts have changed since the commit that the instance runs:
 
-1. Update the stack. Without `--parameter-overrides` it keeps the values it has, and so the instance.
-
-        aws cloudformation deploy --stack-name sieve --template-file deploy/aws.yaml \
-          --capabilities CAPABILITY_IAM
-
-2. Run `python3 deploy/keys.py` again. It makes the secret that opens people's API keys, and keeps the others.
+1. Update the stack with the commands of step 4 of Setting it up. They keep the other values, and so the instance. Without `CloudFrontGroup`, a stack from before that step would shut everyone out.
+2. Run `python3 deploy/keys.py` again. It makes the secrets that are new, and keeps the others.
 3. When no scan is running, change to the new commit on the instance, as above.
+
+An instance from before there were accounts (docs/database.md, Accounts) needs two more steps. Its scans stay, but nobody sees them until the last one, so agree first on who gets them.
+
 4. Find the ID that the person has at the login, their `sub`:
 
         aws cognito-idp admin-get-user --user-pool-id <UserPoolId> --username <email> \
@@ -141,7 +149,8 @@ An instance from before there were accounts (docs/database.md, Accounts) needs t
 
 5. Give them everything from before, in a shell on the instance. It prints how many rows of each table that was. What they have of the same already, such as a plug-in with the same name, stays as it is.
 
-        sudo docker exec sieve-worker-1 python -m app.store adopt <sub> --email <email>
+        sudo AWS_DEFAULT_REGION=eu-central-1 python3 /opt/sieve/deploy/start.py \
+          run --rm migrate python -m app.store adopt <sub> --email <email>
 
 The two LLM API keys that older versions kept in Parameter Store, `/sieve/DEEPSEEK_API_KEY` and `/sieve/OPENAI_API_KEY`, aren't read any more and can be deleted.
 
@@ -150,5 +159,5 @@ The two LLM API keys that older versions kept in Parameter Store, `/sieve/DEEPSE
 This deletes the instance with its database, the login and the address:
 
     aws cloudformation delete-stack --stack-name sieve
-    aws ssm delete-parameters --names /sieve/POSTGRES_PASSWORD /sieve/SIEVE_API_TOKEN \
-      /sieve/SIEVE_KEYS_SECRET /sieve/LOGIN_COOKIE_SECRET
+    aws ssm delete-parameters --names /sieve/POSTGRES_PASSWORD /sieve/SIEVE_APP_PASSWORD \
+      /sieve/SIEVE_API_TOKEN /sieve/SIEVE_KEYS_SECRET /sieve/LOGIN_COOKIE_SECRET

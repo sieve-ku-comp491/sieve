@@ -243,7 +243,7 @@ The trade-off: access to the Docker socket is the same as root access on the hos
 
 ### On AWS
 
-The team also shares one Sieve on AWS (docs/deployment.md). It is the same Compose project on one EC2 instance, with `deploy/docker-compose.aws.yml` added to `docker-compose.yml`. That file adds the service `login` and changes a few settings of the others. `deploy/aws.yaml` creates everything around the instance.
+The team also shares one Sieve on AWS (docs/deployment.md). It is the same Compose project on one EC2 instance, with `deploy/docker-compose.aws.yml` added to `docker-compose.yml`. That file adds the services `login` and `migrate` and changes a few settings of the others. `deploy/aws.yaml` creates everything around the instance.
 
 ```mermaid
 flowchart LR
@@ -275,10 +275,11 @@ flowchart LR
 
 Who can reach what:
 
-- The instance's security group lets in one port, that of `login`, and only from CloudFront. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
+- The instance's security group lets in one port, that of `login`, and only from the group that AWS keeps for our own CloudFront distribution. There is no SSH: a shell on the instance goes through AWS Session Manager, which needs our AWS account and no open port.
 - `login` sends everyone without a login to the Cognito page and answers their API requests with 401. nginx adds the API token to every request that reaches it, so `login` is what keeps other people out. Nobody can sign up, because only we can add people to the user pool. A login lasts 12 hours.
 - `login` names the person in two headers of each request, `X-Forwarded-User` and `X-Forwarded-Email`, in place of whatever the browser sent. The API works for the account of that person, answers 401 when a request names nobody, and reaches the database only with a connection that sees nothing of the other accounts (docs/database.md, Accounts).
+- The service `migrate` creates and updates the tables as their owner and ends before `backend` and `worker` start. Those two log in to the database as a role that owns nothing. `backend` has no way to the owner. The worker isn't given the owner's password, but it could still get at the owner through the Docker socket, as at everything else on the instance.
 - `web` and `backend` publish no port there, so every request comes through `login`. Requests that change data are accepted only from the CloudFront address (`SIEVE_UI_ORIGINS`).
-- The analyzer and PoC containers are started as on a laptop, so they have no network there either. No container on a Docker network can get the AWS credentials of the instance, because AWS sends the token for them only one network hop far (`HttpPutResponseHopLimit: 1`). The worker could still take over the instance through the Docker socket, as it could a laptop.
+- The analyzer and PoC containers are started as on a laptop, so they have no network there either. No container on a Docker network can get the AWS credentials of the instance, because AWS sends the token for them only one network hop far (`HttpPutResponseHopLimit: 1`). The worker could still take over the instance through the Docker socket, as it could a laptop. Of the parameters in our AWS account, the instance can read only those of Sieve, under `/sieve/`.
 
-The database password, the API token, the secret that opens people's API keys and the key of the login's cookie are encrypted in Parameter Store. `deploy/start.py` reads them on every boot and passes them to Docker Compose in its environment, so they are in no image and in no file of the checkout. Docker keeps the environment of each container in its own files, which only root can read, on the instance's encrypted disk.
+The two passwords of the database, the API token, the secret that opens people's API keys and the key of the login's cookie are encrypted in Parameter Store. `deploy/start.py` reads them on every boot and passes them to Docker Compose in its environment, so they are in no image and in no file of the checkout. Docker keeps the environment of each container in its own files, which only root can read, on the instance's encrypted disk.

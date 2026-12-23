@@ -1,7 +1,8 @@
 """python -m app.store migrate, load-sarif ... or adopt ... (see --help).
 
-All connect to DATABASE_URL. adopt is for a Sieve that got accounts after it had scans
-(docs/database.md, Accounts). load-sarif copies the checkout and the SARIF file into
+All connect to DATABASE_URL, as the owner of the tables. With SIEVE_APP_PASSWORD, migrate also lets
+the role sieve_app log in with that password. adopt is for a Sieve that got accounts after it had
+scans (docs/database.md, Accounts, for both). load-sarif copies the checkout and the SARIF file into
 SIEVE_DATA_DIR, /data by default. It checks --repo-url against the scope file in
 SIEVE_SCOPE_FILE, as POST /scans does, except for the eval: URL of an evaluation run.
 """
@@ -75,7 +76,7 @@ def main(argv: list[str] | None = None) -> int:
         print("DATABASE_URL is not set", file=sys.stderr)
         return 2
     if args.command == "migrate":
-        applied = migrate(conninfo)
+        applied = migrate(conninfo, app_password=os.environ.get("SIEVE_APP_PASSWORD"))
         print("applied " + ", ".join(applied) if applied else "the database is up to date")
         return 0
 

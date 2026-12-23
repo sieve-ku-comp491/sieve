@@ -402,7 +402,7 @@ A change to a table is a new migration file with the next number. Never edit a m
 
 The unique keys `analyzer_runs (scan_id, plugin)` and `locations (finding_id, kind, position)` also serve the `(scan_id)` and `(finding_id)` lookups in the index table below, so those two have no index of their own.
 
-The store's tests in `backend/tests` run against PostgreSQL when `SIEVE_TEST_DATABASE_URL` is set, as described in docs/llm-provider.md, "Tests". Each test run migrates a schema of its own and drops it at the end. CI runs them on PostgreSQL 17.
+The store's tests in `backend/tests` run against PostgreSQL when `SIEVE_TEST_DATABASE_URL` is set, as described in docs/llm-provider.md, "Tests". It has to be a throwaway server and not only a throwaway database, because the tests set the password of the role `sieve_app`, which belongs to the whole server. Each test run migrates a schema of its own and drops it at the end. CI runs them on PostgreSQL 17.
 
 ## Accounts
 
@@ -412,11 +412,12 @@ Several people can share one Sieve, such as the team's on AWS (docs/deployment.m
 - A connection for one account is made with `for_account()` (`backend/app/store/accounts.py`). It takes the role `sieve_account` and sets `sieve.account` to the account's ID. For that role, a row-level security policy on each table hides the rows of every other account and refuses to write any, whatever a query asks for. So a query that forgets the account finds nothing of someone else's, and a connection in that role that names no account finds nothing at all.
 - The API makes such a connection for every request, for the person whom the login proxy names in it. The worker claims jobs of every account, in the order they were queued, and then does each one with connections for its account.
 - The `finding_states` and `poc_status` views have `security_invoker` set. Otherwise a view reads its tables with the rights of its owner, which no policy holds back.
-- The user in `DATABASE_URL` owns the tables, so the policies don't hold it back. The migrations, the worker's queue and the commands such as `python -m app.triage` use it. What they write without an account belongs to the account with the ID `00000000-0000-0000-0000-000000000000`.
+- On a laptop, the user in `DATABASE_URL` owns the tables, so the policies don't hold it back. The migrations, the worker's queue and the commands such as `python -m app.triage` use it. What they write without an account belongs to the account with the ID `00000000-0000-0000-0000-000000000000`.
+- On AWS, only the migrations log in as the owner, who is also the superuser of the database. The API and the worker log in as `sieve_app`, a role that owns nothing, and take `sieve_account` from there. By itself, `sieve_app` can sign people in, hand out the jobs of every account and end what a stopped worker left unfinished, and it reads only the columns that this takes. So nothing that goes wrong in the API can change the tables or their policies. The worker could still get at the owner through the Docker socket (docs/architecture.md, On AWS). `python -m app.store migrate` lets `sieve_app` log in with the password in `SIEVE_APP_PASSWORD`, if there is one.
 
 Without a login (`SIEVE_ACCOUNTS` isn't `on`), that one is the only account, and everything works as before there were accounts. A Sieve that gets a login later can give everything it has to one person: `python -m app.store adopt <ID at the login> --email <address>`. What the person has of the same already, such as a plug-in with the same name, stays as it is. docs/deployment.md, Upgrading to accounts, has the steps for the instance on AWS.
 
-`tests/test_accounts.py` checks that every table and view follows these rules, also one that a later migration adds, and asks every endpoint for what belongs to someone else.
+`tests/test_accounts.py` checks that every table and view follows these rules, also one that a later migration adds, and asks every endpoint for what belongs to someone else. The tests of the queue and of the way from a scan to its exported report run with both logins.
 
 ### accounts
 

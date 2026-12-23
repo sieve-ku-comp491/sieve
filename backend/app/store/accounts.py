@@ -15,6 +15,8 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 # The account of a Sieve without a login, made by migration 0012.
 LOCAL = "00000000-0000-0000-0000-000000000000"
 ROLE = "sieve_account"
+# What the API and the worker log in as on a Sieve with accounts, made by migration 0015.
+LOGIN_ROLE = "sieve_app"
 
 SIGN_IN = """
 INSERT INTO accounts (subject, email) VALUES (%s, %s)
@@ -85,6 +87,14 @@ def for_account(conninfo: str, account_id: str) -> str:
     options = conninfo_to_dict(conninfo).get("options") or ""
     own = f"-c role={ROLE} -c sieve.account={uuid.UUID(account_id)}"
     return make_conninfo(conninfo, options=f"{options} {own}".strip())
+
+
+def let_log_in(conn: psycopg.Connection, password: str) -> None:
+    """Lets the API and the worker log in as LOGIN_ROLE, with this password from now on."""
+    # Hashed here, so the database gets nothing that a log of it could give away.
+    hashed = conn.pgconn.encrypt_password(password.encode(), LOGIN_ROLE.encode()).decode()
+    alter = sql.SQL("ALTER ROLE {} LOGIN PASSWORD {}")
+    conn.execute(alter.format(sql.Identifier(LOGIN_ROLE), sql.Literal(hashed)))
 
 
 def sign_in(conninfo: str, subject: str, email: str | None) -> Account:

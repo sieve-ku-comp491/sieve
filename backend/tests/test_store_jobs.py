@@ -9,16 +9,21 @@ import pytest
 
 from app.runner import PluginManifest, RunStatus
 from app.store import PostgresRunStore
+from app.store.accounts import LOCAL, for_account
 from app.store.jobs import PostgresJobQueue
 from app.triage.run import queue_triage
 
 PYGOAT = "https://github.com/adeyosemanputra/pygoat"
 
 
-@pytest.fixture
-def queue(database) -> PostgresJobQueue:
-    """The queue with every job other tests left queued taken out of the way."""
-    queue = PostgresJobQueue(database)
+@pytest.fixture(params=["database", "app_database"])
+def queue(request, database) -> PostgresJobQueue:
+    """The queue with every job other tests left queued taken out of the way, as the owner of the
+    tables and as sieve_app."""
+    conninfo = request.getfixturevalue(request.param)
+    queue = PostgresJobQueue(conninfo)
+    # The API queues a scan with a connection for one account.
+    queue.create_scan = PostgresJobQueue(for_account(conninfo, LOCAL)).create_scan
     with psycopg.connect(database) as conn:
         conn.execute("UPDATE jobs SET status = 'failed' WHERE status IN ('queued', 'running')")
     return queue
