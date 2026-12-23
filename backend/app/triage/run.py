@@ -56,9 +56,10 @@ from app.triage.tools import AgentTools
 
 log = logging.getLogger(__name__)
 
-BUDGET_PER_FINDING = Decimal("0.02")
-"""The budget of N1 for the whole triage of one finding (docs/evaluation.md, Budget per
-finding)."""
+LIMIT_PER_FINDING = Decimal("0.20")
+"""What a run may spend at most for each finding of its scan. The budget of N1, which the cost of
+the runs is measured against, is US$0.02 (docs/evaluation.md, Budget per finding). The limit is
+higher, so that a more expensive model isn't cut off."""
 DEFAULT_WORKERS = 32
 """How many items python -m app.triage and the worker's triage jobs triage at a time, unless
 told otherwise. run_triage() itself triages one item at a time unless it is given workers."""
@@ -209,14 +210,14 @@ class TriageResult:
 
 
 def scan_budget(conninfo: str, scan_id: str) -> Decimal:
-    """BUDGET_PER_FINDING for each finding of the scan that isn't hidden."""
+    """LIMIT_PER_FINDING for each finding of the scan that isn't hidden."""
     with psycopg.connect(conninfo) as conn:
         return _budget(conn, scan_id)
 
 
 def _budget(conn: psycopg.Connection, scan_id: str) -> Decimal:
     count = conn.execute(COUNT_FINDINGS, {"scan_id": scan_id}).fetchone()[0]
-    return BUDGET_PER_FINDING * count
+    return LIMIT_PER_FINDING * count
 
 
 def start_run(conninfo: str, scan_id: str, budget_usd: Decimal, models: Sequence[str]) -> TriageRun:

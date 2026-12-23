@@ -2,7 +2,7 @@
 
 It connects to DATABASE_URL and reads the scan's checkout from SIEVE_DATA_DIR/scans/<scan ID>/src
 (/data by default), where the worker keeps it. The API keys come from the environment, as in
-docs/llm-provider.md. The budget is US$0.02 for each finding of the scan that isn't hidden,
+docs/llm-provider.md. The budget is US$0.20 for each finding of the scan that isn't hidden,
 unless --budget gives another one. Each verdict is printed as it is decided, with its
 severity, and saved with it. --workers triages that many items at a time, 32 by default and
 at most 32, which takes less time for the same calls, since an item mostly waits for the API.

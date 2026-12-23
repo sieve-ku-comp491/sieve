@@ -52,7 +52,7 @@ sequenceDiagram
   end
   W->>DB: set the scan to completed, partial or failed
   opt completed or partial, with findings, and triage not turned off
-    W->>DB: queue the triage run and its job, with US$0.02 per finding
+    W->>DB: queue the triage run and its job, with US$0.20 per finding
   end
   loop while the scan is queued or running, or its triage run is running
     CL->>API: GET /scans/{id}
