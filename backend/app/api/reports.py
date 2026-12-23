@@ -251,5 +251,6 @@ def download_report(report_id: UUID, format: str, reports: Service):
     path = reports.service.exports_dir / PurePath(done.path).name
     if not path.is_file():
         raise HTTPException(404, "the exported file is gone")
-    name = f"sieve-report-{str(report_id)[:8]}{path.suffix}"
+    # Such as .hackerone.md, so the files of two formats don't get the same name.
+    name = f"sieve-report-{str(report_id)[:8]}{''.join(path.suffixes)}"
     return FileResponse(path, media_type="application/octet-stream", filename=name)
