@@ -10,7 +10,7 @@ was added, removed or turned off needs no restart.
 """
 
 import logging
-from collections.abc import Callable, Collection, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -45,8 +45,6 @@ from app.store.runs import ScanRequest
 log = logging.getLogger(__name__)
 
 MAX_PARALLEL_RUNS = 2
-# The reason of a repository that has no entry in the scope file.
-ADDED_BY_LINK = "added by its link on GitHub"
 
 
 class NoQueue(RuntimeError):
@@ -107,7 +105,7 @@ class ScanService:
         runner: PluginRunner | None = None,
         adapters: AdapterRegistry | None = None,
         data_dir: Path = Path("/data"),
-        repositories: Callable[[], Collection[str]] | None = None,
+        repositories: Callable[[], Mapping[str, str]] | None = None,
     ):
         self.scope_path = scope_path
         self.repositories = repositories
@@ -148,9 +146,10 @@ class ScanService:
             if self.repositories is None:
                 raise
             url = normalize_url(repo_url)
-            if url not in self.repositories():
+            reason = self.repositories().get(url)
+            if reason is None:
                 raise OutOfScope(url, self.scope_path, links=True) from None
-            return ScopeEntry(url, ADDED_BY_LINK)
+            return ScopeEntry(url, reason)
 
     def run_scan(self, scan_id: str) -> str:
         """Runs a queued scan to its end and returns its final status."""

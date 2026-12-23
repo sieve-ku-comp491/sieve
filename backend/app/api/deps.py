@@ -107,5 +107,5 @@ def get_scan_service(request: Request) -> ScanService:
         settings.scope_file,
         queue=PostgresJobQueue(database) if database else None,
         plugins=get_catalog(request).enabled,
-        repositories=RepositoryStore(database).urls if database else None,
+        repositories=RepositoryStore(database).reasons if database else None,
     )

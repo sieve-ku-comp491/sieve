@@ -74,7 +74,7 @@ The REST API and the services are modules of one Python back end (proposal, Tabl
 
 A scan started from the web app goes through these steps, all inside Sieve:
 
-1. The scan page reads `GET /scope` and `GET /plugins`. Both read the scope file, the account's own repositories, the plug-in manifests and the uploaded plug-ins again on every request, so they list what a scan request is checked against. A pasted link goes to `POST /scope` first, which adds its repository to the account's.
+1. The scan page reads `GET /scope` and `GET /plugins`. Both read the scope file, the account's own repositories, the plug-in manifests and the uploaded plug-ins again on every request, so they list what a scan request is checked against. A pasted link goes to `POST /scope` first, with the reason that the person may scan it, which adds its repository to the account's.
 2. `POST /scans` takes the repository URL, an optional commit and the ticked analyzers in `plugins`, or `null` when every analyzer is ticked, so a full choice runs like a scan from the CLI. The scan service checks the URL against the scope and a partial choice against the plug-ins that are turned on, and only then records the scan and its `scan` job in one transaction. The answer is 202 with the scan's ID, and the page moves to the progress page.
 3. The worker takes the job, checks the scope again, clones and exports the commit, and runs the chosen plug-ins that read the checkout's languages, at most two at a time.
 4. When the scan ends as `completed` or `partial` with findings, the worker records its triage run and the run's `triage` job, with a budget of US$0.02 for each finding that isn't hidden. The triage job groups the scan, then checks and scores each item.

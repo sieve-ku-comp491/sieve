@@ -278,7 +278,7 @@ def main() -> int:
             runner=runner(job),
             adapters=AdapterRegistry(),
             data_dir=settings.data_dir,
-            repositories=RepositoryStore(database(job)).urls,
+            repositories=RepositoryStore(database(job)).reasons,
         )
 
     def providers(job: Job) -> dict[str, LLMProvider] | None:

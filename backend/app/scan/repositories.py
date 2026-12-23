@@ -55,13 +55,13 @@ class RepositoryStore:
     def __init__(self, conninfo: str):
         self.conninfo = conninfo
 
-    def urls(self) -> list[str]:
-        """The latest first."""
+    def reasons(self) -> dict[str, str]:
+        """Why each one may be scanned, by its URL. The latest comes first."""
         with psycopg.connect(self.conninfo) as conn:
-            rows = conn.execute("SELECT url FROM repositories ORDER BY added_at DESC, url")
-            return [url for (url,) in rows]
+            rows = conn.execute("SELECT url, reason FROM repositories ORDER BY added_at DESC, url")
+            return dict(rows.fetchall())
 
-    def add(self, url: str) -> None:
+    def add(self, url: str, reason: str) -> None:
         with psycopg.connect(self.conninfo) as conn:
             others = "SELECT count(*) FROM repositories WHERE url <> %s"
             count = conn.execute(others, (url,)).fetchone()[0]
@@ -70,9 +70,10 @@ class RepositoryStore:
                     f"you have {MAX_REPOSITORIES} repositories already, remove one first"
                 )
             conn.execute(
-                "INSERT INTO repositories (url) VALUES (%s) ON CONFLICT (account_id, url)"
-                " DO UPDATE SET added_at = now()",
-                (url,),
+                "INSERT INTO repositories (url, reason) VALUES (%s, %s)"
+                " ON CONFLICT (account_id, url)"
+                " DO UPDATE SET reason = EXCLUDED.reason, added_at = now()",
+                (url, reason),
             )
 
     def remove(self, url: str) -> None:

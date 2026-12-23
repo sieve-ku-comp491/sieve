@@ -678,7 +678,7 @@
           "scans"
         ],
         "summary": "Add Repository",
-        "description": "Adds a public repository by its link on GitHub to the ones that the account may scan. The\nworker finds out whether it exists when it scans it, since the API makes no outside calls.",
+        "description": "Adds a public repository by its link on GitHub to the ones that the account may scan, with\nthe reason that the person may scan it. The worker finds out whether it exists when it scans\nit, since the API makes no outside calls.",
         "operationId": "add_repository_scope_post",
         "requestBody": {
           "content": {
@@ -708,7 +708,7 @@
             "description": "the body is not application/json"
           },
           "422": {
-            "description": "not a link to a repository on GitHub, or too many repositories"
+            "description": "not a link to a repository on GitHub, no reason, or too many repositories"
           }
         }
       }
@@ -4644,11 +4644,22 @@
             "examples": [
               "https://github.com/adeyosemanputra/pygoat"
             ]
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "description": "why the person may scan it (docs/requirements.md, F2)",
+            "examples": [
+              "A deliberately vulnerable application"
+            ]
           }
         },
         "type": "object",
         "required": [
-          "link"
+          "link",
+          "reason"
         ],
         "title": "RepositoryLink"
       },
@@ -5245,7 +5256,7 @@
           "reason": {
             "type": "string",
             "title": "Reason",
-            "description": "why Sieve may scan it, as the scope file gives it"
+            "description": "why it may be scanned, as the scope file or the person who added it says"
           },
           "added": {
             "type": "boolean",

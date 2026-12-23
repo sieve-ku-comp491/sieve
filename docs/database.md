@@ -334,6 +334,7 @@ erDiagram
   }
   repositories {
     text url
+    text reason
     timestamptz added_at
   }
   api_keys {
@@ -433,6 +434,7 @@ The repositories that an account added by their link on GitHub, which it may sca
 | Column | Type | Can be empty | Meaning |
 |---|---|---|---|
 | `url` | text | no | the repository's URL, normalized as in the scope check |
+| `reason` | text | no | why the person may scan it, which they give with the link |
 | `added_at` | timestamptz | no | when it was added last |
 
 ### api_keys

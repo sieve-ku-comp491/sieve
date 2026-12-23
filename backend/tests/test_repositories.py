@@ -93,8 +93,8 @@ def person(database, tmp_path):
     return sign
 
 
-def add(app, link: str = REPO):
-    return app.post("/scope", json={"link": link}, headers=UI)
+def add(app, link: str = REPO, reason: str = "my own code"):
+    return app.post("/scope", json={"link": link, "reason": reason}, headers=UI)
 
 
 def start(app, url: str = REPO):
@@ -111,13 +111,24 @@ def test_a_repository_added_by_its_link_can_be_scanned_by_that_person_only(perso
     assert (added.status_code, added.json()) == (200, {"url": REPO, "ref": "master"})
     assert ada.get("/scope").json()[0] == {
         "url": REPO,
-        "reason": "added by its link on GitHub",
+        "reason": "my own code",
         "added": True,
     }
     assert start(ada).status_code == 202
 
     assert [repo["url"] for repo in ben.get("/scope").json()] == [PYGOAT]
     assert start(ben).status_code == 403
+
+
+@pytest.mark.parametrize("body", [{}, {"reason": None}, {"reason": "  "}, {"reason": "a\x00b"}])
+def test_a_link_without_a_reason_is_refused(person, body):
+    """Requirement F2: whoever adds a repository says why they may scan it."""
+    ada, _ = person("ada")
+    refused = ada.post("/scope", json={"link": REPO} | body, headers=UI)
+    assert refused.status_code == 422
+    assert refused.json()["detail"][0]["loc"] == ["body", "reason"]
+    assert [repo["url"] for repo in ada.get("/scope").json()] == [PYGOAT]
+    assert start(ada).status_code == 403
 
 
 def test_a_removed_repository_cant_be_scanned_any_more(person):
@@ -171,7 +182,7 @@ def test_the_worker_checks_the_list_again_before_it_clones(person, database, tmp
         scope_file(tmp_path),
         store=PostgresRunStore(conninfo),
         exporter=NoClone(),
-        repositories=RepositoryStore(conninfo).urls,
+        repositories=RepositoryStore(conninfo).reasons,
     )
     assert service.run_scan(scan) == "failed"
     assert "those you added by their link" in ada.get(f"/scans/{scan}").json()["error"]

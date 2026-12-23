@@ -10,7 +10,6 @@ from app.api.models import AddedRepository, RepositoryLink, RepositoryUrl, Scope
 from app.api.security import json_from_the_ui
 from app.scan import ScopeError, ScopeFile, UrlError
 from app.scan.repositories import RepositoryStore, TooManyRepositories, parse_link
-from app.scan.service import ADDED_BY_LINK
 
 router = APIRouter(prefix="/scope", tags=["scans"])
 CHANGE_RESPONSES = {
@@ -42,10 +41,12 @@ def list_scope(settings: Annotated[Settings, Depends(get_settings)], repositorie
     except ScopeError as error:
         raise HTTPException(500, str(error)) from None
     listed = {entry.normalized_url: entry.reason for entry in scope.entries}
-    own = [url for url in (repositories.urls() if repositories else []) if url not in listed]
-    return [{"url": url, "reason": ADDED_BY_LINK, "added": True} for url in own] + [
-        {"url": url, "reason": reason, "added": False} for url, reason in listed.items()
-    ]
+    added = repositories.reasons() if repositories else {}
+    return [
+        {"url": url, "reason": reason, "added": True}
+        for url, reason in added.items()
+        if url not in listed
+    ] + [{"url": url, "reason": reason, "added": False} for url, reason in listed.items()]
 
 
 @router.post(
@@ -53,14 +54,20 @@ def list_scope(settings: Annotated[Settings, Depends(get_settings)], repositorie
     response_model=AddedRepository,
     dependencies=[Depends(json_from_the_ui)],
     responses=CHANGE_RESPONSES
-    | {422: {"description": "not a link to a repository on GitHub, or too many repositories"}},
+    | {
+        422: {
+            "description": "not a link to a repository on GitHub, no reason, or too many "
+            "repositories"
+        }
+    },
 )
 def add_repository(body: RepositoryLink, repositories: Repositories):
-    """Adds a public repository by its link on GitHub to the ones that the account may scan. The
-    worker finds out whether it exists when it scans it, since the API makes no outside calls."""
+    """Adds a public repository by its link on GitHub to the ones that the account may scan, with
+    the reason that the person may scan it. The worker finds out whether it exists when it scans
+    it, since the API makes no outside calls."""
     try:
         link = parse_link(body.link)
-        _need(repositories).add(link.url)
+        _need(repositories).add(link.url, body.reason)
     except (UrlError, TooManyRepositories) as error:
         raise HTTPException(422, str(error)) from None
     return {"url": link.url, "ref": link.ref}

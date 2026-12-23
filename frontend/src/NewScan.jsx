@@ -21,6 +21,14 @@ import {
 
 const RECENT = 8
 
+// Why a repository may be scanned (docs/requirements.md, F2).
+const REASONS = [
+  'My own code',
+  'A deliberately vulnerable application',
+  'Source code that a bug bounty program lists in its scope',
+  'Public code with a published CVE, for our evaluation',
+]
+
 function words(status) {
   return status.replaceAll('_', ' ')
 }
@@ -36,6 +44,7 @@ export default function NewScan({ account }) {
   const [picked, setPicked] = useState(null)
   // A link counts instead of the list as long as there is one.
   const [link, setLink] = useState('')
+  const [reason, setReason] = useState('')
   // The analyzers unticked, so a new one is ticked from the start.
   const [unticked, setUnticked] = useState(() => new Set())
   const [ref, setRef] = useState('')
@@ -53,6 +62,13 @@ export default function NewScan({ account }) {
   // Every analyzer ticked asks for none in particular, as a scan from the CLI.
   const choice = ticked.length < tools.length ? ticked.map((tool) => tool.name) : null
   const noTool = Boolean(plugins.data) && ticked.length === 0
+  // What a scan still needs before it can start, if anything.
+  let missing = null
+  if (!chosen) missing = 'Paste a link or pick a repository.'
+  else if (pasted && !reason) missing = 'Say why you may scan it.'
+  else if (noTool) {
+    missing = tools.length > 0 ? 'Tick at least one analyzer.' : 'Turn an analyzer on first.'
+  }
 
   function toggle(name) {
     setUnticked((old) => {
@@ -65,11 +81,11 @@ export default function NewScan({ account }) {
 
   async function start(event) {
     event.preventDefault()
-    if (!chosen || noTool || starting) return
+    if (missing || starting) return
     setStarting(true)
     setProblem(null)
     try {
-      const added = pasted ? await postJson('/scope', { link: pasted }) : null
+      const added = pasted ? await postJson('/scope', { link: pasted, reason }) : null
       const started = await postJson('/scans', {
         repo_url: added ? added.url : listed,
         commit: ref.trim() || added?.ref || null,
@@ -119,6 +135,20 @@ export default function NewScan({ account }) {
                   spellCheck={false}
                 />
               </Field>
+              {pasted && (
+                <Field label="Why you may scan it">
+                  <select
+                    className="select"
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                  >
+                    <option value="">Choose a reason</option>
+                    {REASONS.map((text) => (
+                      <option key={text}>{text}</option>
+                    ))}
+                  </select>
+                </Field>
+              )}
             </div>
             {scope.error && <Problem error={scope.error} />}
             {!scope.data && !scope.error && <Empty loading>Reading the list.</Empty>}
@@ -217,18 +247,13 @@ export default function NewScan({ account }) {
                 />
               </Field>
               <div className="s-go">
-                {!chosen && <p className="s-reason">Paste a link or pick a repository.</p>}
-                {chosen && noTool && (
-                  <p className="s-reason">
-                    {tools.length > 0 ? 'Tick at least one analyzer.' : 'Turn an analyzer on first.'}
-                  </p>
-                )}
+                {missing && <p className="s-reason">{missing}</p>}
                 {problem && <Problem error={problem} />}
                 <Button
                   variant="primary"
                   size="xl"
                   type="submit"
-                  disabled={!chosen || noTool || starting}
+                  disabled={Boolean(missing) || starting}
                 >
                   {starting ? 'Starting' : 'Start scan'}
                 </Button>

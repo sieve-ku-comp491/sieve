@@ -87,10 +87,11 @@ def test_a_row_belongs_to_whoever_writes_it_and_nobody_else_finds_it(database, p
 
 def test_nobody_can_write_a_row_for_someone_else(people):
     for query in (
-        "INSERT INTO repositories (url, account_id) VALUES ('u', %s) RETURNING url",
+        "INSERT INTO repositories (url, reason, account_id) VALUES ('u', 'r', %s) RETURNING url",
         "UPDATE repositories SET account_id = %s RETURNING url",
     ):
-        rows(people.ben, "INSERT INTO repositories (url) VALUES (%s) RETURNING url", query[:6])
+        add = "INSERT INTO repositories (url, reason) VALUES (%s, 'r') RETURNING url"
+        rows(people.ben, add, query[:6])
         with pytest.raises(psycopg.errors.InsufficientPrivilege, match="row-level security"):
             rows(people.ben, query, people.ada_id)
 
@@ -290,7 +291,7 @@ def test_what_the_person_has_already_stays_when_they_get_the_rest(database, tmp_
         uploads.append(str(plugins.queue(archive=b"zip", manifest=manifest)["id"]))
         plugins.set_added(uploads[-1], "sha256:1")
         plugins.turn("bandit", on=False)
-        RepositoryStore(conninfo).add(REPO)
+        RepositoryStore(conninfo).add(REPO, f"reason {len(uploads)}")
         scope = "INSERT INTO program_scopes (platform, handle) VALUES ('hackerone', 'example')"
         programs.append(rows(conninfo, f"{scope} RETURNING id")[0][0])
     PluginStore(for_account(database, LOCAL)).turn("eslint", on=False)
@@ -309,6 +310,6 @@ def test_what_the_person_has_already_stays_when_they_get_the_rest(database, tmp_
     # The image of the other one goes, as when someone removes a plug-in.
     removal = "SELECT payload ->> 'upload_id' FROM jobs WHERE kind = 'plugin_remove'"
     assert (uploads[0],) in rows(own, removal)
-    assert RepositoryStore(own).urls() == [REPO]
+    assert RepositoryStore(own).reasons() == {REPO: "reason 2"}
     assert rows(own, "SELECT id FROM program_scopes") == [(programs[1],)]
     assert rows(own, "SELECT scope_id FROM submissions") == [(programs[1],)]
