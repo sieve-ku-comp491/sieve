@@ -1,7 +1,7 @@
 -- The role that the API and the worker log in with when several people share a Sieve
--- (docs/database.md, Accounts). It owns nothing, so nothing that goes wrong in Sieve can change the
--- tables or their policies. A connection for one account takes the role sieve_account. This role
--- itself does only what goes across accounts, column by column below. It can't log in until
+-- (docs/database.md, Accounts). It owns nothing, so nothing that goes wrong in the API can change
+-- the tables or their policies. A connection for one account takes the role sieve_account. This
+-- role itself does only what goes across accounts, column by column below. It can't log in until
 -- app.store.migrate gets a password for it. Roles belong to the whole server, so another database
 -- can have made it already.
 DO $$
