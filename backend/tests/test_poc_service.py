@@ -13,6 +13,7 @@ from app.llm.call_log import InMemoryCallLog
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.client import LLMClient
 from app.llm.fake import FakeProvider
+from app.llm.provider import RequestBlocked
 from app.llm.types import CodeBlock
 from app.poc.models import NoGuide, PocDraftError, PocInvalid
 from app.poc.sandbox import SandboxResult
@@ -158,6 +159,15 @@ def test_an_answer_that_is_not_a_guide_is_asked_for_again_with_what_was_wrong(tm
 def test_two_answers_that_are_not_guides_save_nothing(tmp_path):
     service, _, report_id, _ = make(tmp_path, replies=["not json", "{}"])
     with pytest.raises(PocDraftError, match="not an object with steps and poc"):
+        service.draft(report_id)
+    assert service.versions(report_id) == []
+
+
+def test_a_guide_that_the_api_blocks_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.llm.client.BLOCKED_WAITS", (0, 0))
+    service, _, report_id, provider = make(tmp_path)
+    provider.error = RequestBlocked("OpenAI API error 400: Request blocked.")
+    with pytest.raises(PocDraftError, match="the API blocked the request each time"):
         service.draft(report_id)
     assert service.versions(report_id) == []
 

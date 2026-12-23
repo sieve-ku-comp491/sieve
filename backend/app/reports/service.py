@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
-from app.llm import LLMClient, StopReason, load_template
+from app.llm import LLMClient, load_template
 from app.reports.draft import TEMPLATE, parse_draft, prompt_values
 from app.reports.formats import ReportFormat, default_formats
 from app.reports.models import (
@@ -273,10 +273,8 @@ class ReportService:
                 model=self.model,
                 max_tokens=self.max_tokens,
             )
-            if response.stop_reason != StopReason.COMPLETE:
-                raise ReportDraftError(
-                    f"the model's answer ended with {response.stop_reason.value}"
-                )
+            if response.problem:
+                raise ReportDraftError(response.problem)
             if response.call_id is None:
                 # Every AI decision must link to its logged call (requirement N3).
                 raise ReportDraftError("the model's call was not logged, so its text can't be kept")

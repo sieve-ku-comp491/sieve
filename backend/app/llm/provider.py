@@ -4,7 +4,7 @@ import os
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
 
-from app.llm.types import LLMRequest, LLMResponse, Message
+from app.llm.types import BLOCKED_PHRASE, LLMRequest, LLMResponse, Message
 
 
 class ProviderError(Exception):
@@ -72,10 +72,6 @@ OUT_OF_CREDIT_PHRASES = (
     "credit balance is too low",
     "recharge",
 )
-
-
-# What OpenAI answers, with HTTP 400, to a request that its filter stopped.
-BLOCKED_PHRASE = "request blocked"
 
 
 def status_error(label: str, status: int, message: str) -> ProviderError:

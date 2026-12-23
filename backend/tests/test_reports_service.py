@@ -12,6 +12,7 @@ from app.llm.call_log import InMemoryCallLog
 from app.llm.catalog import Catalog, ModelInfo, Price
 from app.llm.client import LLMClient
 from app.llm.fake import FakeProvider
+from app.llm.provider import RequestBlocked
 from app.llm.templates import DATA_RULES, data_block
 from app.llm.types import Attempt, CodeBlock, LLMResponse, StopReason, Usage
 from app.reports import (
@@ -273,6 +274,15 @@ def test_a_cut_off_or_refused_answer_is_not_a_draft(tmp_path, stop):
     provider.stop_reason = stop
     provider._replies = [reply()]
     with pytest.raises(ReportDraftError, match=stop.value):
+        service.draft(FINDING)
+    assert store.report_for(FINDING) is None
+
+
+def test_a_draft_that_the_api_blocks_says_so(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.llm.client.BLOCKED_WAITS", (0, 0))
+    service, store, provider, _ = make_service(tmp_path)
+    provider.error = RequestBlocked("OpenAI API error 400: Request blocked.")
+    with pytest.raises(ReportDraftError, match="the API blocked the request each time"):
         service.draft(FINDING)
     assert store.report_for(FINDING) is None
 

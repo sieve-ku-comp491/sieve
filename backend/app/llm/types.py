@@ -43,6 +43,11 @@ class StopReason(StrEnum):
     OTHER = "other"
 
 
+# What OpenAI answers, with HTTP 400, to a request that its filter stopped, and the
+# raw_stop_reason of a request that was blocked each time it was sent (app.llm.client).
+BLOCKED_PHRASE = "request blocked"
+
+
 @dataclass(frozen=True)
 class Usage:
     # Input tokens billed at the normal input price, so without cache reads and writes.
@@ -91,3 +96,12 @@ class LLMResponse:
     def usage(self) -> Usage:
         """Token counts summed over all attempts."""
         return sum((attempt.usage for attempt in self.attempts), Usage())
+
+    @property
+    def problem(self) -> str | None:
+        """Why the text can't be used, for a message. None for a complete answer."""
+        if self.stop_reason is StopReason.COMPLETE:
+            return None
+        if self.raw_stop_reason == BLOCKED_PHRASE:
+            return "the API blocked the request each time it was sent, so try again later"
+        return f"the model's answer ended with {self.stop_reason.value}"

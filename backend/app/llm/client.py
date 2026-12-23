@@ -14,9 +14,16 @@ from app.llm.budget import Budget
 from app.llm.cache import ResponseCache, cache_key
 from app.llm.call_log import CallLog, CallRecord
 from app.llm.catalog import Catalog, ModelInfo
-from app.llm.provider import BLOCKED_PHRASE, LLMProvider, ProviderError, RequestBlocked
+from app.llm.provider import LLMProvider, ProviderError, RequestBlocked
 from app.llm.templates import PromptTemplate, is_data_block
-from app.llm.types import CodeBlock, LLMRequest, LLMResponse, Message, StopReason
+from app.llm.types import (
+    BLOCKED_PHRASE,
+    CodeBlock,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    StopReason,
+)
 
 DEFAULT_MAX_TOKENS = 16000
 # How many seconds to wait before a request that the API blocked is sent again. One that is
