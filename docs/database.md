@@ -402,7 +402,7 @@ A change to a table is a new migration file with the next number. Never edit a m
 
 The unique keys `analyzer_runs (scan_id, plugin)` and `locations (finding_id, kind, position)` also serve the `(scan_id)` and `(finding_id)` lookups in the index table below, so those two have no index of their own.
 
-The store's tests in `backend/tests` run against PostgreSQL when `SIEVE_TEST_DATABASE_URL` is set, as described in docs/llm-provider.md, "Tests". Each test run migrates a schema of its own and drops it at the end. CI runs them on PostgreSQL 17.
+The store's tests in `backend/tests` run against PostgreSQL when `SIEVE_TEST_DATABASE_URL` is set, as described in docs/llm-provider.md, "Tests". It has to be a throwaway server and not only a throwaway database, because the tests set the password of the role `sieve_app`, which belongs to the whole server. Each test run migrates a schema of its own and drops it at the end. CI runs them on PostgreSQL 17.
 
 ## Accounts
 
