@@ -943,7 +943,7 @@ The mean is 73.75, above the 68 of N7, test 2. Three of the four volunteers are 
 
 ### API cost per finding so far (N1, test 3)
 
-The first numbers for the cost side of #102, from the triage runs recorded in this document, before the final runs. Each cost is the whole triage of a finding: grouping, the false-positive check and the score step. A run that stopped at a rate limit or an empty balance counts with the runs that finished it, as its section says.
+The first numbers for the cost side of #102, from the triage runs recorded in this document and in docs/deployment.md, before the final runs. Each cost is the whole triage of a finding: grouping, the false-positive check and the score step. A run that stopped at a rate limit or an empty balance counts with the runs that finished it, as its section says.
 
 | Scan | Language | Findings | deepseek-flash | Per finding | gpt-6-luna | Per finding |
 |---|---|---|---|---|---|---|
@@ -952,6 +952,13 @@ The first numbers for the cost side of #102, from the triage runs recorded in th
 | Python Benchmark (Triage of the Python Benchmark, Triage of both Benchmarks with gpt-6-luna) | Python | 2,009 | US$6.12 | US$0.0030 | US$2.14 | US$0.0011 |
 | Java Benchmark, the findings that flag a case (Triage of the Java Benchmark, and with gpt-6-luna) | Java | 4,766 | US$6.03 | US$0.0013 | US$3.05 | US$0.0006 |
 | Labeled Juice Shop sample, mean of three runs (Triage of the labeled Juice Shop sample) | JavaScript, TypeScript | 175 | US$0.38 | US$0.0022 | US$0.19 | US$0.0011 |
+| The same sample with the new wording for secrets, mean of three runs of 22 Dec (The new wording for secrets) | JavaScript, TypeScript | 175 | US$0.50 | US$0.0029 | US$0.20 | US$0.0012 |
+| PyGoat at `2aa4cc1`, whole scan of 16 Dec (End-to-end runs) | Python | 293 | US$0.65 | US$0.0022 | | |
+| WebGoat at `7e198f3`, whole scan of 16 Dec (End-to-end runs) | Java | 702 | US$1.45 | US$0.0021 | | |
+| Juice Shop at `f189f52`, whole scan of 16 Dec (End-to-end runs) | JavaScript, TypeScript | 1,681 | US$3.56 | US$0.0021 | | |
+| PyGoat at `2aa4cc1`, whole scan of 23 Dec on AWS (docs/deployment.md) | Python, JavaScript | 294 | | | US$0.25 | US$0.0009 |
+| WebGoat at `06a8609`, whole scan of 23 Dec on AWS (docs/deployment.md) | Java, JavaScript | 2,384 | | | US$2.00 | US$0.0008 |
+| Juice Shop at `2ce4a9b`, whole scan of 23 Dec on AWS (docs/deployment.md) | JavaScript, TypeScript | 1,687 | | | US$1.73 | US$0.0010 |
 
 Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on PyGoat with deepseek-flash, is under a quarter of it, and it includes the rescoring of run 4. gpt-6-luna costs a third to a half of deepseek-flash on the same findings. The final number is `python -m app.eval metrics cost` on the per-finding costs of the final runs, which also gives Sieve's time per finding for N2.
 
