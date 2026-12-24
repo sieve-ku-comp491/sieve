@@ -122,6 +122,8 @@ export default function Queue({ scans, scan, scanId, query }) {
   const params = new URLSearchParams()
   for (const name of FILTERS) for (const value of filters[name]) params.append(name, value)
   if (search) params.set('q', search)
+  // With the same filters the API gives one file with every finding, not a page of them.
+  const file = `/api/scans/${scanId}/findings.md?${params}`
   params.set('limit', PAGE_SIZE)
   params.set('offset', page * PAGE_SIZE)
   const findings = useApi(scanId ? `/scans/${scanId}/findings?${params}` : null)
@@ -275,7 +277,7 @@ export default function Queue({ scans, scan, scanId, query }) {
           <FindingTable page={shown} stale={findings.loading} />
         )}
         {shown && (
-          <Foot page={shown} onPage={(next) => go({ page: next })} />
+          <Foot page={shown} file={file} onPage={(next) => go({ page: next })} />
         )}
       </div>
     </div>
@@ -958,7 +960,7 @@ function GroupNote({ item, members }) {
   )
 }
 
-function Foot({ page, onPage }) {
+function Foot({ page, file, onPage }) {
   const pages = Math.max(1, Math.ceil(page.total / PAGE_SIZE))
   const index = Math.floor(page.offset / PAGE_SIZE)
   const shown = page.items.length
@@ -992,6 +994,15 @@ function Foot({ page, onPage }) {
             Next
           </ToolButton>
         </span>
+        {page.total > 0 && (
+          <ToolButton
+            href={file}
+            download
+            title="One Markdown file with every finding that matches the filters, and all that Sieve knows about each"
+          >
+            {page.total > 1 ? `Download all ${page.total}` : 'Download'}
+          </ToolButton>
+        )}
         <KeyList keys={KEYS} align="right" />
       </span>
     </div>
