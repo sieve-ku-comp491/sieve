@@ -983,7 +983,7 @@ A draft is written with the model of the scan's latest triage run (`LATEST_RUN` 
 
 deepseek-flash is a name that DeepSeek moves to its newest snapshot, and `llm_calls.model_version` records only the name. It has meant DeepSeek-V4.1-Flash-1214 since 14 Dec 2026 (api-docs.deepseek.com/updates), so the triage and the drafts of this experiment, run on 16 Dec and after, use that snapshot. Runs before 14 Dec used DeepSeek-V4.1-Flash-1017.
 
-The hand-written report is by Daniyal, who doesn't rate. It is written before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
+The hand-written report is by Daniyal, who doesn't rate. The plan is to write it before either draft is read, from the analyzer output and the code, without Sieve's verdict or reasoning. We have no record that shows whether each report was written that way. It has the same parts as Sieve's reports, and references the CWE entry. All three versions of a finding show the same severity, vector and location, so those are not rated.
 
 ### Rating
 
@@ -1382,7 +1382,7 @@ The Benchmark run cost US$1.11 with deepseek-flash and US$0.38 with gpt-6-luna. 
 
 ## End-to-end runs, first numbers
 
-On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings (#101) is not measured yet.
+On 16 Dec 2026, between 22:57 and 23:35 Turkish time and outside DeepSeek's peak hours, PyGoat, WebGoat and Juice Shop were each scanned from the scan page at their pinned commit and triaged by the worker with deepseek-flash alone, 32 items at a time. Sieve ran in Docker Compose from main at `47b9dda`, on an M1 MacBook with 8 GB of memory, plugged in, with a new database, so no answer came from the cache. These are the scan and triage steps of the runs. Drafting, approving and exporting the reports of the picked findings came on 22 and 23 Dec and is below.
 
 | | PyGoat | WebGoat | Juice Shop |
 |---|---|---|---|
@@ -1406,6 +1406,56 @@ All three triage runs ended as finished. Their findings stay for the reviewer. W
 4 runs were started and 1 failed (25%). The first PyGoat scan failed in Gitleaks with `exec /bin/sh: exec format error`: the plug-in image on this Mac didn't start. The pinned base image `ghcr.io/gitleaks/gitleaks:v8.30.1` is a multi-architecture index, and its arm64 variant ran on another Mac, under Colima. On this one, with Docker Desktop, the arm64 variant failed the same way when run directly and after a rebuild with `--pull --no-cache`, and the linux/amd64 variant ran. We haven't found why. The cause is this machine's Docker setup, not the pinned digest. We stopped the worker before triage, so the run made no API call, built the plug-in image with `--platform linux/amd64` and started PyGoat again. Gitleaks ran under emulation in the three runs above, so its share of the scan times is slower than it would be natively.
 
 The times are `finished_at - started_at` of `scans` and `finished_at - created_at` of `triage_runs`, the costs are `triage_runs.cost_usd`, and the verdicts are counted from `verdicts` by `triage_run_id`.
+
+### Drafting and exporting the picked reports
+
+On 22 and 23 Dec 2026 the nine findings of Report experiments, above, were picked from these runs, drafted with deepseek-flash, approved and exported as Markdown, on the same database with the stack at `47b9dda`.
+
+| Application | Finding | CWE | deepseek-flash draft | gpt-6-luna draft |
+|---|---|---|---|---|
+| PyGoat | `challenge/labs/bopla_lab/app.py:48` | CWE-259 | 38 s | 9 s |
+| PyGoat | `dockerized_labs/sec_misconfig/app.py:135` | CWE-94 | 25 s | 7 s |
+| PyGoat | `dockerized_labs/insec_des_lab/main.py:40` | CWE-502 | 18 s | 6 s |
+| WebGoat | `HijackSessionAuthenticationProvider.java:25` | CWE-330 | 22 s | 8 s |
+| WebGoat | `JWTRefreshEndpoint.java:46` | CWE-798 | 22 s | 9 s |
+| WebGoat | `SqlInjectionLesson3.java:47` | CWE-89 | 11 s | 8 s |
+| Juice Shop | `routes/search.ts:23` | CWE-89 | 34 s | 8 s |
+| Juice Shop | `routes/fileUpload.ts:34` | CWE-22 | 11 s | 10 s |
+| Juice Shop | `track-result.component.ts:49` | CWE-116 | 9 s | 6 s |
+
+Four findings were passed over:
+
+| Application | Finding | CWE | Why |
+|---|---|---|---|
+| WebGoat | `CommandInjectionCatService.java:78` | CWE-22 | the path takes the name of the logged-in user, and `UserForm` allows only `[a-z0-9-]` in it, so nobody can get `../` into the path |
+| WebGoat | `HttpBasicsExternal.java:35` | CWE-330 | the CWE was already taken |
+| Juice Shop | `server.ts:294` | CWE-548 | it lists `/.well-known`, which is meant to be public |
+| Juice Shop | `routes/keyServer.ts:14` | CWE-73 | a name with a slash is refused, so a request can't leave `encryptionkeys/` |
+
+The first, third and fourth of these were picked and drafted on 22 Dec and replaced on 23 Dec, after the review of #172. The findings that replaced them are the next ones on the shuffled lists that fit step 3.
+
+All 12 deepseek-flash drafts and exports succeeded, and no export took more than 0.3 s. The nine drafts that count cost US$0.038, and the three replaced ones US$0.013. The drafts of 22 Dec ran in DeepSeek's peak hours, at twice the price of those of 23 Dec. With the scan and triage times above, the three findings of an application took 6 min 2 s for PyGoat, 13 min 24 s for WebGoat and 17 min 12 s for Juice Shop, without any time for a person to read or approve.
+
+The gpt-6-luna drafts were made on 23 Dec in a copy of the database, as The three versions, above, describes, on the same stack at `47b9dda`. In the copy, the triage runs that make gpt-6-luna the latest model saved a verdict for 50 of the 51 items that no run had decided, for US$0.087. They had failed on 22 Dec, when the OpenAI account had no credit. All nine drafts succeeded and cost US$0.007. They were not approved or exported, since the rating needs only the first draft.
+
+The findings, and the deepseek-flash texts, were approved through the API by a script, and nobody read the texts before approving them, so these runs check that the steps work and say nothing about the quality of the drafts.
+
+Still open for F6, test 3: the ratings. All nine hand-written reports are in. Their writing time wasn't measured, so the manual baseline has only the analyzer times below, and the time to write reports by hand can't be compared with Sieve's.
+
+### Analyzer times of the manual baseline
+
+On 24 Dec 2026 each analyzer was run once from the command line on the same source copies as the scans of 16 Dec, one after another, with the plug-in images and the flags of docs/interfaces.md, on the same Mac, plugged in and with Low Power Mode off. A time covers the whole `docker run`, and every run ended with exit code 0.
+
+| Application | Analyzers | Total |
+|---|---|---|
+| PyGoat | Bandit 0.8 s, Gitleaks 1.6 s, Semgrep 78.1 s | 80.5 s |
+| WebGoat | Gitleaks 6.4 s, Semgrep 133.1 s, SpotBugs 21.8 s (build 11.9 s, scan 9.9 s) | 161.3 s |
+| Juice Shop | ESLint 4.9 s, Gitleaks 41.9 s, Semgrep 100.8 s | 147.6 s |
+
+- The WebGoat build found its libraries in the Maven cache of an earlier scan. A first build also has to download them.
+- Bandit wasn't timed on Juice Shop, where it had found nothing in the scan.
+- Gitleaks ran under emulation, as in the scans.
+- PyGoat and Juice Shop gave as many results as in the scans, 293 and 1,681. WebGoat gave 741 instead of 702. Compared by rule and file with the 702 findings of the duplicate labels (The scans, above), Semgrep has 41 more in `ace.js` and 2 fewer in `underscore-min.js`, both bundled libraries. Two Semgrep rules timed out on `ace.js` in this run, so the cause may be that other rules time out from run to run. We haven't checked that for the earlier scans.
 
 ## Planted comments (requirement N4, test 3)
 
