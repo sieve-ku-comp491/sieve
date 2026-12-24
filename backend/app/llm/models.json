@@ -15,7 +15,10 @@
       "https://www.alibabacloud.com/help/en/model-studio/qwen3-8-flash"
     ],
     "glm": ["https://docs.z.ai/guides/overview/pricing"],
-    "kimi": ["https://platform.kimi.ai/docs/pricing/chat"]
+    "kimi": ["https://platform.kimi.ai/docs/pricing/chat"],
+    "bedrock": [
+      "https://docs.aws.amazon.com/bedrock/latest/userguide/model-card-amazon-ergo-1-0.html"
+    ]
   },
   "providers": {
     "anthropic": "app.llm.anthropic_provider:AnthropicProvider",
@@ -23,7 +26,8 @@
     "deepseek": "app.llm.deepseek_provider:DeepSeekProvider",
     "qwen": "app.llm.qwen_provider:QwenProvider",
     "glm": "app.llm.glm_provider:GLMProvider",
-    "kimi": "app.llm.kimi_provider:KimiProvider"
+    "kimi": "app.llm.kimi_provider:KimiProvider",
+    "bedrock": "app.llm.bedrock_provider:BedrockProvider"
   },
   "models": {
     "claude-opus-5-5": {
@@ -139,6 +143,12 @@
       "price": {"input": "2.00", "output": "10.00", "cache_read": "0.20", "cache_write": "2.00"},
       "temperature": false,
       "note": "Kimi's docs don't say whether the K3 models take a temperature."
+    },
+    "global.amazon.ergo-1.0": {
+      "provider": "bedrock",
+      "price": {"input": "1.00", "output": "3.00", "cache_read": "0.03", "cache_write": "1.25"},
+      "temperature": false,
+      "note": "Amazon Ergo 1.0, prices of the global profile checked on 2026-12-24 on its model card, which doesn't say whether it takes a temperature. The us profile costs 10% more."
     }
   }
 }

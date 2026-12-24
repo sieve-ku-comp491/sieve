@@ -599,6 +599,7 @@ classDiagram
   class KimiProvider {
     +effort_fields(effort: str) dict
   }
+  class BedrockProvider
   class LLMRequest {
     +model: str
     +messages: list~Message~
@@ -653,6 +654,7 @@ classDiagram
   ChatCompletionsProvider <|-- QwenProvider
   ChatCompletionsProvider <|-- GLMProvider
   ChatCompletionsProvider <|-- KimiProvider
+  ChatCompletionsProvider <|-- BedrockProvider
   LLMProvider ..> LLMRequest
   LLMProvider ..> LLMResponse : returns
   LLMProvider ..> ProviderError : raises
@@ -664,7 +666,7 @@ classDiagram
 
 `providers_from_env()` imports each class listed under `providers` in models.json and sets it up when its key variable is set. A provider reads its key only from the environment, passes its API's base URL to the SDK, and refuses to start while one of its `refused_variables` is set, because the SDK would add that to every request. It turns the SDK's errors into `ProviderError`, whose `retryable` says whether trying again later can help.
 
-DeepSeek, Qwen, GLM and Kimi serve OpenAI's Chat Completions format, so they extend `ChatCompletionsProvider` and override only how their API takes the output limit, the effort and the temperature. `QwenProvider.body_fields()` splits `max_tokens` between thinking and answer, because Qwen's own `max_tokens` leaves out the thinking. `GLMProvider.sampling_fields()` sends `do_sample: false` instead of a temperature of 0, and `KimiProvider` sends `max_completion_tokens`. Each `Attempt` in a response is one model run with its own tokens: a Claude refusal fallback adds a second one, charged at its own model's price.
+DeepSeek, Qwen, GLM, Kimi and Amazon Bedrock serve OpenAI's Chat Completions format, so they extend `ChatCompletionsProvider` and override only how their API takes the output limit, the effort and the temperature. `QwenProvider.body_fields()` splits `max_tokens` between thinking and answer, because Qwen's own `max_tokens` leaves out the thinking. `GLMProvider.sampling_fields()` sends `do_sample: false` instead of a temperature of 0, and `KimiProvider` and `BedrockProvider` send `max_completion_tokens`. Each `Attempt` in a response is one model run with its own tokens: a Claude refusal fallback adds a second one, charged at its own model's price.
 
 Temperature 0 goes only to models that accept it, as marked in models.json. `LLMClient` doesn't choose between models: a call that names none goes to `default_model`, deepseek-flash, and the triage agent asks the run's model about every item and its second model, if it has one, only when the first is unsure.
 
