@@ -4,6 +4,7 @@ These documents turn the design in the proposal (Section 2.1, Tables 1 to 3) int
 
 | Document | What it covers | Issue |
 |---|---|---|
+| [installation.md](installation.md) | the installation guide: from a machine with only Docker and Git to a first scan of PyGoat, the settings in `.env`, and how to stop and start Sieve | #137 |
 | [requirements.md](requirements.md) | the functional and non-functional requirements, each with acceptance tests and its status in the MVP, and the pinned analyzers, datasets and target applications | #2 |
 | [use-cases.md](use-cases.md) | the use cases of the researcher, with the PlantUML diagram | #4 |
 | [architecture.md](architecture.md) | the component view and the deployment view: services, networks and background jobs | #5 |
