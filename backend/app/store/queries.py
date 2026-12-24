@@ -6,8 +6,11 @@ the edit changed them, so the queue shows the finding as the reviewer left it. B
 both are empty.
 """
 
+from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 import psycopg
 from psycopg.rows import dict_row
@@ -109,70 +112,81 @@ WHERE (%(include_hidden)s OR NOT i.hidden)
         OR i.file ILIKE %(pattern)s::text OR i.rule_id ILIKE %(pattern)s::text)
 """
 
-LIST_FINDINGS = f"""
+EVERY_FINDING = f"""
 {FILTERED}
 ORDER BY i.score DESC NULLS LAST,
     array_position(ARRAY['error', 'warning', 'note', 'none'], i.tool_severity),
     i.file, i.start_line, i.rule_id, i.id
-LIMIT %(limit)s OFFSET %(offset)s
 """
+
+LIST_FINDINGS = f"{EVERY_FINDING} LIMIT %(limit)s OFFSET %(offset)s"
 
 COUNT_FINDINGS = f"SELECT count(*) FROM ({FILTERED}) c"
 
-GET_FINDING = f"""
+# The queries of get_findings take the IDs of several findings. Those that read another table
+# name the finding of each row in of_finding.
+GET_FINDINGS = f"""
 SELECT f.*, st.state, ({POC_STATUS}) AS poc_status
 FROM findings f JOIN finding_states st ON st.finding_id = f.id
-WHERE f.id = %(id)s AND st.finding_id = %(id)s
+WHERE f.id = ANY(%(ids)s::uuid[]) AND st.finding_id = ANY(%(ids)s::uuid[])
 """
 
 FINDING_LOCATIONS = """
-SELECT kind, position, file, start_line, end_line, start_column, end_column, snippet, message
-FROM locations WHERE finding_id = %(id)s ORDER BY kind, position
+SELECT finding_id AS of_finding, kind, position, file, start_line, end_line, start_column,
+    end_column, snippet, message
+FROM locations WHERE finding_id = ANY(%(ids)s::uuid[]) ORDER BY kind, position
 """
 
-FINDING_VERDICT = f"""
-SELECT v.*,
+FINDING_VERDICTS = f"""
+SELECT f.id AS of_finding, v.*,
     (SELECT count(*) FROM verdict_llm_calls l WHERE l.verdict_id = v.id) AS call_count,
     (SELECT coalesce(sum(c.cost_usd), 0) FROM verdict_llm_calls l
         JOIN llm_calls c ON c.id = l.llm_call_id WHERE l.verdict_id = v.id) AS cost_usd
 FROM findings f, LATERAL ({LATEST_VERDICT}) v
-WHERE f.id = %(id)s
+WHERE f.id = ANY(%(ids)s::uuid[])
 """
 
-FINDING_EDIT = f"SELECT e.* FROM findings f, LATERAL ({LATEST_EDIT}) e WHERE f.id = %(id)s"
+FINDING_LATEST_EDITS = f"""
+SELECT f.id AS of_finding, e.* FROM findings f, LATERAL ({LATEST_EDIT}) e
+WHERE f.id = ANY(%(ids)s::uuid[])
+"""
 
 FINDING_EDITS = """
-SELECT * FROM finding_edits WHERE finding_id = %(id)s ORDER BY created_at DESC, id
+SELECT finding_id AS of_finding, * FROM finding_edits
+WHERE finding_id = ANY(%(ids)s::uuid[]) ORDER BY created_at DESC, id
 """
 
 FINDING_REVIEWS = """
-SELECT id, decision, reviewer, comment, verdict_id, finding_edit_id, created_at
-FROM reviews WHERE finding_id = %(id)s ORDER BY created_at DESC, id
+SELECT finding_id AS of_finding, id, decision, reviewer, comment, verdict_id, finding_edit_id,
+    created_at
+FROM reviews WHERE finding_id = ANY(%(ids)s::uuid[]) ORDER BY created_at DESC, id
 """
 
-REVIEW = """
-SELECT id, decision, reviewer, comment, verdict_id, finding_edit_id, created_at
-FROM reviews WHERE id = %(id)s
+CARRIED_REVIEWS = """
+SELECT f.id AS of_finding, r.id, r.decision, r.reviewer, r.comment, r.verdict_id,
+    r.finding_edit_id, r.created_at
+FROM findings f JOIN reviews r ON r.id = f.carried_review_id
+WHERE f.id = ANY(%(ids)s::uuid[])
 """
 
-GROUP = """
+GROUPS = """
 SELECT id, method, rule, similarity, reason, representative_finding_id, created_at
-FROM duplicate_groups WHERE id = %(id)s
+FROM duplicate_groups WHERE id = ANY(%(group_ids)s::uuid[])
 """
 
 GROUP_MEMBERS = """
-SELECT f.id, f.tool, f.rule_id, f.message, f.file, f.start_line, f.end_line, f.cwe,
-    f.tool_severity, st.state
+SELECT f.group_id AS of_group, f.id, f.tool, f.rule_id, f.message, f.file, f.start_line,
+    f.end_line, f.cwe, f.tool_severity, st.state
 FROM findings f JOIN finding_states st ON st.finding_id = f.id
-WHERE f.group_id = %(id)s AND st.group_id = %(id)s
+WHERE f.group_id = ANY(%(group_ids)s::uuid[]) AND st.group_id = ANY(%(group_ids)s::uuid[])
 ORDER BY f.file, f.start_line, f.rule_id, f.id
 """
 
 FLAGGED_LINES = """
-SELECT DISTINCT r.adapter, f.start_line, f.end_line
+SELECT DISTINCT f.file, r.adapter, f.start_line, f.end_line
 FROM findings f JOIN analyzer_runs r ON r.id = f.run_id
 WHERE f.scan_id = %(scan_id)s AND f.file = ANY(%(files)s::text[])
-ORDER BY r.adapter, f.start_line, f.end_line
+ORDER BY f.file, r.adapter, f.start_line, f.end_line
 """
 
 
@@ -238,9 +252,9 @@ class FindingsReader:
         return row is not None
 
     def flagged_lines(self, scan_id: str, *files: str) -> list[dict]:
-        """The adapter and lines of every finding of the scan in the files, hidden ones too, for
-        masking the code around one of them. Two names of one file, such as a link and its
-        target, give the findings under either name."""
+        """The file, adapter and lines of every finding of the scan in the files, hidden ones
+        too, for masking the code around one of them. Two names of one file, such as a link and
+        its target, give the findings under either name."""
         with self._connect() as conn:
             params = {"scan_id": scan_id, "files": list(files)}
             return conn.execute(FLAGGED_LINES, params).fetchall()
@@ -256,32 +270,53 @@ class FindingsReader:
             rows = conn.execute(LIST_FINDINGS, params).fetchall()
         return total, rows
 
-    def get_finding(self, finding_id: str) -> dict | None:
-        """The finding with its locations, its latest verdict, its edits, its reviews, the review
-        carried over from an earlier scan, and its duplicate group with the members."""
+    def every_finding(self, scan_id: str, filters: FindingFilter) -> list[dict]:
+        """All the findings that match the filters, as rows of list_findings in its order."""
         with self._connect() as conn:
-            finding = conn.execute(GET_FINDING, {"id": finding_id}).fetchone()
-            if finding is None:
-                return None
-            locations = conn.execute(FINDING_LOCATIONS, {"id": finding_id}).fetchall()
-            finding["related_locations"] = [r for r in locations if r["kind"] == "related"]
+            return conn.execute(EVERY_FINDING, filters.params() | {"scan_id": scan_id}).fetchall()
+
+    def get_finding(self, finding_id: str) -> dict | None:
+        """The finding as get_findings gives it, or None when there is none with the ID."""
+        return next(iter(self.get_findings([finding_id])), None)
+
+    def get_findings(self, finding_ids: list[str]) -> list[dict]:
+        """The findings with these IDs, in the order of the IDs, each with its locations, its
+        latest verdict, its edits, its reviews, the review carried over from an earlier scan,
+        and its duplicate group with the members. An unknown ID is left out."""
+        ids = {"ids": finding_ids}
+        with self._connect() as conn:
+            found = {row["id"]: row for row in conn.execute(GET_FINDINGS, ids)}
+            locations = _by(conn.execute(FINDING_LOCATIONS, ids), "of_finding")
+            verdicts = _by(conn.execute(FINDING_VERDICTS, ids), "of_finding")
+            latest_edits = _by(conn.execute(FINDING_LATEST_EDITS, ids), "of_finding")
+            edits = _by(conn.execute(FINDING_EDITS, ids), "of_finding")
+            reviews = _by(conn.execute(FINDING_REVIEWS, ids), "of_finding")
+            carried = _by(conn.execute(CARRIED_REVIEWS, ids), "of_finding")
+            group_ids = {row["group_id"] for row in found.values() if row["group_id"] is not None}
+            groups = {}
+            if group_ids:
+                params = {"group_ids": list(group_ids)}
+                members = _by(conn.execute(GROUP_MEMBERS, params), "of_group")
+                for group in conn.execute(GROUPS, params):
+                    groups[group["id"]] = group | {"members": members[group["id"]]}
+        for key, finding in found.items():
+            places = locations[key]
+            finding["related_locations"] = [r for r in places if r["kind"] == "related"]
             finding["data_flow"] = [
-                r | {"step": r["position"]} for r in locations if r["kind"] == "flow_step"
+                r | {"step": r["position"]} for r in places if r["kind"] == "flow_step"
             ]
-            finding["verdict"] = conn.execute(FINDING_VERDICT, {"id": finding_id}).fetchone()
-            finding["latest_edit"] = conn.execute(FINDING_EDIT, {"id": finding_id}).fetchone()
-            finding["edits"] = conn.execute(FINDING_EDITS, {"id": finding_id}).fetchall()
-            finding["reviews"] = conn.execute(FINDING_REVIEWS, {"id": finding_id}).fetchall()
-            finding["carried_review"] = None
-            if finding["carried_review_id"] is not None:
-                finding["carried_review"] = conn.execute(
-                    REVIEW, {"id": finding["carried_review_id"]}
-                ).fetchone()
-            finding["group"] = None
-            if finding["group_id"] is not None:
-                group = conn.execute(GROUP, {"id": finding["group_id"]}).fetchone()
-                group["members"] = conn.execute(
-                    GROUP_MEMBERS, {"id": finding["group_id"]}
-                ).fetchall()
-                finding["group"] = group
-        return finding
+            finding["verdict"] = next(iter(verdicts[key]), None)
+            finding["latest_edit"] = next(iter(latest_edits[key]), None)
+            finding["edits"] = edits[key]
+            finding["reviews"] = reviews[key]
+            finding["carried_review"] = next(iter(carried[key]), None)
+            finding["group"] = groups.get(finding["group_id"])
+        return [found[key] for key in map(UUID, finding_ids) if key in found]
+
+
+def _by(rows: Iterable[dict], name: str) -> defaultdict[UUID, list[dict]]:
+    """The rows by the ID in this column, which is taken off them, each list in their order."""
+    grouped = defaultdict(list)
+    for row in rows:
+        grouped[row.pop(name)].append(row)
+    return grouped

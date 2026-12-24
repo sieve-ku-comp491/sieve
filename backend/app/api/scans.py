@@ -1,13 +1,17 @@
 """The scan endpoints: the scans, the review queue of one scan and the code of its checkout."""
 
-from pathlib import PurePosixPath
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from itertools import batched
+from pathlib import Path, PurePosixPath
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 
 from app.api.deps import Settings, get_reader, get_scan_service, get_settings
-from app.api.findings import MAX_CODE_LINES, checkout_dir, masked_lines
+from app.api.findings import MAX_CODE_LINES, ScanCode, checkout_dir, masked_lines
 from app.api.models import (
     Code,
     FindingPage,
@@ -24,6 +28,7 @@ from app.api.models import (
 from app.api.security import json_from_the_ui
 from app.checkout import CheckoutError, CheckoutReader
 from app.llm.keys import KeyStore, models_for
+from app.reports.findings import file_name, render_finding, render_head
 from app.runner.manifest import ManifestError
 from app.scan import OutOfScope, RefError, ScanService, ScopeError, UrlError
 from app.scan.service import NoQueue, PluginChoiceError
@@ -34,6 +39,9 @@ router = APIRouter(prefix="/scans", tags=["scans"])
 
 Reader = Annotated[FindingsReader, Depends(get_reader)]
 Service = Annotated[ScanService, Depends(get_scan_service)]
+
+# The findings whose details download_findings reads at once.
+FILE_BATCH = 200
 
 
 @router.post(
@@ -129,10 +137,7 @@ def start_triage(
     return {"triage_run_id": run_id, "job_id": job_id}
 
 
-@router.get("/{scan_id}/findings", response_model=FindingPage)
-def list_findings(
-    scan_id: UUID,
-    reader: Reader,
+def finding_filter(
     status: Annotated[list[State] | None, Query(description="the finding's state")] = None,
     tool: Annotated[list[str] | None, Query(description="the plug-in, such as semgrep")] = None,
     severity: Annotated[list[Level] | None, Query(description="the CVSS v4.0 level")] = None,
@@ -146,13 +151,8 @@ def list_findings(
     include_hidden: Annotated[
         bool, Query(description="also list findings an earlier review decided")
     ] = False,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
-):
-    """The scan's findings, highest severity first. Each filter can be given more than once,
-    such as status=triaged&status=edited, and keeps findings that match any of its values.
-    Findings without a verdict match no verdict or severity filter."""
-    filters = FindingFilter(
+) -> FindingFilter:
+    return FindingFilter(
         states=list(status or []),
         tools=list(tool or []),
         severities=list(severity or []),
@@ -161,10 +161,72 @@ def list_findings(
         search=q,
         include_hidden=include_hidden,
     )
+
+
+Filters = Annotated[FindingFilter, Depends(finding_filter)]
+
+
+@router.get("/{scan_id}/findings", response_model=FindingPage)
+def list_findings(
+    scan_id: UUID,
+    reader: Reader,
+    filters: Filters,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    offset: Annotated[int, Query(ge=0, le=1_000_000)] = 0,
+):
+    """The scan's findings, highest severity first. Each filter can be given more than once,
+    such as status=triaged&status=edited, and keeps findings that match any of its values.
+    Findings without a verdict match no verdict or severity filter."""
     if not reader.scan_exists(str(scan_id)):
         raise HTTPException(404, "no such scan")
     total, items = reader.list_findings(str(scan_id), filters, limit, offset)
     return {"total": total, "limit": limit, "offset": offset, "items": items}
+
+
+@router.get(
+    "/{scan_id}/findings.md",
+    response_class=StreamingResponse,
+    responses={
+        200: {"description": "the Markdown file", "content": {"text/markdown": {}}},
+        404: {"description": "no such scan"},
+    },
+)
+def download_findings(
+    scan_id: UUID,
+    reader: Reader,
+    settings: Annotated[Settings, Depends(get_settings)],
+    filters: Filters,
+):
+    """The scan's findings that match the filters of GET /scans/{scan_id}/findings, all of them
+    and in its order, as one Markdown file to save. Each comes with what GET
+    /findings/{finding_id} gives: the code, the verdict with its reasoning, the score, the data
+    flow, the duplicates and the history. Only the analyzer's own JSON is left out."""
+    scan = reader.get_scan(str(scan_id))
+    if scan is None:
+        raise HTTPException(404, "no such scan")
+    rows = reader.every_finding(str(scan_id), filters)
+    return StreamingResponse(
+        findings_file(reader, settings.data_dir, scan, filters, rows),
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{file_name(scan, filters)}"'},
+    )
+
+
+def findings_file(
+    reader: FindingsReader, data_dir: Path, scan: dict, filters: FindingFilter, rows: list[dict]
+) -> Iterator[str]:
+    """The file in parts. A scan can have ten thousand findings, so their details are read for
+    FILE_BATCH findings at a time."""
+    yield render_head(scan, filters, rows, datetime.now(UTC))
+    scan_id = str(scan["id"])
+    numbers = {row["id"]: number for number, row in enumerate(rows, 1)}
+    for batch in batched(rows, FILE_BATCH, strict=False):
+        findings = reader.get_findings([str(row["id"]) for row in batch])
+        places = [[f, *f["data_flow"], *f["related_locations"]] for f in findings]
+        files = {place["file"] for each in places for place in each}
+        code = ScanCode(data_dir, scan_id, reader.flagged_lines(scan_id, *files))
+        for finding in findings:
+            yield "\n" + render_finding(numbers[finding["id"]], finding, code, numbers)
 
 
 @router.get(
