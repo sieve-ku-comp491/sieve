@@ -23,13 +23,15 @@ log = logging.getLogger(__name__)
 
 # The providers a person can connect, and the model that triages with each one's key. The first
 # two are the models of our evaluation, in its order (docs/evaluation.md, The two models), and the
-# others their provider's cheapest one in models.json, which we haven't evaluated.
+# others their provider's cheapest one in models.json, which we haven't evaluated. Bedrock
+# comes last because its model costs the most.
 MODELS = {
     "deepseek": "deepseek-flash",
     "openai": "gpt-6-luna",
     "anthropic": "claude-haiku-5-5",
     "qwen": "qwen3.8-flash",
     "glm": "glm-5.3-flash",
+    "bedrock": "global.amazon.ergo-1.0",
 }
 EVALUATED = ("deepseek", "openai")
 

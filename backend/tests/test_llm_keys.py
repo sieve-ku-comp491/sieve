@@ -11,7 +11,8 @@ from nacl.public import PrivateKey
 from app import worker as worker_module
 from app.api.deps import Settings
 from app.llm.catalog import load_catalog
-from app.llm.keys import KeyStore, keys_secret, models_for, providers_with, publish
+from app.llm.client import load_provider_class
+from app.llm.keys import MODELS, KeyStore, keys_secret, models_for, providers_with, publish
 from app.store.accounts import ROLE, for_account, sign_in
 from app.store.jobs import PostgresJobQueue
 from app.worker import Worker, main
@@ -137,6 +138,9 @@ def test_the_secret_has_to_be_32_bytes(value):
         (["anthropic"], ("claude-haiku-5-5",)),
         (["glm", "anthropic"], ("claude-haiku-5-5",)),
         (["glm", "openai"], ("gpt-6-luna",)),
+        (["bedrock"], ("global.amazon.ergo-1.0",)),
+        (["bedrock", "openai"], ("gpt-6-luna",)),
+        (["bedrock", "glm"], ("glm-5.3-flash",)),
     ],
 )
 def test_the_models_follow_from_the_keys(providers, models):
@@ -145,10 +149,12 @@ def test_the_models_follow_from_the_keys(providers, models):
 
 
 def test_the_providers_get_the_key_and_not_the_one_of_the_environment(monkeypatch):
-    names = ("deepseek", "openai", "anthropic", "qwen", "glm")
-    for variable in ("DEEPSEEK", "OPENAI", "ANTHROPIC", "DASHSCOPE", "ZAI"):
-        monkeypatch.setenv(f"{variable}_API_KEY", "of-the-environment")
-    providers = providers_with({name: KEY + name for name in names}, load_catalog())
+    names = tuple(MODELS)
+    catalog = load_catalog()
+    for name in names:
+        variable = load_provider_class(catalog.providers[name]).api_key_variable
+        monkeypatch.setenv(variable, "of-the-environment")
+    providers = providers_with({name: KEY + name for name in names}, catalog)
     assert {name: p._client.api_key for name, p in providers.items()} == {
         name: KEY + name for name in names
     }

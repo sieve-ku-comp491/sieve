@@ -8,6 +8,12 @@ import { Button, Empty, Field, PageHead, Panel, Problem, ToolButton } from './ui
 // that triage this account's scans. A key is only ever sent: the API gives
 // back its last characters. `account` is App's read of GET /account.
 
+// What to say about a provider that has more than one kind of key.
+const KEY_HINTS = {
+  bedrock:
+    'A long-term API key from the Amazon Bedrock console, not the access key of an AWS user. A short-term one stops working after 12 hours at most.',
+}
+
 export default function Account({ account }) {
   const data = account.data
   if (!data) {
@@ -144,7 +150,7 @@ function Provider({ provider, reload }) {
       )}
       {open && (
         <form className="s-start s-keyform" onSubmit={save}>
-          <Field label={`${provider.label} API key`}>
+          <Field label={`${provider.label} API key`} hint={KEY_HINTS[provider.name]}>
             {/* The browser must not offer to save it as this site's password. */}
             <input
               className="input mono"

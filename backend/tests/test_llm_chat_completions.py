@@ -7,6 +7,7 @@ import httpx2
 import openai
 import pytest
 
+from app.llm.bedrock_provider import BedrockProvider
 from app.llm.catalog import load_catalog
 from app.llm.deepseek_provider import DeepSeekProvider
 from app.llm.glm_provider import GLMProvider
@@ -15,12 +16,13 @@ from app.llm.provider import TIMEOUT_SECONDS, MissingAPIKey, ProviderError
 from app.llm.qwen_provider import QwenProvider
 from app.llm.types import Attempt, LLMRequest, Message, StopReason, Usage
 
-PROVIDERS = [DeepSeekProvider, QwenProvider, GLMProvider, KimiProvider]
+PROVIDERS = [DeepSeekProvider, QwenProvider, GLMProvider, KimiProvider, BedrockProvider]
 MODELS = {
     DeepSeekProvider: "deepseek-v4-pro",
     QwenProvider: "qwen3.8-max",
     GLMProvider: "glm-5.3",
     KimiProvider: "kimi-k3.1-pro",
+    BedrockProvider: "global.amazon.ergo-1.0",
 }
 DATA = '<data id="1">...</data id="1">'
 
@@ -101,6 +103,10 @@ def test_the_instructions_go_first_as_a_system_message(provider_class):
         (QwenProvider, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions"),
         (GLMProvider, "https://api.z.ai/api/paas/v4/chat/completions"),
         (KimiProvider, "https://api.moonshot.ai/v1/chat/completions"),
+        (
+            BedrockProvider,
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+        ),
     ],
 )
 def test_each_provider_calls_its_own_api(provider_class, url, monkeypatch):
@@ -130,8 +136,8 @@ def test_the_answer_gives_text_model_and_usage_split_by_price(provider_class):
     assert response.request_id == "req_789"
 
 
-# Usage as each API reports it: DeepSeek and Qwen from real calls, GLM and Kimi from their API
-# references, and the top-level fields that DeepSeek and Kimi also have.
+# Usage as each API reports it: DeepSeek, Qwen and Bedrock from real calls, GLM and Kimi from
+# their API references, and the top-level fields that DeepSeek and Kimi also have.
 REPORTED_USAGE = [
     (
         DeepSeekProvider,
@@ -197,6 +203,17 @@ REPORTED_USAGE = [
             "cached_tokens": 1000,
         },
         Usage(input_tokens=500, output_tokens=400, cache_read_tokens=1000),
+    ),
+    (
+        BedrockProvider,
+        {
+            "prompt_tokens": 36,
+            "completion_tokens": 68,
+            "total_tokens": 104,
+            "completion_tokens_details": {"reasoning_tokens": 67},
+            "prompt_tokens_details": {"cached_tokens": 0, "cache_write_tokens": 0},
+        },
+        Usage(input_tokens=36, output_tokens=68),
     ),
 ]
 
@@ -271,7 +288,7 @@ def test_deepseek_gets_the_effort_and_temperature_as_given():
     assert body["temperature"] == 0.0
 
 
-@pytest.mark.parametrize("provider_class", [QwenProvider, KimiProvider])
+@pytest.mark.parametrize("provider_class", [QwenProvider, KimiProvider, BedrockProvider])
 def test_no_temperature_is_sent_when_the_request_has_none(provider_class):
     assert "temperature" not in sent_body(provider_class)
 
@@ -305,6 +322,21 @@ def test_kimi_gets_the_nearest_effort_level_it_has(effort, sent):
 
     assert body["reasoning_effort"] == sent
     assert "max_tokens" not in body
+
+
+def test_ergo_gets_no_effort_unless_one_is_asked_for():
+    assert "reasoning_effort" not in sent_body(BedrockProvider)
+    assert sent_body(BedrockProvider, effort="xhigh")["reasoning_effort"] == "xhigh"
+
+
+def test_a_model_that_aws_keeps_closed_says_so_and_is_not_tried_again():
+    message = "openai.gpt-6-luna is not available for this account."
+    error = {"error": {"message": message, "type": "permission_denied_error", "param": None}}
+
+    with pytest.raises(ProviderError, match=f"Amazon Bedrock API error 403: .*{message}") as raised:
+        answering(BedrockProvider, 403, error, []).complete(request_for(BedrockProvider))
+
+    assert raised.value.retryable is False
 
 
 @pytest.mark.parametrize(("effort", "enabled"), [("none", False), ("medium", True)])

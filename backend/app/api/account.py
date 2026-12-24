@@ -19,6 +19,7 @@ LABELS = {
     "anthropic": "Anthropic",
     "qwen": "Alibaba Qwen",
     "glm": "Z.ai GLM",
+    "bedrock": "Amazon Bedrock",
 }
 CHANGE_RESPONSES = {
     403: {"description": "the request comes from a web page other than the review web app"},

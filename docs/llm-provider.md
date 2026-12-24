@@ -13,6 +13,7 @@ Every LLM call in Sieve goes through `LLMClient` in `backend/app/llm/`. For each
       qwen_provider.py       Qwen through Alibaba Cloud Model Studio
       glm_provider.py        GLM through Z.ai
       kimi_provider.py       Kimi through Moonshot
+      bedrock_provider.py    Amazon Ergo through Amazon Bedrock
       models.json            providers, models and prices
       catalog.py             reads models.json and works out costs
       budget.py              a run's spending limit
@@ -163,7 +164,7 @@ Claude Haiku 5.5 has no server-side fallback, so its refusals come back with sto
 
 ## Providers with a Chat Completions API
 
-DeepSeek, Qwen, GLM and Kimi all serve the format of OpenAI's Chat Completions API at their own address, so their providers extend `ChatCompletionsProvider` and call it through the openai SDK. Each subclass sets its base URL and key variable, and says how its API takes effort and temperature:
+DeepSeek, Qwen, GLM, Kimi and Amazon Bedrock all serve the format of OpenAI's Chat Completions API at their own address, so their providers extend `ChatCompletionsProvider` and call it through the openai SDK. Each subclass sets its base URL and key variable, and says how its API takes effort and temperature:
 
 | Provider | Models | Key variable | Effort | Temperature 0 |
 |---|---|---|---|---|
@@ -171,6 +172,7 @@ DeepSeek, Qwen, GLM and Kimi all serve the format of OpenAI's Chat Completions A
 | Qwen | `qwen3.8-max`, `qwen3.8-flash` | `DASHSCOPE_API_KEY` | none turns thinking off, any other level or none at all keeps it on | not sent, Alibaba advises against 0 |
 | GLM | `glm-5.3`, `glm-5.3-flash` | `ZAI_API_KEY` | `reasoning_effort`: low, high or max, medium goes to high and xhigh to max, and thinking can't be turned off | sent as `do_sample: false`, which is greedy decoding |
 | Kimi | `kimi-k3.1-pro` | `MOONSHOT_API_KEY` | low, high or max, medium goes to high and xhigh to max | not sent, the docs don't say whether K3 takes one |
+| Amazon Bedrock | `global.amazon.ergo-1.0` | `AWS_BEARER_TOKEN_BEDROCK` | `reasoning_effort`: low, medium, high, xhigh or max. Ergo thinks the same amount with each of them, and thinking can't be turned off | not sent, the docs don't say whether Ergo takes one |
 
 Some things differ from Claude and GPT:
 
@@ -178,6 +180,8 @@ Some things differ from Claude and GPT:
 - Qwen's `max_tokens` limits only the answer, and its thinking has a separate `thinking_budget`. While Qwen may think, the provider sends half of the request's max_tokens as `thinking_budget` and the other half as `max_tokens`, so all output stays within max_tokens as the worst case expects.
 - Kimi's K3 models and the GLM-5.3 models always think, and without an effort they think at max, the most expensive level. Give an effort.
 - Qwen goes through the shared international endpoint by default. Alibaba now recommends a workspace endpoint: set `DASHSCOPE_BASE_URL` to `https://<WorkspaceId>.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1` and use a key from that workspace. Since the Qwen key goes wherever that URL points, the provider accepts only an https URL on an `aliyuncs.com` host.
+- On Amazon Bedrock a model's name is the ID of its inference profile. A request to Ergo's global profile can run in any AWS region, and the `us` profile, which stays in the United States, costs 10% more. The key is a Bedrock API key and not the access key of an AWS user. A long-term one lasts until the date chosen when it is made. A short-term one lasts 12 hours at most and has to be made in us-east-1, the region Sieve calls.
+- AWS decides for each account which models it may call. A model that is closed to the account answers 403, "not available for this account", also with a valid key, and only AWS can open it.
 - These APIs report the name of the model that was asked, not a dated version, so `model_version` is that name. The pricing page of the day the call was made (`created_at`) says which version it was.
 - Only public code goes to these APIs, as to every provider (N4).
 
@@ -185,13 +189,13 @@ Some things differ from Claude and GPT:
 
 Without accounts, API keys are read only from environment variables, such as `ANTHROPIC_API_KEY`, and never from a file in the repository (N4 test 5). `.env.example` lists every key variable. Docker Compose passes them in from `.env`. A provider whose key isn't set is not set up, and a call to one of its models fails with "no anthropic provider is set up, check its API key".
 
-The SDKs also read other settings from the environment, which another tool may have set in the same shell. Each provider passes its API's address to the SDK, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` can't send the key and the prompts to another host. A provider refuses to start while a variable is set that its SDK would still add to every request: `ANTHROPIC_CUSTOM_HEADERS` for Claude, and `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` for GPT and for the four providers below, which use the openai SDK too. A custom header could be another API key, and the ids would send requests to whatever OpenAI organization and project another tool set them for, or reach DeepSeek, Qwen, GLM or Kimi with them.
+The SDKs also read other settings from the environment, which another tool may have set in the same shell. Each provider passes its API's address to the SDK, so `ANTHROPIC_BASE_URL` or `OPENAI_BASE_URL` can't send the key and the prompts to another host. A provider refuses to start while a variable is set that its SDK would still add to every request: `ANTHROPIC_CUSTOM_HEADERS` for Claude, and `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` and `OPENAI_PROJECT_ID` for GPT and for the five providers above, which use the openai SDK too. A custom header could be another API key, and the ids would send requests to whatever OpenAI organization and project another tool set them for, or reach DeepSeek, Qwen, GLM, Kimi or Amazon with them.
 
 ### Keys of an account
 
 On a Sieve with accounts (docs/database.md, Accounts), the keys of the environment aren't used. Each person connects their own on the account page, and the provider bills them for the triage of their scans, their report drafts and their PoC guides. Someone without a key can scan, and their findings get no AI verdicts.
 
-- `app/llm/keys.py` lists the providers a person can connect and the model that triages with each one's key: deepseek-flash and gpt-6-luna, the two models of our evaluation, and otherwise the provider's cheapest model in models.json, which we haven't evaluated. With keys for both of the first two, deepseek-flash checks every finding and gpt-6-luna decides what it leaves unsure, as in the evaluation. Kimi isn't among them, because its only model there costs 20 times as much per token as gpt-6-luna.
+- `app/llm/keys.py` lists the providers a person can connect and the model that triages with each one's key: deepseek-flash and gpt-6-luna, the two models of our evaluation, and otherwise the provider's cheapest model in models.json, which we haven't evaluated. With keys for both of the first two, deepseek-flash checks every finding and gpt-6-luna decides what it leaves unsure, as in the evaluation. Amazon Bedrock's is Ergo, the most expensive of them: 10 times the input price of gpt-6-luna and 6 times its output price. Someone with keys for several of the providers we haven't evaluated gets the first one in the list, and Bedrock is its last. Kimi isn't among them, because its only model there costs 20 times as much per token as gpt-6-luna.
 - The API encrypts a key as soon as it arrives, with the worker's public key (`SealedBox` of PyNaCl). It can't decrypt it, no endpoint gives it back, and a refused key isn't repeated in the error. Only its last four characters are kept as text, so that its owner can tell which one it is.
 - The worker opens the keys of an account only for that account's jobs, with `SIEVE_KEYS_SECRET`: 32 random bytes that no other service gets. When it starts, it writes the public key that goes with it to the database. With another secret, the saved keys can't be opened any more, and people have to connect them again.
 
@@ -244,5 +248,6 @@ Without a model, the check uses the default model, `deepseek-flash`. It prints t
 | Qwen | `python -m app.llm.smoke qwen3.8-flash --effort none` |
 | GLM | `python -m app.llm.smoke glm-5.3-flash` |
 | Kimi | `python -m app.llm.smoke kimi-k3.1-pro` |
+| Amazon Bedrock | `python -m app.llm.smoke global.amazon.ergo-1.0` |
 
-`--effort none` turns thinking off, so the short answer fits in the check's 512 output tokens. Kimi's K3 models and the GLM-5.3 models always think, so their checks run at the check's default effort, low.
+`--effort none` turns thinking off, so the short answer fits in the check's 512 output tokens. Kimi's K3 models, the GLM-5.3 models and Ergo always think, so their checks run at the check's default effort, low.
