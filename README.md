@@ -4,9 +4,13 @@ Sieve is a pluggable framework for white-box security testing. Static analyzers 
 
 The design documents are in docs/. How we write commits, issues and pull requests is in CONTRIBUTING.md.
 
+## Install and use Sieve
+
+docs/installation.md goes from a machine with only Docker and Git to a first scan of PyGoat. To add an analyzer, see plugins/README.md.
+
 ## Setup
 
-You need Python 3.14, Docker with Docker Compose, and git.
+This section is for working on Sieve itself. You need Python 3.14, Docker with Docker Compose, and git.
 
 ### Install Python 3.14
 
@@ -38,7 +42,7 @@ Copy the example environment file and fill in the values:
 
     cp .env.example .env
 
-`POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` can be anything you like for local development. Set `DATABASE_URL` to match them, for example `postgresql://sieve:secret@db:5432/sieve` when the user is `sieve`, the password is `secret` and the database is `sieve`. The two API keys are only needed once the LLM provider interface exists. Set `SIEVE_API_TOKEN` to a random value, which every request to the API must carry, for example the output of:
+`POSTGRES_USER`, `POSTGRES_PASSWORD` and `POSTGRES_DB` can be anything you like for local development. Set `DATABASE_URL` to match them, for example `postgresql://sieve:secret@db:5432/sieve` when the user is `sieve`, the password is `secret` and the database is `sieve`. Set `SIEVE_API_TOKEN` to a random value, which every request to the API must carry, for example the output of:
 
     python3 -c "import secrets; print(secrets.token_urlsafe(32))"
 

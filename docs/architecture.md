@@ -162,14 +162,14 @@ The evaluation harness, `python -m app.store load-sarif` and `python -m app.tria
 
 Ports are bound to 127.0.0.1, so Sieve can't be reached from other machines on the network. The shared Sieve of the team is reached through a login (On AWS, below).
 
-Secrets come from an `.env` file that Git ignores (requirement N4). For now the researcher makes it from `.env.example`, as the README says, with a random API token. The installation guide of T7.1 (#137) will cover it.
+Secrets come from an `.env` file that Git ignores (requirement N4). The researcher makes it from `.env.example`, with a random API token, as the installation guide says (docs/installation.md).
 
 - Only `worker` gets the LLM API keys, because only the worker calls LLMs. It gets them with the rest of `.env`, which also holds the API token, but the worker never calls the API. With accounts, people connect their own keys in the web app, and the API encrypts each one for the worker as it arrives (docs/llm-provider.md, Keys of an account).
 - The API requires the token on every request, and checks the `Host` header. Only nginx, the CLI and the worker's environment have the token. A container started by Sieve can't reach the API (docs/interfaces.md), and a web page that the researcher visits can't use it through DNS rebinding, because its requests carry another `Host`.
 
 `backend` is on the `frontend` network, which has outside access, because Docker doesn't publish ports from an internal network. That the API makes no outside calls is a rule in its code, not something the network enforces.
 
-On Linux, `backend` should run as the researcher's own user (`user: "${UID}:${GID}"`), and the installation guide should create `./exports` before the first start. Otherwise Docker creates the folder as root, and the researcher can't edit or delete the exported reports without `sudo`. The Compose file doesn't set `user:` yet, so on Linux `backend` runs as root and the exported files belong to root.
+On Linux, `backend` should run as the researcher's own user (`user: "${UID}:${GID}"`). The installation guide creates `./exports` before the first start. Otherwise Docker creates the folder as root, and the researcher can't edit or delete the exported reports without `sudo`. The Compose file doesn't set `user:` yet, so on Linux `backend` runs as root and the exported files belong to root.
 
 ### Background jobs
 
