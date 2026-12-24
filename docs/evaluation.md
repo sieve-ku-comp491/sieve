@@ -848,7 +848,7 @@ At DeepSeek's peak price, deepseek-flash's costs would be twice as much, US$0.01
 
 ### Still open
 
-Rating the reports of Daniyal's experiment with the rubric (F6, test 3), with Riad, once the report experiments have run.
+Rating the reports of Daniyal's experiment with the rubric (F6, test 3), once the report experiments have run.
 
 ## Scope refusal (requirement N4, test 1)
 
@@ -963,7 +963,7 @@ Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on 
 
 ## Report experiments
 
-T6.4 (#101) compares Sieve's reports with reports written by hand (requirement F6, test 3). This section was written before any report was drafted or rated. Only who rates has changed since, on 24 Dec 2026 (Rating, below).
+T6.4 (#101) compares Sieve's reports with reports written by hand (requirement F6, test 3). This section was written before any report was drafted or rated. Since then, who rates and the note on the hand-written reports have changed.
 
 ### Picking the findings
 
