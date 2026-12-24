@@ -848,7 +848,7 @@ At DeepSeek's peak price, deepseek-flash's costs would be twice as much, US$0.01
 
 ### Still open
 
-Rating the reports of Daniyal's experiment with the rubric (F6, test 3), with Riad, once the report experiments have run.
+Rating the reports of Daniyal's experiment with the rubric (F6, test 3), once the report experiments have run.
 
 ## Scope refusal (requirement N4, test 1)
 
@@ -963,7 +963,7 @@ Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on 
 
 ## Report experiments
 
-T6.4 (#101) compares Sieve's reports with reports written by hand (requirement F6, test 3). This section was written before any report was drafted or rated.
+T6.4 (#101) compares Sieve's reports with reports written by hand (requirement F6, test 3). This section was written before any report was drafted or rated. Since then, who rates and the note on the hand-written reports have changed.
 
 ### Picking the findings
 
@@ -987,7 +987,9 @@ The hand-written report is by Daniyal, who doesn't rate. The plan is to write it
 
 ### Rating
 
-Riad and Ali each rate all 27 reports, without talking about them first. The reports are laid out alike, named by a random code and listed in shuffled order, with nothing that says who wrote them. The key stays in `eval-data/reports/`, outside the repository, until both sheets are in. The raters have the code at the pinned commit.
+Ali rates all 27 reports. The plan was two raters, Riad and Ali, each without talking about the reports first, but Riad doesn't rate. The reports are laid out alike, named by a random code and listed in shuffled order, with nothing that says who wrote them. The key stays in `eval-data/reports/`, outside the repository, until Ali's sheet is in. The code at the pinned commit is at hand while rating.
+
+A judge model, claude-opus-5-6, rates them as well. Neither of the two models that wrote drafts is from its provider. It got this rubric, the reports under their codes in an order of its own, the code at the pinned commits and the status of each link in the reports, and it wasn't told who or what wrote them. Three runs were started on 24 Dec 2026. One finished, and the model's safety filter for security topics stopped the other two, so there is no measure of how much its scores vary. Its scores are shown apart from Ali's and never count as a team member's, because a model may prefer text that a model wrote. They stay sealed until Ali's sheet is in.
 
 Each part is scored 2, 1 or 0. 2 means it can be sent as it is, 1 that it needs an edit, and 0 that it is wrong or of no use.
 
@@ -1008,7 +1010,7 @@ The rating sheet has one row per report: `code`, `rater`, `title_summary`, `impa
 
 ### Numbers reported
 
-For each of the three sources: the mean of each criterion, the mean total out of 10, the share of reports with a made-up statement and the share rated `as_is` or `small_edits`. The share of scores on which the two raters agree exactly is reported with them, and so is each rater's mean total, to show whether one of them scores harder. With nine findings and two raters these show large differences only. A rater may still guess which reports a model wrote from their style.
+For each of the three sources: the mean of each criterion, the mean total out of 10, the share of reports with a made-up statement and the share rated `as_is` or `small_edits`, once from Ali's sheet and once from the judge model's. The share of scores on which the two agree exactly is reported with them, and so is the mean total of each, to show whether one of them scores harder. With nine findings and one person who rates, these show large differences only, and another person could score differently. A rater may still guess which reports a model wrote from their style.
 
 ### End-to-end runs and the baseline
 
