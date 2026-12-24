@@ -939,7 +939,23 @@ Each volunteer filled in the SUS form of docs/usability-test.md about Sieve's re
 | V3 | 4, 2, 4, 3, 4, 2, 5, 2, 3, 2 | 72.5 |
 | V4 | 5, 2, 4, 1, 4, 2, 4, 2, 5, 1 | 85.0 |
 
-The mean is 73.75, above the 68 of N7, test 2. Three of the four volunteers are above 68, and V2 is below it. The time per finding and the wrong decisions in each condition, the other half of N7, test 2, come from the sessions' result sheet, which isn't in this section yet, so N7, test 2 is not met until they are added.
+The mean is 73.75, above the 68 of N7, test 2. Three of the four volunteers are above 68, and V2 is below it. The time and the wrong decisions, the other half of N7, test 2, are next.
+
+### Time and wrong decisions of the volunteers (N7, test 2)
+
+Each volunteer reviewed 10 findings on the review screen and 10 in the raw output:
+
+| Volunteer | Review screen, time for 10 | Wrong | Raw output, time for 10 | Wrong |
+|---|---|---|---|---|
+| V1 | 275 s | 1 | 408 s | 2 |
+| V2 | 412 s | 3 | 506 s | 3 |
+| V3 | 318 s | 2 | 455 s | 1 |
+| V4 | 238 s | 0 | 351 s | 1 |
+| All, 40 findings each | 1,243 s | 6 | 1,720 s | 7 |
+
+That is 31.1 s per finding on the review screen against 43.0 s in the raw output, 28% less, and each volunteer was faster on the review screen. The wrong decisions are about the same, 6 of 40 against 7 of 40, and V3 made one more on the review screen.
+
+These are totals from a team member's handwritten notes. The seconds and the decision for each finding, which docs/usability-test.md asks for, were not kept, so `python -m app.eval usability score` can't be run on them and nobody can check them against the answer key. N7, test 2 is therefore marked as partly met. With four volunteers, the difference in time is an indication and not a proof.
 
 ### API cost per finding so far (N1, test 3)
 
@@ -957,7 +973,6 @@ Every run stays within the US$0.02 per finding of N1. The highest, US$0.0045 on 
 
 ### Still to measure
 
-- The time per finding and the wrong decisions of the four volunteers on the review screen and in the raw output (N7, test 2), from the result sheet of the 17 Dec sessions.
 - A team member's minutes per finding on PyGoat, WebGoat and Juice Shop, on the review screen against the raw output (N2).
 - The cost and time per finding of the final runs with `metrics cost`.
 
